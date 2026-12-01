@@ -5,9 +5,6 @@ const $ = (s, r = document) => r.querySelector(s),
   $$ = (s, r = document) => [...r.querySelectorAll(s)];
 
 /* ---------- State ---------- */
-/* Always hand out a fresh copy: the avatar object and the electives list must
-   never be shared between two accounts. */
-const pfBlankProfile = () => JSON.parse(JSON.stringify(PF_PROFILE_DEFAULTS));
 const PF_PROFILE_DEFAULTS = {
   name: "",
   stage: "KCSE Form 3–4",
@@ -74,9 +71,7 @@ let S = Object.assign(
     adFilter: "all",
     targets: {},
     assessments: [],
-    profile: JSON.parse(JSON.stringify(PF_PROFILE_DEFAULTS)),
-    /* Whose picture, county and school S.profile currently holds ("" = a guest). */
-    profileOwner: "",
+    profile: Object.assign({}, PF_PROFILE_DEFAULTS),
     /* One record per account. A shared phone must never show the last person's
        picture, county or signed safety check, so the live S.profile is copied
        onto this shelf whenever the account changes and read back on sign-in. */
@@ -89,6 +84,10 @@ let S = Object.assign(
     ui: { side: "open" },
     tutorRate: 450,
     tutorHours: 4,
+    /* The tracker's weekly study budget and the "keep shareable" flag.
+       Both are device preferences, not records about the learner. */
+    studyHours: 8,
+    shareGuardian: false,
     lang: "en",
     lastSearch: ""
   },
@@ -100,43 +99,25 @@ let SESSION = store.get("pf-session-v1", null);
 
 /* ---------- per-account data ---------- */
 const pfUid = () => (SESSION && SESSION.id) || "";
-/* Copy the live profile onto the shelf of the account that OWNS it. The owner
-   is recorded when the profile is loaded, so a save that fires while somebody
-   else is signing in can never write one person's picture onto another's. */
+/* Copy the live profile onto the shelf for the account that is signed in. */
 function pfStashProfile() {
-  if (!S.profileOwner) return;
+  if (!SESSION) return;
   S.profiles = S.profiles || {};
-  S.profiles[S.profileOwner] = JSON.parse(JSON.stringify(S.profile));
+  S.profiles[SESSION.id] = Object.assign({}, S.profile);
 }
-/* Sign out, or hand the device to somebody else: shelve the owner's profile and
-   leave a blank one behind, so the next screen never shows their picture. */
-function pfReleaseProfile() {
-  pfStashProfile();
-  S.profile = pfBlankProfile();
-  S.profileOwner = "";
-}
-/* Load the signed-in account's own profile. A brand-new account may keep what a
-   guest typed on this device (name, county, school), but never a picture, and
-   never anything that belonged to another account. */
+/* Pull the signed-in account's profile back off the shelf. A brand-new account
+   inherits whatever the person already typed as a guest, then owns it. */
 function pfHydrateProfile() {
   if (!SESSION) return;
   S.profiles = S.profiles || {};
-  if (S.profileOwner && S.profileOwner !== SESSION.id) pfReleaseProfile();
   const saved = S.profiles[SESSION.id];
   if (saved) {
-    S.profile = Object.assign(pfBlankProfile(), JSON.parse(JSON.stringify(saved)));
+    S.profile = Object.assign({}, PF_PROFILE_DEFAULTS, saved);
     if (!S.profile.name) S.profile.name = SESSION.name || "";
   } else {
-    const guest = S.profileOwner ? {} : S.profile || {};
-    const fresh = pfBlankProfile();
-    ["name", "stage", "county", "school", "pathway", "electives"].forEach((k) => {
-      if (guest[k] != null && guest[k] !== "") fresh[k] = JSON.parse(JSON.stringify(guest[k]));
-    });
-    fresh.name = fresh.name || SESSION.name || "";
-    S.profile = fresh;
+    S.profile = Object.assign({}, PF_PROFILE_DEFAULTS, S.profile, { name: S.profile.name || SESSION.name || "" });
+    pfStashProfile();
   }
-  S.profileOwner = SESSION.id;
-  pfStashProfile();
 }
 /* ---------- one account cannot inherit another's work ----------
    The library (institutions, courses, scholarships) is shared reference data.
@@ -268,6 +249,111 @@ const save = () => {
     /* quota: keep the app alive, the caller decides what to drop */
   }
 };
+/* Typing must stay ahead of rendering. A search box that rebuilds a hundred
+   cards on every keystroke freezes a phone; these two helpers put the rebuild
+   behind the caret. `pfDebounce` waits for a pause, `pfRafThrottle` runs at most
+   once per frame (for sliders, which fire without pausing). */
+function pfDebounce(fn, ms) {
+  let t = null;
+  return function () {
+    const self = this;
+    const args = arguments;
+    clearTimeout(t);
+    t = setTimeout(() => fn.apply(self, args), ms || 160);
+  };
+}
+function pfRafThrottle(fn) {
+  let queued = false;
+  return function () {
+    if (queued) return;
+    queued = true;
+    const self = this;
+    const args = arguments;
+    const run = () => {
+      queued = false;
+      fn.apply(self, args);
+    };
+    if (typeof requestAnimationFrame === "function") requestAnimationFrame(run);
+    else setTimeout(run, 16);
+  };
+}
+
+/* ---------- what broke, and what happened next ----------
+   Two signals can leave the device: a short error report and a named funnel
+   step. Both are capped per session, neither carries free text a learner typed,
+   and both are no-ops until the build is live — a demo that phones home would be
+   worse than one that says nothing. */
+const PF_SIGNAL = { errors: 0, events: 0, seen: {}, sent: [] };
+function pfSignalLive() {
+  return typeof sb !== "undefined" && sb.enabled();
+}
+function pfSignalPost(table, row) {
+  if (!pfSignalLive()) return false;
+  try {
+    const h = sb.authHeaders();
+    if (typeof SESSION !== "undefined" && SESSION && SESSION.token) h.Authorization = "Bearer " + SESSION.token;
+    fetch(SUPABASE.url + "/rest/v1/" + table, {
+      method: "POST",
+      headers: Object.assign(h, { Prefer: "return=minimal" }),
+      body: JSON.stringify(row),
+      keepalive: true
+    }).catch(() => {});
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+/* Five reports a page-load. One broken loop should not become five thousand rows. */
+function pfReportError(message, stack) {
+  if (PF_SIGNAL.errors >= 5) return false;
+  const msg = String(message || "").slice(0, 500);
+  if (!msg) return false;
+  const key = msg.slice(0, 120);
+  if (PF_SIGNAL.seen["e:" + key]) return false;
+  PF_SIGNAL.seen["e:" + key] = 1;
+  PF_SIGNAL.errors++;
+  return pfSignalPost("client_errors", {
+    page: (typeof PF_PAGE !== "undefined" && PF_PAGE
+      ? PF_PAGE + ".html"
+      : (location.pathname || "").slice(0, 80)
+    ).slice(0, 80),
+    message: msg,
+    stack: stack ? String(stack).slice(0, 1200) : null,
+    agent: String(navigator.userAgent || "").slice(0, 200)
+  });
+}
+/* A named step, once per session each, twenty a session at most. Props are
+   short labels and counts — never an address, a name or anything typed. */
+function pfEvent(name, props) {
+  const n = String(name || "").slice(0, 40);
+  if (!/^[a-z][a-z0-9_]{1,39}$/.test(n)) return false;
+  if (PF_SIGNAL.events >= 20 || PF_SIGNAL.seen["v:" + n]) return false;
+  PF_SIGNAL.seen["v:" + n] = 1;
+  PF_SIGNAL.events++;
+  const clean = {};
+  Object.keys(props || {})
+    .slice(0, 6)
+    .forEach((k) => {
+      const v = props[k];
+      if (typeof v === "number") clean[k] = Math.round(v);
+      else if (typeof v === "boolean") clean[k] = v;
+      else clean[k] = String(v).slice(0, 40);
+    });
+  return pfSignalPost("events", { name: n, props: clean });
+}
+if (typeof document !== "undefined" && document.documentElement && window.addEventListener) {
+  window.addEventListener("error", (e) => {
+    const t = e && e.target;
+    /* a missing image is not a bug worth a row */
+    if (t && t !== window && t.tagName) return;
+    pfReportError((e && e.message) || "script error", e && e.error && e.error.stack);
+  });
+  window.addEventListener("unhandledrejection", (e) => {
+    const r = e && e.reason;
+    pfReportError((r && r.message) || String(r || "unhandled rejection"), r && r.stack);
+  });
+}
+
 /* Two quick keystrokes should not each write 2 MB. `saveSoon` coalesces them;
    anything that decides something (notify, restrict, book) still uses save(). */
 let _saveSoonT = null;

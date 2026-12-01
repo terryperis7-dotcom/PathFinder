@@ -111,22 +111,11 @@ function isRestricted(name) {
     .trim();
   if (!key) return null;
   const r = (S.restricted || {})[key];
-  if (r && r.until && r.until < Date.now()) {
-    delete S.restricted[key]; /* a 24 h mute that has run out */
-    save();
-    return null;
-  }
   return r || null;
 }
-function restrictAccount(name, reason, until, level) {
+function restrictAccount(name, reason) {
   S.restricted = S.restricted || {};
-  S.restricted[String(name).toLowerCase().trim()] = {
-    name,
-    reason: reason || "",
-    ts: Date.now(),
-    until: until || null,
-    level: level || "locked"
-  };
+  S.restricted[String(name).toLowerCase().trim()] = { name, reason: reason || "", ts: Date.now() };
   save();
 }
 function unrestrictAccount(key) {
@@ -236,152 +225,177 @@ function submitReport(r) {
       link: "admin-safety"
     });
   if (sb && sb.enabled && sb.enabled()) queueSync("reports", [{ tutor_id: row.tutorId || null, reason: row.reason }]);
+  if (typeof pfEvent === "function") pfEvent("report_sent", { kind: row.kind });
   closeModal();
   toast("Report submitted — the safety team will review it", "i-shield");
   if (typeof renderInbox === "function" && document.getElementById("inboxBox")) renderInbox();
   if (typeof renderMySessions === "function" && document.getElementById("sessionsBox")) renderMySessions();
 }
+/* ---------- the inbox: a list and a conversation, side by side ----------
+   The conversation lives on the page (that is what makes it a place to send a
+   document or a class link) instead of opening over it in a dialog. On a phone
+   the two panes take turns: the list, then the thread, with a back chip. */
+let PF_MS_OPEN = "";
 
-/* ---------- the inbox ---------- */
+function msCountsHTML() {
+  const unread = myUnread();
+  const n = myThreads().length;
+  return `<span class="chip ${unread ? "amber" : "green"}">${unread ? unread + " unread" : "All read"}</span>
+    <span class="chip">${n} thread${n === 1 ? "" : "s"}</span>`;
+}
+function msRowHTML(t) {
+  const last = lastOf(t);
+  const when = last.ts ? new Date(last.ts).toLocaleDateString([], { day: "numeric", month: "short" }) : "";
+  const label = t.kind === "team" ? "the PathFinder team" : t.name;
+  return `<article class="inbox-row ms-row${t.unread ? " unread" : ""}" data-thread-open="${esc(t.id)}" role="button" tabindex="0" aria-label="Open the conversation with ${esc(label)}">
+      <span class="inbox-av ms-av${t.kind === "team" ? " ms-av-team" : ""}">${t.kind === "team" ? ic("i-shield", "lg") : esc(initials(t.name))}</span>
+      <div class="inbox-mid">
+        <div class="inbox-top"><b>${esc(t.name)}</b>${t.kind === "team" ? '<span class="chip lav" style="font-size:9.5px">Team</span>' : ""}${t.unread ? `<span class="chip amber" style="font-size:9.5px">${t.unread} new</span>` : ""}</div>
+        <span class="inbox-sub">${esc(t.subject)}${t.meta ? " · " + esc(t.meta) : ""}</span>
+        <span class="inbox-last">${esc(pfChatPreview(last)).slice(0, 96)}</span>
+      </div>
+      <div class="inbox-acts">
+        <span class="ms-when">${esc(when)}</span>
+        <button class="btn btn-ghost btn-sm" data-report-row="${esc(t.id)}" aria-label="Report ${esc(label)}" title="Report">${ic("i-flag", "sm")}</button>
+      </div>
+    </article>`;
+}
+function msRowsHTML() {
+  const rows = myThreads();
+  if (!rows.length) return "";
+  return rows.map(msRowHTML).join("");
+}
+function msConvoHTML() {
+  const role = meRole();
+  const rows = myThreads();
+  return `<div class="ms-empty">
+      ${ic("i-chat")}
+      <b>${rows.length ? "Pick a conversation" : "No messages yet"}</b>
+      <p>${rows.length ? "Your threads are on the left. A booking thread carries documents and links for the session; a team thread is support." : `A thread appears the moment you ${role === "tutor" ? "accept a learner's request" : "request a session"}, or when the PathFinder team writes to you.`}</p>
+      ${rows.length ? "" : `<button class="btn btn-lime" data-nav="${role === "tutor" ? "tutor-students" : "tutors"}">${role === "tutor" ? "See my students" : "Find a tutor"}</button>`}
+    </div>`;
+}
 function inboxHTML() {
   const rows = myThreads();
-  const unread = myUnread();
   const role = meRole();
-  return `<div class="page-head">
-      <div><span class="eyebrow">${role === "tutor" ? "Teaching" : "Support"}</span><h2 class="page-title">Messages</h2>
-        <p class="page-sub"><span class="chip ${unread ? "amber" : "green"}">${unread ? unread + " unread" : "All read"}</span>
-        <span class="chip">${rows.length} thread${rows.length === 1 ? "" : "s"}</span><span class="chip">${ic("i-shield", "sm")} Filtered</span></p></div>
-    </div>
-    <div class="alert-violet" style="margin-bottom:14px">${ic("i-shield", "sm")} <b>Every message is filtered.</b> Phone numbers, social handles, links and abusive language are blocked before they are saved, and the attempt is logged. Chats about a booking stay attached to that booking.</div>
-    ${
-      rows.length
-        ? `<div class="inbox">${rows
-            .map((t) => {
-              const last = lastOf(t);
-              return `<article class="inbox-row${t.unread ? " unread" : ""}">
-                <span class="inbox-av">${t.kind === "team" ? ic("i-shield", "lg") : esc(initials(t.name))}</span>
-                <div class="inbox-mid">
-                  <div class="inbox-top"><b>${esc(t.name)}</b>${t.kind === "team" ? '<span class="chip lav" style="font-size:9.5px">Team</span>' : ""}${t.status ? `<span class="chip" style="font-size:9.5px">${esc(t.status)}</span>` : ""}${t.unread ? `<span class="chip amber" style="font-size:9.5px">${t.unread} new</span>` : ""}</div>
-                  <span class="inbox-sub">${esc(t.subject)}${t.meta ? " · " + esc(t.meta) : ""}</span>
-                  <span class="inbox-last">${esc(last.text).slice(0, 110)}</span>
-                </div>
-                <div class="inbox-acts">
-                  <button class="btn btn-line btn-sm" data-thread-open="${esc(t.id)}">${ic("i-chat", "sm")} Open</button>
-                  <button class="btn btn-ghost btn-sm" data-report-row="${esc(t.id)}" aria-label="Report ${esc(t.kind === "team" ? "the PathFinder team" : t.name)}" title="Report">${ic("i-flag", "sm")}</button>
-                </div>
-              </article>`;
-            })
-            .join("")}</div>`
-        : `<div class="empty">${ic("i-chat")}<b style="display:block;color:var(--pine3);font-family:var(--font-d);margin-bottom:6px">No messages yet</b>
-            <p class="small" style="max-width:420px;margin:0 auto 16px">A thread appears the moment you ${role === "tutor" ? "accept a learner's request" : "request a session"}, or when the PathFinder team writes to you.</p>
-            <button class="btn btn-lime" data-nav="${role === "tutor" ? "tutor-students" : "tutors"}">${role === "tutor" ? "See my students" : "Find a tutor"}</button></div>`
-    }`;
+  return `<div class="ms-wrap" id="msWrap">
+      <section class="ms-list" aria-label="Conversations">
+        <div class="ms-list-head">
+          <b>Messages</b>
+          <span class="page-sub ms-counts">${msCountsHTML()}</span>
+        </div>
+        <label class="ms-search">${ic("i-search", "sm")}<input id="msSearch" placeholder="Search a person or a subject" aria-label="Search conversations" autocomplete="off"></label>
+        <div class="ms-rows" id="msRows">${rows.length ? rows.map(msRowHTML).join("") : `<p class="ms-hint" style="padding:16px 12px">No conversations yet.</p>`}</div>
+        <p class="ms-note">${ic("i-shield", "sm")} Filtered before sending — no phone numbers, chat-app links or abuse.</p>
+      </section>
+      <section class="ms-convo" id="msConvo" aria-label="Conversation">${msConvoHTML()}</section>
+    </div>`;
 }
 function renderInbox() {
   const box = $("#inboxBox");
   if (!box) return;
   box.innerHTML = inboxHTML();
   wireInbox(box);
+  msDeepLink();
   reveal();
 }
+/* one delegated handler, so repainting rows never leaves a dead button */
 function wireInbox(box) {
-  $$("[data-thread-open]", box).forEach((b) =>
-    b.addEventListener("click", () => {
-      const th = myThreads().find((x) => x.id === b.dataset.threadOpen);
-      if (!th) return;
-      openMyThread(th);
-      /* the thread marked itself read on open — repaint the list behind it */
-      box.innerHTML = inboxHTML();
-      wireInbox(box);
-    })
-  );
-  $$("[data-report-row]", box).forEach((b) =>
-    b.addEventListener("click", () => {
-      const th = myThreads().find((x) => x.id === b.dataset.reportRow);
-      if (!th) return;
-      if (th.kind === "team") {
-        reportPersonModal({ kind: "team", name: "the PathFinder team", bookingId: "" });
-        return;
-      }
-      reportPersonModal({
-        kind: meRole() === "tutor" ? "learner" : "tutor",
-        id: th.tutorId,
-        name: th.name,
-        bookingId: th.bookingId
-      });
-    })
-  );
-}
-
-/* One thread, whichever kind it is. Booking threads reuse openChat() so the
-   learner and the tutor see the same moderated conversation as everywhere else. */
-function openMyThread(th) {
-  if (th.kind === "booking") return openChat(th.bookingId, meRole() === "tutor" ? "tutor" : "learner");
-  const s = (S.threads || []).find((x) => x.id === th.threadId);
-  if (!s) return;
-  s.msgs.forEach((m) => {
-    if (msgSide(m, "person") === "them") m.read = true;
+  if (!box || box.dataset.msWired === "1") return;
+  box.dataset.msWired = "1";
+  box.addEventListener("click", (e) => {
+    const t = e.target;
+    if (!t || !t.closest) return;
+    const rep = t.closest("[data-report-row]");
+    if (rep) {
+      msReport(rep.dataset.reportRow);
+      return;
+    }
+    const row = t.closest("[data-thread-open]");
+    if (row) msOpen(row.dataset.threadOpen);
   });
-  save();
-  const paint = () =>
-    s.msgs
-      .map(
-        (m) =>
-          `<div class="msg ${msgSide(m, "person") === "them" ? "tutor" : "me"}">${esc(m.text)}<small>${msgSide(m, "person") === "them" ? "PathFinder team" : "You"} · ${new Date(m.ts).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</small></div>`
-      )
-      .join("") || `<p class="tiny muted" style="text-align:center;padding:18px 0">No messages yet.</p>`;
-  openModal(`<div style="display:flex;gap:12px;align-items:center;margin-bottom:8px">
-      <span class="tile lav">${ic("i-shield", "lg")}</span>
-      <div style="flex:1;min-width:0"><h3 style="font-size:17px">PathFinder team</h3>
-        <p class="tiny muted">${esc(s.subject || "Message from the team")}</p></div>
-      <button class="modal-x" data-close>${ic("i-x")}</button></div>
-    <div class="chat-msgs" id="teamMsgs" style="max-height:44vh">${paint()}</div>
-    ${
-      isRestricted(meName())
-        ? restrictedNotice()
-        : `<div class="chat-input"><textarea class="input" id="teamText" rows="2" maxlength="400" placeholder="Write a reply…" aria-label="Reply"></textarea>
-      <button class="btn btn-lime" id="teamSend">${ic("i-send", "sm")} Send</button></div>`
-    }`);
-  const send = async () => {
-    if (!$("#teamText")) return; /* restricted — the composer is not there */
-    const text = $("#teamText").value.trim();
-    if (!text) return;
-    const restricted = isRestricted(meName());
-    if (restricted) {
-      toast("Your account is restricted while a report is reviewed — you can read but not send", "i-shield", true);
-      return;
-    }
-    const gate = await safetyGate(text, { tutor: "PathFinder team", context: "team" });
-    if (!gate.ok) {
-      toast(gate.warning, "i-shield", true);
-      return;
-    }
-    s.msgs.push({ id: "m" + Date.now(), from: "person", text, ts: Date.now(), read: true });
-    save();
-    if (typeof addNote === "function")
-      addNote({
-        to: "admin",
-        kind: "message",
-        from: meRole() === "tutor" ? "Tutor" : "Learner",
-        title: "New reply from " + meName(),
-        body: text.slice(0, 90),
-        link: "admin-messages"
+  box.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" && e.key !== " ") return;
+    const row = e.target && e.target.closest ? e.target.closest("[data-thread-open]") : null;
+    if (!row) return;
+    e.preventDefault();
+    msOpen(row.dataset.threadOpen);
+  });
+  const search = $("#msSearch", box);
+  if (search)
+    search.addEventListener("input", () => {
+      const q = search.value.trim().toLowerCase();
+      $$(".ms-row", box).forEach((r) => {
+        r.hidden = !!q && !r.textContent.toLowerCase().includes(q);
       });
-    $("#teamMsgs").innerHTML = paint();
-    $("#teamText").value = "";
-    const box2 = $("#teamMsgs");
-    if (box2) box2.scrollTop = box2.scrollHeight;
-    renderInbox();
-    toast("Sent to the PathFinder team", "i-send");
-  };
-  if ($("#teamSend")) $("#teamSend").addEventListener("click", send);
-  if ($("#teamText"))
-    $("#teamText").addEventListener("keydown", (e) => {
-      if (e.key === "Enter" && !e.shiftKey) {
-        e.preventDefault();
-        send();
-      }
     });
+}
+function msReport(id) {
+  const th = myThreads().find((x) => String(x.id) === String(id));
+  if (!th) return;
+  if (th.kind === "team") return reportPersonModal({ kind: "team", name: "the PathFinder team", bookingId: "" });
+  reportPersonModal({
+    kind: meRole() === "tutor" ? "learner" : "tutor",
+    id: th.tutorId,
+    name: th.name,
+    bookingId: th.bookingId
+  });
+}
+function msOpen(id) {
+  const th = myThreads().find((x) => String(x.id) === String(id));
+  if (!th) return;
+  PF_MS_OPEN = th.id;
+  openMyThread(th);
+  const wrap = $("#msWrap");
+  if (wrap) wrap.classList.add("open");
+  const vb = document.getElementById("viewBody");
+  if (vb) vb.classList.add("ms-reading");
+  $$(".ms-row", document).forEach((r) => r.classList.toggle("sel", r.dataset.threadOpen === th.id));
+  /* the thread marked itself read — refresh the counts and the row badges */
+  const counts = $(".ms-counts");
+  if (counts) counts.innerHTML = msCountsHTML();
+  const rows = $("#msRows");
+  if (rows) rows.innerHTML = msRowsHTML();
+  $$(".ms-row").forEach((r) => r.classList.toggle("sel", r.dataset.threadOpen === th.id));
+  const back = $("#msBack");
+  if (back)
+    back.addEventListener("click", () => {
+      const w = $("#msWrap");
+      if (w) w.classList.remove("open");
+      const body = document.getElementById("viewBody");
+      if (body) body.classList.remove("ms-reading");
+      PF_MS_OPEN = "";
+    });
+}
+/* One thread, whichever kind it is: into the page pane when there is one, into
+   the quick dialog when a different page asks for it. */
+function openMyThread(th) {
+  if (!th) return;
+  const host = $("#msConvo") ? "#msConvo" : undefined; /* undefined → the page itself */
+  if (th.kind === "booking") {
+    const side = meRole() === "tutor" ? "tutor" : "learner";
+    (S.msgs[th.bookingId] || []).forEach((m) => {
+      if (m.from === (side === "tutor" ? "me" : "tutor")) m.read = true;
+    });
+    save();
+    return openChat(th.bookingId, side, host);
+  }
+  openTeamThread(th.threadId, host);
+}
+/* messages.html?b=<bookingId> or ?t=<threadId> opens straight into that thread,
+   so a "Chat" button anywhere in the app can point at the page itself. */
+function msDeepLink() {
+  try {
+    const q = new URLSearchParams(location.search || "");
+    const b = q.get("b");
+    const t = q.get("t");
+    const id = b ? "b" + b : t ? "t" + t : "";
+    if (!id) return;
+    const th = myThreads().find((x) => String(x.id) === String(id));
+    if (th) msOpen(id);
+  } catch (e) {
+    /* no URL parsing in this environment — the list is still usable */
+  }
 }
 
 /* ---------- scheduled sessions (the learner's side) ---------- */
@@ -412,9 +426,11 @@ function sessionCards() {
             <span class="inbox-sub">${role === "tutor" ? esc(b.learner || "Learner") : esc(t.name)} · ${esc(b.slot || "Slot TBC")} · ${esc(b.mode || "Online")}</span>
           </div>
         </div>
+        ${typeof pfPayPanel === "function" ? pfPayPanel(b) : ""}
         ${b.note ? `<p class="tiny muted" style="margin-top:6px">“${esc(b.note)}”</p>` : ""}
         <div class="tutor-actions">
           <button class="btn btn-dark btn-sm" data-chat="${b.id}" data-side="${role === "tutor" ? "tutor" : "learner"}">${ic("i-chat", "sm")} ${unread ? "Reply" : "Chat"}</button>
+          ${b.status === "Declined" ? "" : `<a class="btn btn-ghost btn-sm" href="${urlFor("room", { b: b.id })}">${ic("i-pulse", "sm")} Open room</a>`}
           ${role === "student" && b.status === "Requested" ? `<button class="btn btn-ghost btn-sm" data-resched="${b.id}">${ic("i-refresh", "sm")} Change slot</button>` : ""}
           ${role === "student" && b.status === "Completed" ? `<button class="btn btn-lime btn-sm" data-review="${b.id}">${ic("i-star", "sm")} ${review ? "Your rating: ★" + review.stars : "Leave a review"}</button>` : ""}
           <button class="btn btn-ghost btn-sm" data-sess-report="${b.id}">${ic("i-flag", "sm")} Report</button>
@@ -436,7 +452,11 @@ function renderMySessions() {
         <p class="page-sub"><span class="chip lime">${conf} confirmed</span><span class="chip amber">${pend} waiting</span><span class="chip">${done} completed</span></p></div>
       <div class="page-acts"><button class="btn btn-lime btn-sm" data-nav="${role === "tutor" ? "tutor-students" : "tutors"}">${ic("i-cal", "sm")} ${role === "tutor" ? "Open requests" : "Book another session"}</button></div>
     </div>
-    <div class="alert-mock" style="margin-bottom:14px">${ic("i-info", "sm")} Slots are the weekly windows the tutor published, so “Sat · 9:00–11:00” means every Saturday. Nothing is charged in this pilot — the fee shown is the published rate for a two-hour slot.</div>
+    <div class="alert-mock" style="margin-bottom:14px">${ic("i-info", "sm")} Slots are the weekly windows the tutor published, so “Sat · 9:00–11:00” means every Saturday. A confirmed session shows its published rate: ${
+      sb.enabled() && !(typeof PF_PAY !== "undefined" && PF_PAY.cfg && PF_PAY.cfg.configured === false)
+        ? "you pay it by M-Pesa from this page, and the receipt lands here"
+        : "nothing is charged on this deployment, and no prompt is sent"
+    }.</div>
     ${
       cards.length
         ? `<div class="sess-grid">${cards.join("")}</div>`
@@ -452,6 +472,7 @@ function renderMySessions() {
    tutors/students pages use the same handlers). */
 function wireSessionBox(box) {
   if (!box) return;
+  if (typeof pfPayWire === "function") pfPayWire(box);
   $$("[data-chat]", box).forEach((b) =>
     b.addEventListener("click", () => openChat(b.dataset.chat, b.dataset.side || "learner"))
   );

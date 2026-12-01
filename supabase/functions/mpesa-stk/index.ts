@@ -1,0 +1,134 @@
+/* POST /functions/v1/mpesa-stk   { booking_id, phone }
+ *
+ * Asks Safaricom to put an M-Pesa prompt on the learner's phone.
+ *
+ * The browser sends two things: which session, and which number. Everything that
+ * decides money — who may pay, how much, whether it was already paid — is read
+ * from the database here. A tampered request can only change which of the
+ * learner's own confirmed sessions is being paid for.
+ */
+import { json, preflight } from "../_shared/http.ts";
+import { admin, caller } from "../_shared/supa.ts";
+import { configured, env, maskMsisdn, missing, mode, normaliseMsisdn, stkPush } from "../_shared/daraja.ts";
+import { amountForRate, canPay, descriptionFor, referenceFor, tooManyAttempts, type BookingRow } from "../_shared/rules.ts";
+
+Deno.serve(async (req) => {
+  const pre = preflight(req);
+  if (pre) return pre;
+  if (req.method !== "POST") return json({ error: "POST only" }, 405);
+
+  if (!configured()) {
+    /* 501, not 500: the build is fine, the deployment is not finished. The page
+       says exactly this instead of pretending to charge anybody. */
+    return json({ error: "M-Pesa is not configured on this deployment", code: "not_configured", missing: missing() }, 501);
+  }
+
+  const who = await caller(req);
+  if (!who) return json({ error: "Sign in first", code: "unauthenticated" }, 401);
+
+  let body: { booking_id?: unknown; phone?: unknown };
+  try {
+    body = await req.json();
+  } catch {
+    return json({ error: "Expected a JSON body", code: "bad_body" }, 400);
+  }
+
+  const bookingId = Number(body.booking_id);
+  if (!Number.isInteger(bookingId) || bookingId < 1) return json({ error: "Which session?", code: "bad_booking" }, 400);
+
+  const msisdn = normaliseMsisdn(String(body.phone || ""));
+  if (!msisdn) {
+    return json({ error: "Enter a Safaricom number, for example 0712 345 678", code: "bad_phone" }, 400);
+  }
+
+  const db = admin();
+
+  const { data: booking, error: bErr } = await db
+    .from("bookings")
+    .select("id, learner_id, tutor_id, subject, status")
+    .eq("id", bookingId)
+    .maybeSingle<BookingRow>();
+  if (bErr) return json({ error: "Could not read that session", code: "db_error" }, 500);
+
+  /* an already-successful payment wins over everything else it might be */
+  const { data: paid } = await db
+    .from("payments")
+    .select("id, mpesa_receipt, status")
+    .eq("booking_id", bookingId)
+    .eq("status", "success")
+    .maybeSingle();
+
+  const check = canPay(booking ?? null, who.id, Boolean(paid));
+  if (!check.ok) return json({ error: check.why, code: "not_payable", paid: paid || null }, 409);
+
+  const { data: tutor, error: tErr } = await db
+    .from("tutor_profiles")
+    .select("id, rate_kes, suspended")
+    .eq("id", booking!.tutor_id)
+    .maybeSingle();
+  if (tErr || !tutor) return json({ error: "This session has no tutor rate to charge", code: "no_rate" }, 409);
+  if (tutor.suspended) return json({ error: "This tutor is under review, so payment is paused", code: "suspended" }, 409);
+
+  const amount = amountForRate(tutor.rate_kes);
+  if (!amount) return json({ error: "The tutor's rate is not usable", code: "bad_rate" }, 409);
+
+  const tenAgo = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+  const { count } = await db
+    .from("payments")
+    .select("id", { count: "exact", head: true })
+    .eq("learner_id", who.id)
+    .gte("created_at", tenAgo);
+  if (tooManyAttempts(count || 0)) {
+    return json({ error: "Three payment prompts in ten minutes is the limit. Try again shortly.", code: "rate_limited" }, 429);
+  }
+
+  const masked = maskMsisdn(msisdn);
+  const { data: row, error: insErr } = await db
+    .from("payments")
+    .insert({
+      booking_id: bookingId,
+      learner_id: who.id,
+      tutor_id: booking!.tutor_id,
+      amount_kes: amount,
+      msisdn_masked: masked,
+      status: "pending",
+    })
+    .select("id")
+    .single();
+  if (insErr || !row) return json({ error: "Could not start the payment", code: "db_error" }, 500);
+
+  const token = env("MPESA_CALLBACK_TOKEN");
+  const callbackUrl = env("MPESA_CALLBACK_URL") + (token ? (env("MPESA_CALLBACK_URL").includes("?") ? "&" : "?") + "t=" + encodeURIComponent(token) : "");
+
+  try {
+    const res = await stkPush({
+      msisdn,
+      amount,
+      accountReference: referenceFor(bookingId),
+      description: descriptionFor(booking!.subject),
+      callbackUrl,
+    });
+    const checkoutId = res.CheckoutRequestID || "";
+    if (!checkoutId) throw new Error("Safaricom did not return a checkout id");
+    await db
+      .from("payments")
+      .update({
+        status: "sent",
+        merchant_request_id: res.MerchantRequestID || null,
+        checkout_request_id: checkoutId,
+        result_desc: res.CustomerMessage || "Prompt sent",
+      })
+      .eq("id", row.id);
+    return json({
+      checkout_request_id: checkoutId,
+      amount_kes: amount,
+      masked,
+      message: res.CustomerMessage || "Check your phone for the M-Pesa prompt.",
+      mode: mode(),
+    });
+  } catch (e) {
+    const why = e instanceof Error ? e.message : "Safaricom refused the request";
+    await db.from("payments").update({ status: "failed", result_desc: why.slice(0, 240) }).eq("id", row.id);
+    return json({ error: why, code: "daraja_error" }, 502);
+  }
+});

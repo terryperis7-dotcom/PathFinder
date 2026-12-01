@@ -28,13 +28,6 @@ function setSession(acc, token, refresh) {
 function signOut() {
   if (SESSION && SESSION.token && sb.enabled()) sb.signOut(SESSION.token).catch(() => {});
   liveReset();
-  /* shelve this person's work and picture before the device is handed on */
-  if (SESSION && typeof pfPersonalNow === "function") {
-    S.acctWork = S.acctWork || {};
-    S.acctWork[SESSION.id] = pfPersonalNow();
-  }
-  if (typeof pfReleaseProfile === "function") pfReleaseProfile();
-  save();
   SESSION = null;
   store.set("pf-session-v1", null);
   location.href = PF_ROOT + "index.html";
@@ -44,18 +37,11 @@ function signOut() {
    suspended flag come from the profiles row, never from this browser. */
 async function liveSession(r) {
   const uid = r.user && r.user.id;
-  /* The profile lookup needs the new token, but until the profile is checked the
-     device still belongs to whoever was signed in, so put that session back. */
-  const before = SESSION;
   SESSION = { id: uid, token: r.access_token, refresh: r.refresh_token };
-  let p;
-  try {
-    p = await sb.myProfile(uid);
-  } finally {
-    SESSION = before;
-  }
+  const p = await sb.myProfile(uid);
   if (!p) throw new Error("Your profile is not ready yet — try again in a moment.");
   if (p.suspended) {
+    SESSION = null;
     throw new Error("This account is suspended. Contact support if you think that is a mistake.");
   }
   setSession(p, r.access_token, r.refresh_token);
@@ -76,6 +62,7 @@ async function doSignIn(email, pw) {
   const h = await hashPw(pw, acc.salt);
   if (h !== acc.hash) throw new Error("Wrong password.");
   setSession(acc);
+  if (typeof pfEvent === "function") pfEvent("signed_in", { role: acc.role });
 }
 async function doSignUp(o) {
   if (sb.enabled()) {
@@ -123,6 +110,21 @@ async function doSignUp(o) {
   ACCOUNTS.push(acc);
   saveAccounts();
   setSession(acc);
+  if (typeof pfEvent === "function") pfEvent("signup_done", { role: acc.role, live: false });
+}
+/* A password change for an account that lives in this browser. It is only a
+   recovery path because there is no server to prove anything against, and the
+   page says so: anyone holding the device can do this, which is precisely why
+   demo accounts are not for real learners. */
+async function localSetPassword(email, pw) {
+  const acc = ACCOUNTS.find((a) => a.email.toLowerCase() === String(email).toLowerCase());
+  if (!acc) throw new Error("No account with that email on this device.");
+  if (acc.demo) throw new Error("The demo accounts are opened by the demo buttons — they keep no password.");
+  acc.salt = "s" + Math.random().toString(36).slice(2, 12);
+  acc.hash = await hashPw(pw, acc.salt);
+  acc.resetAt = Date.now();
+  saveAccounts();
+  return acc;
 }
 function signInDemo(role) {
   const acc = ACCOUNTS.find((a) => a.demo && a.role === role);

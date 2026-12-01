@@ -1,9 +1,491 @@
 /* ============================================================
-   Chat + report — shared by the learner directory and the tutor workspace.
-   Both roles open the same moderated thread; the safety filter in safety.js
-   runs before anything is appended, and the only difference is which side the
-   messages are laid out on.
+   Chat — one conversation code, two surfaces.
+
+   The messages page mounts this in its right-hand pane, so the conversation
+   is a page and not a pop-up. Every other screen that offers a quick reply
+   (a session card, the tutor workspace, the class room) mounts the same code
+   in a modal — same stream, same composer, same stored messages.
+
+   Attachments are limited to what this pilot can honestly do:
+     • documents keep the real name, type and size, and reopen in the tab that
+       picked them; nothing is uploaded to a server that is not switched on;
+     • a link that arrives in a thread is shown as a card, and only a plain
+       web address becomes clickable.
+
+   Every message, document caption and link still passes safety.js before it
+   is stored, and a blocked attempt is logged rather than silently dropped.
    ============================================================ */
+
+/* ---------- what can be attached ---------- */
+const PF_DOC_MAX = 10 * 1024 * 1024;
+const PF_DOC_KINDS = {
+  pdf: "PDF",
+  doc: "Word",
+  docx: "Word",
+  ppt: "Slides",
+  pptx: "Slides",
+  xls: "Sheet",
+  xlsx: "Sheet",
+  txt: "Text",
+  png: "Image",
+  jpg: "Image",
+  jpeg: "Image",
+  zip: "Zip"
+};
+const PF_DOC_ACCEPT = Object.keys(PF_DOC_KINDS)
+  .map((k) => "." + k)
+  .join(",");
+/* object URLs live for this tab only — a reload leaves the card, not the file */
+const PF_BLOB = {};
+let PF_CHAT = null;
+let PF_MSG_SEQ = 0;
+
+function pfDocKind(name) {
+  const ext = String(name || "")
+    .split(".")
+    .pop()
+    .toLowerCase();
+  return PF_DOC_KINDS[ext] || "";
+}
+function pfDocSize(bytes) {
+  const b = Number(bytes) || 0;
+  if (!b) return "";
+  if (b < 1024) return b + " B";
+  if (b < 1024 * 1024) return Math.round(b / 1024) + " KB";
+  return (b / (1024 * 1024)).toFixed(1) + " MB";
+}
+function pfDocCheck(name, bytes) {
+  const kind = pfDocKind(name);
+  if (!kind)
+    return {
+      ok: false,
+      why: "That file type is not allowed — send a PDF, Word, Slides, Sheet, text file, image or zip"
+    };
+  if (Number(bytes) > PF_DOC_MAX) return { ok: false, why: "Keep attachments under 10 MB" };
+  return { ok: true, kind };
+}
+/* ---------- the open conversation ---------- */
+function pfMyName() {
+  return (typeof SESSION !== "undefined" && SESSION && SESSION.name) || (S.profile && S.profile.name) || "Guest";
+}
+function pfRestrictedNow() {
+  return typeof isRestricted === "function" ? isRestricted(pfMyName()) : null;
+}
+function pfChatMsgs() {
+  if (!PF_CHAT) return [];
+  if (PF_CHAT.kind === "team") {
+    const th = (S.threads || []).find((x) => x.id === PF_CHAT.threadId);
+    return th ? th.msgs || [] : [];
+  }
+  S.msgs = S.msgs || {};
+  if (!S.msgs[PF_CHAT.bid]) S.msgs[PF_CHAT.bid] = [];
+  return S.msgs[PF_CHAT.bid];
+}
+function pfChatMine(m) {
+  if (!PF_CHAT || !m) return false;
+  if (PF_CHAT.kind === "team") return msgSide(m, "person") === "me";
+  return PF_CHAT.side === "tutor" ? m.from === "tutor" : m.from === "me";
+}
+function pfChatCanSend() {
+  const r = pfRestrictedNow();
+  if (!r) return true;
+  toast("Your account is restricted while a report is reviewed — you can read but not send", "i-shield", true);
+  return false;
+}
+
+/* ---------- rendering ---------- */
+function pfChatDocHTML(m) {
+  const d = m.doc || {};
+  const url = PF_BLOB[m.id];
+  const meta = [d.kind || "File", d.size].filter(Boolean).join(" · ");
+  const inner = `<span class="mf-ic">${ic("i-file", "sm")}</span>
+    <span class="mf-t"><b>${esc(d.name || "Document")}</b><span>${esc(meta)}</span></span>`;
+  return url
+    ? `<a class="msg-file" href="${esc(url)}" download="${esc(d.name || "document")}">${inner}<span class="mf-a">${ic("i-download", "sm")}</span></a>`
+    : `<div class="msg-file" data-no-file="${esc(d.name || "")}" role="note">${inner}<span class="mf-a">Sent</span></div>`;
+}
+function pfChatLinkHTML(m) {
+  const l = m.link || {};
+  const label = esc(l.label || l.host || l.url || "Link");
+  const inner = `<span class="ml-ic">${ic("i-link", "sm")}</span>
+    <span class="ml-t"><b>${label}</b><span>${esc(l.host || l.url || "")}</span></span>`;
+  if (l.internal)
+    return `<button class="msg-link" type="button" data-open-link="${esc(l.url || "")}">${inner}<span class="ml-a">${ic("i-arr", "sm")}</span></button>`;
+  const web = /^https?:\/\//i.test(l.url || "");
+  /* anything that is not a plain web address is shown, never linked */
+  if (!web) return `<span class="msg-link">${inner}<span class="ml-a">Sent</span></span>`;
+  return `<a class="msg-link" href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">${inner}<span class="ml-a">${ic("i-ext", "sm")}</span></a>`;
+}
+function pfChatMsgHTML(m) {
+  if (!m) return "";
+  if (m.from === "sys") return `<div class="msg sys">${ic("i-shield", "sm")} ${esc(m.text || "")}</div>`;
+  const mine = pfChatMine(m);
+  const who = mine ? "You" : PF_CHAT.kind === "team" ? "PathFinder team" : PF_CHAT.otherName;
+  const time = new Date(m.ts || Date.now()).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const body = [
+    m.doc ? pfChatDocHTML(m) : "",
+    m.link ? pfChatLinkHTML(m) : "",
+    m.text ? `<span class="msg-text">${esc(m.text)}</span>` : ""
+  ]
+    .filter(Boolean)
+    .join("");
+  const att = m.doc || m.link ? " has-att" : "";
+  return `<div class="msg ${mine ? "me" : "tutor"}${att}">${body}<small>${esc(who)} · ${time}</small></div>`;
+}
+function pfChatPreview(m) {
+  if (!m) return "No messages yet";
+  if (m.doc) return (m.text ? m.text + " · " : "") + "Document · " + (m.doc.name || "file");
+  if (m.link) return (m.text ? m.text + " · " : "") + "Link · " + (m.link.host || m.link.label || m.link.url || "");
+  return m.text || "";
+}
+function pfChatStreamHTML() {
+  const msgs = pfChatMsgs();
+  if (!msgs.length)
+    return `<p class="ms-hint">${ic("i-chat", "sm")} No messages yet — say hello, or send the first document.</p>`;
+  return msgs.map(pfChatMsgHTML).join("");
+}
+function pfChatPaint() {
+  const box = $("#chatMsgs");
+  if (!box) return;
+  box.innerHTML = pfChatStreamHTML();
+  box.scrollTop = box.scrollHeight;
+  /* one frame later the columns have their real height — stay at the newest */
+  if (typeof requestAnimationFrame === "function")
+    requestAnimationFrame(() => {
+      const b = $("#chatMsgs");
+      if (b) b.scrollTop = b.scrollHeight;
+    });
+}
+
+/* ---------- the composer ---------- */
+function pfChatQuickHTML() {
+  const list =
+    PF_CHAT.kind === "team"
+      ? ["Thank you", "Please explain", "I need help with this"]
+      : PF_CHAT.side === "tutor"
+        ? [
+            "Hi! Received your request — checking my schedule.",
+            "Please attempt questions 1–5 before we meet.",
+            "I have attached the work for Saturday."
+          ]
+        : [
+            "Hello! Looking forward to the session.",
+            "Can we focus on past papers?",
+            "What should I revise before we meet?"
+          ];
+  return list
+    .map((q) => `<button type="button" data-q="${esc(q)}">${esc(q.length > 34 ? q.slice(0, 31) + "…" : q)}</button>`)
+    .join("");
+}
+/* One tool on the composer: the paperclip. Anything else lives in the thread. */
+function pfChatComposerHTML() {
+  return `<div class="chat-compose">
+      <div class="compose-tools">
+        <button class="cmp-btn" id="chatAttach" type="button" aria-label="Attach a document" title="Attach a document">${ic("i-clip", "sm")}</button>
+        <input type="file" id="chatFile" accept="${PF_DOC_ACCEPT}" hidden>
+      </div>
+      <textarea class="input" id="chatText" rows="1" maxlength="600" placeholder="Write a message…" aria-label="Message"></textarea>
+      <button class="send-btn" id="chatSend" type="button" aria-label="Send message">${ic("i-send")}</button>
+    </div>`;
+}
+function pfChatPanelHTML() {
+  const restricted = pfRestrictedNow();
+  return `<div class="ms-safety">${ic("i-shield", "sm")} Filtered before sending — phone numbers, social handles, links to chat apps and abusive language are blocked, and the attempt is logged.</div>
+    <div class="chat-msgs ms-stream" id="chatMsgs" role="log" aria-label="Conversation"></div>
+    ${
+      restricted
+        ? `<div class="ms-readonly">${typeof restrictedNotice === "function" ? restrictedNotice() : ""}</div>`
+        : `<div class="quick-chips" id="chatQuick">${pfChatQuickHTML()}</div>${pfChatComposerHTML()}`
+    }`;
+}
+
+/* ---------- sending ---------- */
+function pfChatLog(text, reasons) {
+  S.safetyLog = S.safetyLog || [];
+  S.safetyLog.push({
+    ts: Date.now(),
+    by: pfMyName(),
+    tutor: PF_CHAT ? PF_CHAT.otherName : "",
+    text: String(text || "").slice(0, 80),
+    reasons
+  });
+}
+function pfChatBlocked(text, reasons) {
+  pfChatLog(text, reasons);
+  if (PF_CHAT && PF_CHAT.kind === "booking") {
+    const msgs = pfChatMsgs();
+    msgs.push({
+      from: "sys",
+      text: `Message not sent — it contained: ${reasons.join(", ")}. Contact outside PathFinder is not allowed.`,
+      ts: Date.now()
+    });
+    if (typeof addNote === "function")
+      addNote({
+        to: "student",
+        kind: "safety",
+        from: "Safeguarding",
+        title: "A message was blocked",
+        body: "It contained " + reasons.join(", ") + ". Nothing was sent and the attempt is logged.",
+        link: "tutors"
+      });
+  }
+  save();
+  pfChatPaint();
+  toast("Blocked: " + reasons.join(", ") + " — keep it on PathFinder", "i-shield", true);
+  return false;
+}
+function pfChatPush(extra) {
+  const msgs = pfChatMsgs();
+  const entry = Object.assign(
+    { id: "pm" + Date.now() + "-" + ++PF_MSG_SEQ, ts: Date.now(), read: true, text: "" },
+    extra
+  );
+  if (PF_CHAT.kind === "team") entry.from = "person";
+  else entry.from = PF_CHAT.side === "tutor" ? "tutor" : "me";
+  msgs.push(entry);
+  save();
+  pfChatPaint();
+  return entry;
+}
+function pfChatAutoReply() {
+  if (!PF_CHAT || PF_CHAT.kind !== "booking") return;
+  const bid = PF_CHAT.bid;
+  setTimeout(() => {
+    if (!PF_CHAT || PF_CHAT.bid !== bid) return;
+    const r =
+      PF_CHAT.side === "tutor"
+        ? ["Got it — noted.", "Asante! See you then."]
+        : ["Okay, thank you!", "Noted — I'll do that.", "Great, see you then."];
+    S.msgs[bid] = S.msgs[bid] || [];
+    S.msgs[bid].push({
+      from: PF_CHAT.side === "tutor" ? "me" : "tutor",
+      text: r[Math.floor(Math.random() * r.length)],
+      ts: Date.now()
+    });
+    save();
+    pfChatPaint();
+  }, 1600);
+}
+function chatSendText(raw) {
+  const text = String(raw || "").trim();
+  if (!text) return false;
+  if (!pfChatCanSend()) return false;
+  const bad = typeof safetyCheck === "function" ? safetyCheck(text) : [];
+  if (bad.length) return pfChatBlocked(text, bad);
+  const entry = pfChatPush({ text });
+  /* the browser filter above is a courtesy; the server runs its own and decides
+     whether the row is blocked. Queued when offline, sent at once when not. */
+  if (PF_CHAT.kind === "booking" && typeof push === "function") push("message", { text }, PF_CHAT.bid);
+  if (typeof pfEvent === "function" && PF_CHAT.kind === "booking") pfEvent("message_sent");
+  if (PF_CHAT.kind === "team" && typeof addNote === "function")
+    addNote({
+      to: "admin",
+      kind: "message",
+      from: PF_CHAT.side === "tutor" ? "Tutor" : "Learner",
+      title: "New reply from " + pfMyName(),
+      body: text.slice(0, 90),
+      link: "admin-messages"
+    });
+  pfChatAutoReply();
+  return true;
+}
+/* Documents: checked by type and size, stored with the caption, reopened while
+   this tab is open. */
+function chatSendDoc(info) {
+  const o = info || {};
+  const bytes = typeof o.size === "number" ? o.size : Number(String(o.size || "").replace(/[^\d]/g, "")) || 0;
+  const check = pfDocCheck(o.name, bytes);
+  if (!check.ok) {
+    toast(check.why, "i-file", true);
+    return false;
+  }
+  if (!pfChatCanSend()) return false;
+  const entry = pfChatPush({
+    doc: { name: String(o.name || "document").slice(0, 120), kind: check.kind, size: pfDocSize(bytes) },
+    text: String(o.caption || "")
+      .trim()
+      .slice(0, 200)
+  });
+  if (o.file && typeof URL !== "undefined" && URL.createObjectURL) {
+    try {
+      PF_BLOB[entry.id] = URL.createObjectURL(o.file);
+    } catch (e) {
+      /* no object URLs (very old browser) — the card still carries the name */
+    }
+  }
+  return true;
+}
+/* ---------- wiring ---------- */
+function pfChatWire() {
+  const text = $("#chatText");
+  const send = $("#chatSend");
+  const fire = () => {
+    if (text && chatSendText(text.value)) {
+      text.value = "";
+      text.rows = 1;
+    }
+  };
+  if (send) send.addEventListener("click", fire);
+  if (text) {
+    text.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        fire();
+      }
+    });
+    text.addEventListener("input", () => {
+      text.rows = Math.min(4, Math.max(1, Math.ceil(text.value.length / 34)));
+    });
+  }
+  $$("#chatQuick [data-q]").forEach((q) =>
+    q.addEventListener("click", () => {
+      chatSendText(q.dataset.q);
+    })
+  );
+  const attach = $("#chatAttach");
+  const file = $("#chatFile");
+  if (attach && file) {
+    attach.addEventListener("click", () => file.click());
+    file.addEventListener("change", () => {
+      const f = file.files && file.files[0];
+      if (f) chatSendDoc({ name: f.name, size: f.size, file: f });
+      file.value = "";
+    });
+  }
+  /* the stream is repainted constantly, so its cards are handled by delegation */
+  const box = $("#chatMsgs");
+  if (box)
+    box.addEventListener("click", (e) => {
+      const t = e.target;
+      if (!t || !t.closest) return;
+      const noFile = t.closest("[data-no-file]");
+      if (noFile) {
+        toast("That document was sent from another device — ask them to send it again", "i-file");
+        return;
+      }
+      const openLink = t.closest("[data-open-link]");
+      if (openLink) {
+        const u = openLink.getAttribute("data-open-link");
+        if (u) location.href = u;
+      }
+    });
+}
+
+/* ---------- the two surfaces ----------
+   host = a selector → paint into that pane (the messages page).
+   host = true       → a quick dialog (the class room keeps the lesson on screen).
+   host = undefined  → go to the messages page for this thread. */
+function pfChatPageUrl(params) {
+  const view = typeof meRole === "function" && meRole() === "tutor" ? "tutor-messages" : "messages";
+  return typeof urlFor === "function" ? urlFor(view, params) : "../student/messages.html";
+}
+function pfChatHeadHTML(o) {
+  const o2 = o || {};
+  return `<div class="ms-head">
+      ${o2.host ? `<button class="ms-back" id="msBack" type="button" aria-label="Back to messages">${ic("i-back", "sm")}</button>` : ""}
+      <span class="ms-av">${o2.avatar || esc(initials(o2.name || "?"))}</span>
+      <div class="ms-who"><b>${esc(o2.name || "Conversation")}</b>
+        <span>${esc(o2.sub || "")}${o2.status ? ` <span class="status-pill ${o2.status === "Confirmed" ? "conf" : o2.status === "Declined" ? "dec" : "req"}">${esc(o2.status)}</span>` : ""}</span>
+      </div>
+      <div class="ms-head-acts">
+        ${o2.report ? `<button class="btn btn-ghost btn-sm" data-chat-report type="button" title="${esc(o2.report)}" aria-label="${esc(o2.report)}">${ic("i-flag", "sm")}</button>` : ""}
+        ${o2.host ? "" : `<button class="modal-x" data-close type="button" aria-label="Close">${ic("i-x")}</button>`}
+      </div>
+    </div>`;
+}
+
+function openChat(bid, side, host) {
+  const b = (S.bookings || []).find((x) => String(x.id) === String(bid));
+  const t = b && (PF_TUTORS || []).find((x) => x.id === b.tutorId);
+  if (!b || !t) return;
+  const tutorSide = side === "tutor";
+  PF_CHAT = {
+    kind: "booking",
+    side: tutorSide ? "tutor" : "learner",
+    bid: b.id,
+    otherName: tutorSide ? b.learner || "Learner" : t.name,
+    subject: b.subject || "Session",
+    status: b.status || "Requested",
+    slot: b.slot || ""
+  };
+  /* opening the thread marks the other side's messages read */
+  (pfChatMsgs() || []).forEach((m) => {
+    if (m.from === (tutorSide ? "me" : "tutor")) m.read = true;
+  });
+  save();
+  const pane = typeof host === "string" && !!host;
+  const head = pfChatHeadHTML({
+    host: pane,
+    name: PF_CHAT.otherName,
+    sub: [PF_CHAT.subject, PF_CHAT.slot].filter(Boolean).join(" · "),
+    status: PF_CHAT.status,
+    avatar: tutorSide ? esc(initials(b.learner || "L")) : tutorAvatar(t, 40),
+    report: tutorSide ? "Report learner" : "Report tutor"
+  });
+  const inner = `${head}${pfChatPanelHTML()}`;
+  if (pane) {
+    const el = $(host);
+    if (!el) return;
+    el.innerHTML = inner;
+  } else if (host === true) openModal(inner);
+  else {
+    location.href = pfChatPageUrl({ b: b.id });
+    return;
+  }
+  pfChatWire();
+  pfChatPaint();
+  const rep = $("[data-chat-report]");
+  if (rep)
+    rep.addEventListener("click", () => {
+      if (!pane) closeModal();
+      if (tutorSide) reportPersonModal({ kind: "learner", name: b.learner || "Learner", bookingId: b.id });
+      else reportPersonModal({ kind: "tutor", id: t.id, name: t.name, bookingId: b.id });
+    });
+}
+
+function openTeamThread(threadId, host) {
+  const th = (S.threads || []).find((x) => String(x.id) === String(threadId));
+  if (!th) return;
+  PF_CHAT = {
+    kind: "team",
+    side: "person",
+    threadId: th.id,
+    otherName: "PathFinder team",
+    subject: th.subject || "Message from the team",
+    status: "",
+    slot: ""
+  };
+  (th.msgs || []).forEach((m) => {
+    if (msgSide(m, "person") === "them") m.read = true;
+  });
+  save();
+  const pane = typeof host === "string" && !!host;
+  const head = pfChatHeadHTML({
+    host: pane,
+    name: "PathFinder team",
+    sub: th.subject || "Message from the team",
+    avatar: `<span class="tile lav">${ic("i-shield", "sm")}</span>`,
+    report: "Report the team"
+  });
+  const inner = `${head}${pfChatPanelHTML()}`;
+  if (pane) {
+    const el = $(host);
+    if (!el) return;
+    el.innerHTML = inner;
+  } else if (host === true) openModal(inner);
+  else {
+    location.href = pfChatPageUrl({ t: th.id });
+    return;
+  }
+  pfChatWire();
+  pfChatPaint();
+  const rep = $("[data-chat-report]");
+  if (rep)
+    rep.addEventListener("click", () => {
+      if (!pane) closeModal();
+      reportPersonModal({ kind: "team", name: "the PathFinder team", bookingId: "" });
+    });
+}
 
 /* Kept for the pages that already call reportModal(tutorId): the real work is
    in reportPersonModal(), which handles learner → tutor and tutor → learner. */
@@ -11,13 +493,15 @@ function reportModal(tid) {
   const t = PF_TUTORS.find((x) => x.id === tid);
   if (!t) return;
   if (typeof reportPersonModal === "function") return reportPersonModal({ kind: "tutor", id: t.id, name: t.name });
-  openModal(`<div style="display:flex;gap:12px;align-items:center;margin-bottom:8px">${tutorAvatar(t, 44)}<div style="flex:1;min-width:0"><h3 style="font-size:18px">Report ${esc(t.name.split(" ")[0])}</h3><p class="tiny muted">Reports go straight to the admin safety queue. Your identity stays private.</p></div><button class="modal-x" data-close>${ic("i-x")}</button></div>
+  openModal(
+    `<div style="display:flex;gap:12px;align-items:center;margin-bottom:8px">${tutorAvatar(t, 44)}<div style="flex:1;min-width:0"><h3 style="font-size:18px">Report ${esc(t.name.split(" ")[0])}</h3><p class="tiny muted">Reports go straight to the admin safety queue. Your identity stays private.</p></div><button class="modal-x" data-close>${ic("i-x")}</button></div>
   <label class="flab" for="repReason">What happened?</label>
   <select class="input" id="repReason"><option>Asked for my phone number / socials</option><option>Inappropriate or offensive language</option><option>Unprofessional behaviour</option><option>Missed or cancelled without notice</option><option>Asked for payment outside PathFinder</option><option>Other</option></select>
   <label class="flab" for="repDetails" style="margin-top:12px">Details (optional)</label>
   <textarea class="input" id="repDetails" rows="3" placeholder="Briefly describe what happened…"></textarea>
   <div class="alert-violet" style="margin-top:12px;font-size:13px">${ic("i-shield", "sm")} An admin can suspend this tutor immediately. If you are in danger, contact a guardian or the police first.</div>
-  <div style="display:flex;gap:10px;margin-top:16px"><button class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-danger" id="repSend" style="margin-left:auto">${ic("i-flag", "sm")} Submit report</button></div>`);
+  <div style="display:flex;gap:10px;margin-top:16px"><button class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-danger" id="repSend" style="margin-left:auto">${ic("i-flag", "sm")} Submit report</button></div>`
+  );
   $("#repSend").addEventListener("click", () => {
     if (typeof addNote === "function")
       addNote({
@@ -43,101 +527,4 @@ function reportModal(tid) {
     closeModal();
     toast("Report submitted — the safety team will review it", "i-shield");
   });
-}
-
-function openChat(bid, side = "learner") {
-  const b = S.bookings.find((x) => x.id === bid);
-  if (!b) return;
-  const t = PF_TUTORS.find((x) => x.id === b.tutorId);
-  if (!t) return;
-  const paint = () => {
-    const msgs = S.msgs[bid] || [];
-    $("#chatMsgs").innerHTML =
-      msgs
-        .map((m) => {
-          if (m.from === "sys") return `<div class="msg sys">${ic("i-shield", "sm")} ${esc(m.text)}</div>`;
-          const mineSide = side === "tutor" ? m.from === "tutor" : m.from === "me";
-          if (m.blocked && !mineSide) return "";
-          const who = m.from === "tutor" ? t.name.split(" ")[0] : (b.learner || "Learner").split(" ")[0];
-          return `<div class="msg ${mineSide ? "me" : "tutor"}${m.blocked ? " blocked" : ""}">${m.blocked ? ic("i-shield", "sm") + " " : ""}${esc(m.text)}<small>${esc(who)} · ${new Date(m.ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</small></div>`;
-        })
-        .join("") || `<p class="tiny muted" style="text-align:center;padding:20px 0">Say hello.</p>`;
-    $("#chatMsgs").scrollTop = $("#chatMsgs").scrollHeight;
-  };
-  openModal(`<div style="display:flex;gap:12px;align-items:center;margin-bottom:10px">${tutorAvatar(t, 42)}<div style="flex:1;min-width:0"><h3 style="font-size:17px">${side === "tutor" ? esc(b.learner || "Learner") : esc(t.name)}</h3><p class="tiny muted">${esc(b.subject)} · ${esc(b.slot)} · <span class="status-pill ${b.status === "Confirmed" ? "conf" : b.status === "Declined" ? "dec" : "req"}" style="font-size:10.5px;padding:2px 8px">${b.status}</span></p></div><button class="btn btn-ghost btn-sm" data-chat-report title="${side === "learner" ? "Report tutor" : "Report learner"}">${ic("i-flag", "sm")}</button><button class="modal-x" data-close>${ic("i-x")}</button></div>
-  <div class="alert-mock" style="margin-bottom:10px;font-size:12px">${ic("i-shield", "sm")} For your safety, messages are filtered — phone numbers, social handles and abusive language are blocked, and all chats are logged.</div>
-  <div class="chat-box"><div class="chat-msgs" id="chatMsgs"></div><div class="quick-chips" id="chatQuick">${side === "tutor" ? `<button data-q="Hi! Received your request — checking my schedule.">Acknowledge</button><button data-q="Please attempt questions 1–5 before we meet.">Assign prep</button>` : `<button data-q="Hello! Looking forward to the session.">Say hello</button><button data-q="Can we focus on past papers?">Past papers</button><button data-q="What should I revise?">What to revise?</button>`}</div>${
-    typeof isRestricted === "function" && isRestricted(SESSION ? SESSION.name : "")
-      ? restrictedNotice()
-      : `<div class="chat-input"><input class="input" id="chatText" placeholder="Type a message…" autocomplete="off"><button class="send-btn" id="chatSend">${ic("i-send")}</button></div>`
-  }</div>`);
-  const cr = $("[data-chat-report]");
-  if (cr)
-    cr.addEventListener("click", () => {
-      closeModal();
-      if (side === "tutor") reportPersonModal({ kind: "learner", name: b.learner || "Learner", bookingId: b.id });
-      else reportPersonModal({ kind: "tutor", id: t.id, name: t.name, bookingId: b.id });
-    });
-  /* opening the thread marks the other side's messages read */
-  (S.msgs[bid] || []).forEach((m) => {
-    if (m.from === (side === "tutor" ? "me" : "tutor")) m.read = true;
-  });
-  save();
-  paint();
-  const send = async (txt) => {
-    if (!$("#chatText")) return; /* restricted: read-only */
-    txt = (txt || "").trim();
-    if (!txt) return;
-    const restricted = typeof isRestricted === "function" ? isRestricted(SESSION ? SESSION.name : "") : null;
-    if (restricted) {
-      toast("Your chat is paused while the safety team reviews a message. You can read but not send.", "i-shield", true);
-      return;
-    }
-    const gate = await safetyGate(txt, { tutor: t.name, booking: bid, context: "chat" });
-    if (gate.restricted) {
-      toast(gate.warning, "i-shield", true);
-      return;
-    }
-    if (!gate.ok) {
-      /* The sender sees their own words with the bad part replaced by ####;
-         the other person sees nothing. The warning says what happens next. */
-      S.msgs[bid] = S.msgs[bid] || [];
-      S.msgs[bid].push({ from: side === "tutor" ? "tutor" : "me", text: gate.masked, ts: Date.now(), blocked: true, own: true });
-      S.msgs[bid].push({ from: "sys", text: gate.warning, ts: Date.now() });
-      save();
-      paint();
-      $("#chatText").value = "";
-      toast(gate.level ? "Chat " + (gate.level === "muted" ? "muted" : "paused") : "Message blocked", "i-shield", true);
-      if (gate.level && $("#chatText")) $("#chatText").disabled = true;
-      return;
-    }
-    if (gate.warning) toast(gate.warning, "i-shield", true); /* self-harm: sent, but with help offered */
-    S.msgs[bid] = S.msgs[bid] || [];
-    S.msgs[bid].push({ from: side === "tutor" ? "tutor" : "me", text: txt, ts: Date.now() });
-    save();
-    paint();
-    $("#chatText").value = "";
-    setTimeout(() => {
-      const r =
-        side === "tutor"
-          ? ["Got it — noted.", "Asante! See you then."]
-          : ["Okay, thank you!", "Noted — I'll do that.", "Great, see you then."];
-      S.msgs[bid].push({
-        from: side === "tutor" ? "me" : "tutor",
-        text: r[Math.floor(Math.random() * r.length)],
-        ts: Date.now()
-      });
-      save();
-      if ($("#chatMsgs")) paint();
-    }, 1600);
-  };
-  /* a restricted account has no composer at all — wire only what is on screen */
-  if ($("#chatSend")) $("#chatSend").addEventListener("click", () => send($("#chatText").value));
-  if ($("#chatText"))
-    $("#chatText").addEventListener("keydown", (e) => {
-      if (e.key === "Enter") send($("#chatText").value);
-    });
-  $$("#chatQuick [data-q]").forEach((q) => q.addEventListener("click", () => send(q.dataset.q)));
-  if ($("#chatQuick") && typeof isRestricted === "function" && isRestricted(SESSION ? SESSION.name : ""))
-    $("#chatQuick").style.display = "none";
 }

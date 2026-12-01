@@ -146,18 +146,3 @@ function pfDonut(segments, opt) {
   </div>`;
 }
 
-/* Horizontal bars from labelled rows — used where a trend would be noise.
-   rows: [{ label, value, target, note }] */
-function pfBarChart(rows, opt) {
-  opt = opt || {};
-  const max = opt.max || 100;
-  return `<div class="chart">${(rows || [])
-    .map((r) => {
-      const p = Math.max(0, Math.min(r.value, max));
-      const tg = r.target ? (r.target / max) * 100 : 0;
-      return `<div class="chart-row"><span class="lab">${esc(r.label)}</span>
-      <div class="chart-track"><i style="width:${(p / max) * 100}%"></i>${tg ? `<span class="tgt" style="left:${tg}%"></span>` : ""}</div>
-      <span class="val">${r.value ? Math.round(r.value) + (opt.unit || "") : "—"}</span></div>`;
-    })
-    .join("")}</div>`;
-}

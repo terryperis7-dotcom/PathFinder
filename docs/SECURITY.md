@@ -86,51 +86,41 @@ data files are validated as `https:` at seed time and in the tests.
 cased and length-capped, and derives the gradient from a numeric hash — so a
 crafted name cannot break out of the SVG.
 
-## Chat safeguarding
+## Chat moderation
 
-Built for minors first. Every message passes three checks, in the browser for
-instant feedback and again in the database, which is the copy that counts (a
-message sent straight to the API goes through `screen_message()` too).
+Two layers, and the second one is the control:
 
-1. **Who may chat** (`chat_gate`): the safety check is signed; learners are 13+;
-   under-18s have a guardian on record who knows; the account is not suspended,
-   muted or locked; learners are out of quiet hours (chat is closed 9 pm to
-   6 am Nairobi time); and no more than 15 messages a minute.
-2. **What is in it** (`safety_scan`): phone numbers (digits, spaced, spelled out
-   in English or Swahili), social handles and apps, email addresses, links,
-   payment outside the platform, profanity (English and Swahili, with spacing
-   and symbol tricks such as `f u c k`, `sh1t`), threats, and grooming language:
-   secrecy, photo requests, sexual content, meeting alone, gifts or money.
-3. **What happens next** (`safety_intake`), the strike ladder:
+| Layer    | Where                                                                       | What it decides                                                                                                                                                                                                               |
+| -------- | --------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| courtesy | `assets/js/safety.js` — `safetyCheck()`                                     | stops the send in the composer and explains why                                                                                                                                                                               |
+| control  | `public.pf_text_flags()` + `public.send_message()` in `supabase/schema.sql` | proves the sender is on the booking, allows six messages a minute, stores `blocked`/`reason`, appends to `safety_log`, and is the **only** way a row reaches `messages` (`insert` is revoked from `authenticated` and `anon`) |
 
-| Finding | Message | Sender | Admins |
-| --- | --- | --- | --- |
-| Mild language | Blocked, shown as `####` | Warning, no strike | Flag in queue |
-| Contact details, abuse, threats | Blocked | Warning, strike 1 of 3 | Flag in queue |
-| Second strike in 30 days | Blocked | Chat muted 24 h | Flag in queue |
-| Third strike | Blocked | Chat locked for review | Flag in queue |
-| Grooming language | Blocked | Chat locked at once | **Urgent** alert |
-| Self-harm wording | Delivered | Pointed to Childline Kenya 116 | Alert |
+Both cover the same four reasons, and only these four:
 
-The sender sees their own message with the bad part replaced by `####` and a
-plain-language warning. The recipient sees nothing: blocked rows are hidden from
-them by row level security. Admins see the original (first 300 characters) in
-the **Safeguarding queue** and can dismiss a false alarm, warn, mute for 24
-hours, lock the chat, or suspend the account. Each action is recorded in the
-audit log, and admins cannot be actioned from the queue.
+- `phone number` — nine digits anywhere in the text, or a `07`/`01`/`+254` sequence
+  written with spaces, dashes or brackets;
+- `social handle (@…)` — anything shaped like `@name`, which catches emails too;
+- `social app name` — Instagram, WhatsApp, Snapchat, TikTok, Facebook, Telegram,
+  Twitter (or `x.com`) and Discord, as whole words;
+- `offensive language` — a fixed English list plus the phrase "hate you".
 
-Limits to keep in mind: a blocklist stops the obvious attempt, not a determined
-adult, so the report button and a human reading the queue stay essential. The
-quiet-hours rule treats every learner as a possible minor. A flagged message
-keeps its excerpt for review. `purge_old_safeguarding()` runs nightly (pg_cron) and deletes
-dismissed or warned flags after 12 months, lapsed mutes after a week and read
-notifications after six months. Open cases and active restrictions are never touched.
+Not covered, and not claimed: Swahili or Sheng abuse, coded arrangements
+("meet me at the stage"), and any pattern not in the list. That is what the human
+queue is for. A message about money or meeting offline is **not** detected by the
+filter — it reaches the admin queue only if somebody reports it.
+
+Blocked text is not silently dropped: the student sees "Message not sent — phone
+numbers and social handles are not allowed here." Reports go to the admin
+**Safety** queue with the tutor, the reason and the timestamp.
 
 ## Data-protection posture (Kenya DPA 2019)
 
 - **Lawful basis:** consent at sign-up, with a plain-language notice in `legal/privacy.html`.
 - **Data minimisation:** name, email, county, grades, role. No ID number, no birth
-  date, no photograph, no location, no device fingerprint.
+  date, no photograph, no location, no device fingerprint. A payment adds exactly
+  two things and no more: the amount, and a **masked** M-Pesa number
+  (`2547•••678`). The full number is used once — to ask Safaricom for the prompt —
+  and is never stored, logged or put in the database.
 - **Minors:** under-18s are the primary users, so there is no public profile, no
   discovery, no direct messaging between students, and tutors are role-gated.
 - **Right to erasure:** _Profile → Delete my data_ clears the three local keys and,
@@ -143,16 +133,55 @@ notifications after six months. Open cases and active restrictions are never tou
 
 ## Known limitations (publish these)
 
-1. Demo mode is device-local; clearing the browser erases the account. There is
-   no password reset in demo mode.
-2. There is no server-side rate limiting on the static build — put Supabase (or a
-   WAF) in front of any public deployment.
+1. Demo mode is device-local; clearing the browser erases the account. Password
+   help exists in demo mode (`forgot.html`), but it proves only that the person
+   holds this browser — the page says so, and demo accounts are refused.
+2. There is no rate limiting on the static files themselves — put Supabase (or a
+   WAF) in front of any public deployment. The server does rate-limit chat: six
+   messages a minute per sender, enforced in `public.send_message()`.
 3. The safety filter is a blocklist: it stops the obvious attempts, not a
-   determined user. Human moderation of the safeguarding queue is required.
+   determined user. Human moderation of the admin queue is still required. With
+   Supabase configured it now runs **twice** — in the browser and again in the
+   database, where the row is marked `blocked` and `safety_log` records it;
+   without a backend the browser copy is the only one, and says as much.
 4. Tutor verification is a workflow, not a cryptographic guarantee; the admin
    queue is the control.
 5. Third-party links (HELB, KUCCPS, foundations) open in a new tab and are the
    responsibility of those sites.
+
+## Money
+
+Payments are the one place where a mistake costs a real person real shillings, so
+the shape of the trust is worth spelling out:
+
+| Decision                  | Where it is made                                    | Why there                                                                                    |
+| ------------------------- | --------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| May this session be paid? | `mpesa-stk` (service role, after `auth.getUser`)    | the browser could otherwise pay for someone else's session                                   |
+| **How much?**             | `tutor_profiles.rate_kes` in the database           | an amount in a request body is a suggestion, not a price                                     |
+| Did it succeed?           | `mpesa-callback`, then `mpesa-status` as a fallback | the page only reads the row                                                                  |
+| Can it be faked?          | no                                                  | `insert`, `update` and `delete` are **revoked** on `payments` for `authenticated` and `anon` |
+
+The callback is a public URL — Safaricom cannot present a Supabase JWT — so it is
+guarded by an unguessable `?t=` token, by matching the `CheckoutRequestID` this
+project created, and by comparing the amount Safaricom reports with the amount
+stored. A mismatch is recorded as a failure. It is idempotent: a retried callback
+cannot create a second receipt.
+
+**Not protected, and not claimed:** Safaricom does not sign callbacks, so this is
+not cryptographic proof; there is no IP allowlist for their callback ranges; and
+refunds/reversals happen in the M-Pesa portal, by a human, with no app involvement.
+
+## What is collected about the app itself
+
+Two tables, both admin-read only, neither carrying anything a learner typed:
+
+- `client_errors` — page, message, stack, user agent. Five per visit, deduplicated.
+  An anonymous phone may file one, because it is the phone that broke. No IP is
+  stored beyond what the host logs.
+- `events` — ten named funnel steps, once each per visit, twenty a visit. Props are
+  short labels and rounded numbers.
+
+Both are no-ops until `sb.enabled()`: a demo run sends nothing at all.
 
 ## Reporting
 
@@ -184,24 +213,3 @@ public issue. Expect an acknowledgement within 72 hours.
   trail.
 - Reviews are private to the learner and the tutor they concern until published;
   `reviews.published` defaults to false, and only the author may update the row.
-
-## Pictures and accounts on a shared phone
-
-A profile (picture, county, school) belongs to the account that owns it, not to
-whoever is signed in. `S.profileOwner` records the owner when the profile is
-loaded; saves write to that owner's shelf, signing out shelves it and leaves a
-blank profile behind, and a new account never inherits a picture. `genAvatar()`
-draws the saved picture only for the signed-in person's own name; everyone else
-gets their initials. Photos are cropped to 160 px and stay on the device: they are
-never uploaded, which matters when the people in them are children.
-
-The camera needs `Permissions-Policy: camera=(self)` (set in `vercel.json` and
-`_headers`) and HTTPS. A policy of `camera=()` blocks it even when the user taps
-Allow; a test fails if that ever comes back.
-
-## Tutor directory
-
-In live mode learners see only tutors an admin has verified (all four checks and a
-`verified_at`), read from the `tutor_directory` view, which exposes a name, subjects,
-area, rate, bio and open slots, and nothing else. The nine sample tutors appear in
-demo mode only, labelled as samples.

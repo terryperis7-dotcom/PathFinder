@@ -22,7 +22,7 @@ vm.runInContext(
 const { PF_INST, PF_SCH, PF_FUNDS, PF_CLUSTERS, PF_PATHS, COUNTIES } = sandbox.__data;
 
 const q = v => (v === null || v === undefined ? "null" : "'" + String(v).replace(/'/g, "''") + "'");
-const arr = a => (a.length ? "array[" + a.map(q).join(",") + "]" : "'{}'::text[]");
+const arr = a => "array[" + a.map(q).join(",") + "]";
 
 const lines = [];
 lines.push("-- ---------------------------------------------------------------");
@@ -66,7 +66,7 @@ lines.push(PF_FUNDS.map((b, idx) => "  (" + [String(idx + 1), q(b.tag), q(b.spli
 lines.push("");
 lines.push("-- career pathways: interest weights drive the recommender");
 lines.push("insert into public.pathways (id, name, target_points, interest_weights) values");
-lines.push(PF_PATHS.map(p => "  (" + [q(p.id), q(p.name), String(p.target), q(JSON.stringify(p.letters)) + "::jsonb"].join(", ") + ")").join(",\n") + ";");
+lines.push(PF_PATHS.map(p => "  (" + [q(p.id), q(p.name), String(p.target), "to_jsonb(" + JSON.stringify(p.letters) + "::jsonb)"].join(", ") + ")").join(",\n") + ";");
 lines.push("");
 
 const out = new URL("../supabase/seed.sql", import.meta.url);

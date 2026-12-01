@@ -1,6 +1,5 @@
 /* /signup.html - account creation with role, county and DPA consent. */
-/* Only learners and tutors can register. Admins are made by hand in the database. */
-let suRole = new URLSearchParams(location.search).get("role") === "tutor" ? "tutor" : "student";
+let suRole = new URLSearchParams(location.search).get("role") || "student";
 if ($("#suCounty"))
   $("#suCounty").innerHTML = COUNTIES.map((c) => `<option${c === "Nairobi" ? " selected" : ""}>${c}</option>`).join("");
 $$("#suRoles .role-card").forEach((b) => {
@@ -46,7 +45,7 @@ $("#suBtn").addEventListener("click", async () => {
       location.assign(onbWelcomeURL());
       return;
     }
-    go(suRole === "tutor" ? "tspace" : "dashboard");
+    go(suRole === "tutor" ? "tspace" : suRole === "admin" ? "admin" : "dashboard");
   } catch (e) {
     err.style.display = "none";
     /* One project setting can still stand in the way: Supabase asks for an email

@@ -166,25 +166,6 @@ function onbSign(fullName) {
     }
   }
   save();
-  /* The signed record is also kept server-side: the database refuses chat
-     until it exists, and a guardian on file is what an admin follows up. */
-  if (typeof sb !== "undefined" && sb.live()) {
-    const g = r.guardian || {};
-    const row = {
-      profile_id: SESSION.id,
-      dob: r.dob || null,
-      county: r.county || null,
-      school: r.school || null,
-      guardian_name: g.name || null,
-      guardian_relation: g.relation || null,
-      guardian_phone: g.phone || null,
-      guardian_knows: !!g.ack,
-      docs_read: r.docsRead.slice(),
-      signed_name: r.signed.name,
-      version: SAFETY_VERSION
-    };
-    sb.upsert("safety_consents", [row]).catch(() => queueSync("safety_consents", [row]));
-  }
   return r.signed;
 }
 

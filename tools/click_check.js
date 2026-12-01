@@ -131,11 +131,30 @@ const ADM_STATE = {
   ],
   tutorApp: { name: "Mercy Njeri", subject: "Chemistry", rate: 420, phone: "x" }
 };
+const ROOM_STATE = Object.assign({}, STU_STATE, {
+  bookings: [
+    {
+      id: 7,
+      tutorId: "t1",
+      subject: "Chemistry",
+      slot: "Sat 9–11",
+      mode: "Online",
+      note: "Organic reaction schemes",
+      status: "Confirmed",
+      ts: now - 2e6,
+      learner: "Wanjiku Muthoni",
+      mine: true
+    }
+  ]
+});
+
 const PAGES = [
   ["student/dashboard.html", STU, STU_STATE],
   ["student/tutors.html", STU, STU_STATE],
   ["student/messages.html", STU, STU_STATE],
   ["student/sessions.html", STU, STU_STATE],
+  ["student/checkout.html", STU, STU_STATE],
+  ["student/room.html", STU, ROOM_STATE],
   ["student/tracker.html", STU, STU_STATE],
   ["student/profile.html", STU, STU_STATE],
   ["student/welcome.html", STU, STU_STATE],

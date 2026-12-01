@@ -68,12 +68,16 @@
           <button class="userchip" id="userChip" aria-label="Your account"></button>
         </header>
         <main class="view active" id="viewBody">
-          <span class="eyebrow">CUE &amp; TVETA verified · 2025/2026 intake</span>
-          <h2 style="font-size: 28px; margin: 6px 0 4px" id="instHead">Institutions &amp; TVET Database</h2>
-          <p class="muted small" id="instSub">
-            Every chartered university in Kenya, public and private, plus the national polytechnics — with counties,
-            cut-offs where they are published, fees and funding. Zero agent commissions.
-          </p>
+          <div class="page-head">
+            <div>
+              <span class="eyebrow">CUE &amp; TVETA verified · 2025/2026 intake</span>
+              <h2 class="page-title" id="instHead">Institutions &amp; TVET Database</h2>
+              <p class="page-sub" id="instSub">
+                Every chartered university in Kenya, public and private, plus the national polytechnics — with counties,
+                cut-offs where they are published, fees and funding. Zero agent commissions.
+              </p>
+            </div>
+          </div>
           <div class="inst-tools">
             <div class="search-box">
               <svg class="ic"><use href="#i-search" /></svg>
@@ -92,22 +96,39 @@
               <option>ICT</option>
             </select>
           </div>
+          <div class="inst-range">
+            <label for="instMax"><b>Maximum entry points</b> <span class="tiny muted">hide anything you cannot reach</span></label>
+            <input type="range" id="instMax" min="24" max="48" step="1" value="48" aria-label="Maximum entry points">
+            <b id="instMaxOut">48</b>
+          </div>
           <div class="tabs scroll-x" id="instTabs" style="margin: 12px 0 4px">
             <button class="on" data-type="">
               All
               <span id="cntAll"></span>
             </button>
-            <button data-type="public">Public universities <span data-count></span></button>
-            <button data-type="private">Private universities <span data-count></span></button>
-            <button data-type="college">University colleges <span data-count></span></button>
-            <button data-type="TVET">TVET / Polytechnics <span data-count></span></button>
+            <button data-type="public">
+              Public universities
+              <span data-count></span>
+            </button>
+            <button data-type="private">
+              Private universities
+              <span data-count></span>
+            </button>
+            <button data-type="college">
+              University colleges
+              <span data-count></span>
+            </button>
+            <button data-type="TVET">
+              TVET / Polytechnics
+              <span data-count></span>
+            </button>
             <button data-type="shortlist">
               <svg class="ic sm"><use href="#i-star" /></svg>
               Shortlist
               <span id="cntShort"></span>
             </button>
           </div>
-          <p class="tiny muted" id="instShown" style="margin:0 0 8px"></p>
+          <p class="tiny muted" id="instShown" style="margin: 0 0 8px"></p>
           <div class="grid inst-grid" id="instList" style="margin-top: 16px"></div>
           <p class="tiny muted" style="margin-top: 22px">
             Source: CUE (
@@ -159,6 +180,7 @@
     <script src="../assets/js/shell.js"></script>
     <script src="../assets/js/auth.js"></script>
     <script src="../assets/js/profcard.js"></script>
+    <script src="../assets/js/mpesa.js"></script>
     <script src="../assets/js/pages/institutions.js"></script>
   </body>
 </html>

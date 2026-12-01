@@ -3,6 +3,22 @@
    Cluster points only exist under 8-4-4 / KCSE. For a CBC learner the page
    explains that honestly and shows the thing that does matter to them — fit
    against the three senior pathways — instead of a table of zeros. */
+/* A single-arc ring: the score, and how much of the 48 it is. No legend,
+   because a legend here would only repeat the number twice. */
+function cpRing(score) {
+  const R = 62,
+    C = 2 * Math.PI * R;
+  const len = Math.max(0, Math.min(1, score / 48)) * C;
+  return `<div class="cp-ring"><svg viewBox="0 0 160 160" role="img" aria-label="Weighted cluster points ${score.toFixed(2)} out of 48">
+    <circle class="dn-track" cx="80" cy="80" r="${R}" fill="none" stroke-width="16"/>
+    <circle cx="80" cy="80" r="${R}" fill="none" stroke="#7c5cff" stroke-width="16" stroke-linecap="round"
+      stroke-dasharray="${len.toFixed(2)} ${(C - len).toFixed(2)}" transform="rotate(-90 80 80)"/>
+    <text class="dn-big" x="80" y="78" text-anchor="middle">${score.toFixed(2)}</text>
+    <text class="dn-sub" x="80" y="96" text-anchor="middle">of 48</text></svg>
+    <p class="tiny muted" style="text-align:center;margin:0">${Math.round((score / 48) * 100)}% of the maximum</p>
+  </div>`;
+}
+
 function renderClusterView() {
   const box = $("#clusterBox");
   if (!box) return;
@@ -70,26 +86,101 @@ function renderClusterView() {
     (a, b) => b.weighted - a.weighted
   );
   const top = rows[0];
+  const core = computeCluster(S.grades);
+  /* The best seven, spelled out: the three the formula always takes, then the
+     four strongest of the rest. Editable right here, because the commonest
+     thing a learner wants after seeing the number is to try a different grade. */
+  const bestSeven = ["English", "Kiswahili", "Mathematics"].concat(
+    SUBJECTS.filter((x) => !["English", "Kiswahili", "Mathematics"].includes(x))
+      .sort((a, b) => gradePts(S.grades[b] || "") - gradePts(S.grades[a] || ""))
+      .slice(0, 4)
+  );
+  /* Why each strong cluster sits where it does: the weakest required subject in
+     its own best combination. That is the one to lift, and it differs from
+     cluster to cluster — which is the whole point of showing it. */
+  const held = rows.slice(0, 3).map((r) => {
+    const weakest = r.chosen.slice().sort((a, b) => gradePts(S.grades[a] || "") - gradePts(S.grades[b] || ""))[0];
+    return { n: r.n, weakest, grade: S.grades[weakest] || "" };
+  });
+
   box.innerHTML = `
-    <div class="page-head"><div><span class="eyebrow">Academics · ${PF_CLUSTERS.length} course clusters</span><h2 class="page-title">Cluster Points</h2>
-      <p class="page-sub"><span class="chip">w = √((r/48) × (t/84)) × 48</span><span class="chip">best-7 ${computeCluster(S.grades).t}/84</span></p></div>
+    <div class="page-head"><div><span class="eyebrow">Academics · ${PF_CLUSTERS.length} course clusters</span><h2 class="page-title">Cluster points</h2>
+      <p class="page-sub"><span class="chip">w = √((r/48) × (t/84)) × 48</span><span class="chip">best-7 ${core.t}/84</span><span class="chip">${entered.length} graded</span></p></div>
       <div class="page-acts"><button class="btn btn-line btn-sm" data-nav="quiz">${ic("i-file", "sm")} Edit grades</button></div></div>
-    <div class="alert-green"><b>Strongest cluster: ${esc(top.n)}</b> at ${top.weighted.toFixed(1)} / 48. ${top.lift ? `Raise <b>${esc(top.lift.s)}</b> one grade for +${top.lift.delta.toFixed(1)} points.` : ""}</div>
-    <div class="card" style="margin-top:16px;padding:8px 6px"><div class="table-scroll"><table class="tbl" style="min-width:620px">
-      <thead><tr><th>#</th><th>Course cluster</th><th>Best combination</th><th style="text-align:right">Weighted</th><th style="width:140px">Strength</th></tr></thead>
-      <tbody>${rows
-        .map(
-          (
-            r,
-            i
-          ) => `<tr><td style="font-family:var(--font-d);font-weight:800;color:${i === 0 ? "var(--pine)" : "var(--muted)"}">${i + 1}</td>
-          <td><b style="color:var(--pine3)">${esc(r.n)}</b></td>
-          <td><div class="prog-chips" style="margin:0">${r.chosen.map((s) => `<span class="chip tiny">${esc(s)} ${esc(S.grades[s] || "—")}</span>`).join("")}</div></td>
-          <td style="text-align:right;font-family:var(--font-d);font-weight:800;font-size:16px">${r.weighted.toFixed(1)}</td>
-          <td><div class="bar"><i style="width:${(r.weighted / 48) * 100}%"></i></div></td></tr>`
-        )
-        .join("")}</tbody></table></div></div>
-    <p class="tiny muted" style="margin-top:12px">Definitions are indicative — confirm on <a href="https://students.kuccps.ac.ke/programmes/search/" target="_blank" rel="noopener">kuccps.ac.ke</a>.</p>`;
+
+    <div class="grid g2" style="align-items:start">
+      <section class="card">
+        <div class="sec-head"><div><h3>Your best seven</h3><p class="tiny muted">The formula always takes English, Kiswahili and Mathematics, then your four strongest others. Edit a grade and the page recalculates.</p></div>
+          <span class="chip lav">${core.t}/84</span></div>
+        <div class="cp-seven">
+          ${bestSeven
+            .map((subj, i) => {
+              const fixed = i < 3;
+              return `<div class="cp-row${fixed ? " fixed" : ""}">
+                <span class="cp-n">${i + 1}</span>
+                <b>${esc(subj)}</b>
+                ${fixed ? `<span class="chip tiny">always counted</span>` : ""}
+                <select class="input cp-sel" data-grade="${esc(subj)}" aria-label="Grade for ${esc(subj)}">
+                  ${GRADES.map((g) => `<option value="${g[0]}"${S.grades[subj] === g[0] ? " selected" : ""}>${g[0]}</option>`).join("")}
+                </select>
+                <span class="cp-pts">${gradePts(S.grades[subj] || "")}<small>/12</small></span>
+              </div>`;
+            })
+            .join("")}
+        </div>
+        <p class="tiny muted" style="margin-top:10px">Anything below C+ (6 points) in a required slot is the usual reason a cluster comes back short.</p>
+      </section>
+
+      <div class="stack">
+        <section class="card">
+          <div class="sec-head"><div><h3>Your strongest cluster</h3><p class="tiny muted">${esc(top.n)}</p></div>
+            <span class="chip green">${top.weighted >= 40 ? "high probability" : top.weighted >= 32 ? "competitive" : "below the usual cut-off"}</span></div>
+          ${cpRing(top.weighted)}
+          <div class="cmp-cell"><span>Required-subject points (r)</span><b>${top.r} / 48</b></div>
+          <div class="cmp-cell"><span>Best-seven aggregate (t)</span><b>${top.t} / 84</b></div>
+          <div class="cmp-cell"><span>Subjects meeting the C+ floor</span><b>${top.ok} / 4</b></div>
+        </section>
+
+        <section class="card">
+          <div class="sec-head"><div><h3>What holds each cluster back</h3><p class="tiny muted">The weakest required subject in each cluster's own best combination.</p></div></div>
+          <div class="act-list">${held
+            .map(
+              (h) => `<div class="act-row"><span class="act-ic tone-amber">${ic("i-target", "sm")}</span>
+              <div class="act-body"><b>${esc(h.n)}</b>
+                <p class="tiny muted">Weakest: <b style="color:var(--pine3)">${esc(h.weakest)} ${esc(h.grade || "—")}</b> — one grade lifts this cluster.</p></div>
+              <button class="btn btn-ghost btn-sm" data-go="tutors" data-subj="${esc(h.weakest)}">${ic("i-cal", "sm")} Tutor</button></div>`
+            )
+            .join("")}</div>
+          <p class="tiny muted" style="margin-top:10px">A cluster point figure is not an admission offer. The cut-off moves every cycle, and the required subjects are only indicative.</p>
+        </section>
+      </div>
+    </div>
+
+    <section class="card" style="margin-top:16px;padding:8px 6px">
+      <div class="table-scroll"><table class="tbl" style="min-width:620px">
+        <thead><tr><th>#</th><th>Course cluster</th><th>Best combination</th><th style="text-align:right">Weighted</th><th style="width:140px">Strength</th></tr></thead>
+        <tbody>${rows
+          .map(
+            (r, i) => `<tr><td style="font-family:var(--font-d);font-weight:800;color:${i === 0 ? "var(--pine)" : "var(--muted)"}">${i + 1}</td>
+            <td><b style="color:var(--pine3)">${esc(r.n)}</b></td>
+            <td><div class="prog-chips" style="margin:0">${r.chosen.map((x) => `<span class="chip tiny">${esc(x)} ${esc(S.grades[x] || "—")}</span>`).join("")}</div></td>
+            <td style="text-align:right;font-family:var(--font-d);font-weight:800;font-size:16px">${r.weighted.toFixed(1)}</td>
+            <td><div class="bar"><i style="width:${(r.weighted / 48) * 100}%"></i></div></td></tr>`
+          )
+          .join("")}</tbody></table></div></section>
+    <p class="tiny muted" style="margin-top:12px">Definitions are indicative — confirm on <a href="https://students.kuccps.ac.ke/programmes/search/" target="_blank" rel="noopener">kuccps.ac.ke</a>. A cluster point figure is not an admission offer; the cut-off moves every cycle.</p>`;
+
+  $$("[data-go]", box).forEach((b) =>
+    b.addEventListener("click", () => go(b.dataset.go, b.dataset.subj ? { subject: b.dataset.subj } : null))
+  );
+  $$("[data-grade]", box).forEach((sel) =>
+    sel.addEventListener("change", () => {
+      S.grades[sel.dataset.grade] = sel.value;
+      save();
+      renderClusterView();
+      toast(sel.dataset.grade + " set to " + sel.value, "i-check");
+    })
+  );
 }
 
 /* ---------- page boot ---------- */

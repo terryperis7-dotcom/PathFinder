@@ -11,6 +11,8 @@ const URLS = {
   home: "index.html",
   signin: "signin.html",
   signup: "signup.html",
+  forgot: "forgot.html",
+  reset: "reset.html",
   privacy: "legal/privacy.html",
   terms: "legal/terms.html",
   dashboard: "student/dashboard.html",
@@ -25,6 +27,8 @@ const URLS = {
   tutors: "student/tutors.html",
   messages: "student/messages.html",
   sessions: "student/sessions.html",
+  checkout: "student/checkout.html",
+  room: "student/room.html",
   profile: "student/profile.html",
   tspace: "tutor/dashboard.html",
   "tutor-students": "tutor/students.html",
@@ -60,6 +64,8 @@ const CRUMB = {
   home: "Home",
   signin: "Sign in",
   signup: "Create account",
+  forgot: "Password help",
+  reset: "New password",
   privacy: "Privacy",
   terms: "Terms",
   dashboard: "Overview",
@@ -74,6 +80,8 @@ const CRUMB = {
   tutors: "Find a tutor",
   messages: "Messages",
   sessions: "Scheduled sessions",
+  checkout: "Checkout",
+  room: "Session room",
   "tutor-messages": "Messages",
   profile: "My profile",
   tspace: "Overview",
@@ -196,6 +204,65 @@ function urlFor(view, params) {
 function go(view, params) {
   if (view === "tutors" && S && S._tutorSubject && !params) params = { subject: S._tutorSubject };
   location.href = urlFor(view, params);
+}
+
+/* ---------- One request path ----------
+   The quick modal on the tutor list and the checkout page both end here, so a
+   request written on one screen is the same request on the other: same fields,
+   same notes on both sides, same sync call. */
+function pfRequestSession(o) {
+  if (!SESSION || !o || !o.tutorId) return null;
+  const t = (PF_TUTORS || []).find((x) => x.id === o.tutorId);
+  if (!t) return null;
+  const subject = o.subject || t.subjects[0];
+  const slot = o.slot || (t.slots[0] ? `${t.slots[0].d} ${t.slots[0].t}` : "Slot TBC");
+  const mode = o.mode || (t.mode === "online" ? "Online" : t.mode === "inperson" ? "In-person" : "Online (default)");
+  const learner = SESSION.name;
+  const note = (o.note || "").trim();
+  const b = {
+    id: Date.now(),
+    tutorId: t.id,
+    subject,
+    slot,
+    mode,
+    note,
+    status: "Requested",
+    ts: Date.now(),
+    learner,
+    mine: true
+  };
+  S.bookings.unshift(b);
+  if (typeof push === "function") push("booking", b);
+  if (typeof pfEvent === "function") pfEvent("request_sent", { mode: b.mode || "Online" });
+  if (typeof addNote === "function") {
+    addNote({
+      to: "student",
+      kind: "request",
+      from: "Tutor · " + t.name,
+      title: "Request sent to " + t.name.split(" ")[0],
+      body: `${subject} · ${slot}. You will see the decision here first — contact details stay hidden until it is approved.`,
+      link: o.noteLink || "sessions"
+    });
+    addNote({
+      to: "tutor",
+      kind: "request",
+      from: "Learner · " + learner,
+      title: "New session request",
+      body: `${subject} · ${slot}. Approve or decline it in your workspace.`,
+      link: "tspace"
+    });
+  }
+  S.msgs[b.id] = [
+    {
+      from: "me",
+      text: `Hi ${t.name.split(" ")[0]}! ${subject} session on ${slot}. ${note ? "Note: " + note : ""}`.trim(),
+      ts: Date.now()
+    }
+  ];
+  if (typeof sb !== "undefined" && sb.enabled())
+    queueSync("bookings", [{ id: String(b.id), tutor_id: t.id, subject, slot, status: "Requested" }]);
+  save();
+  return b;
 }
 
 /* ---------- Icons ---------- */
@@ -608,12 +675,80 @@ document.addEventListener("click", (e) => {
   }
 });
 
+/* ---------- Reference finish ----------
+   The reference console gives every key figure an icon chip and every section
+   head a small tile. The markup does not carry an icon per card, so it is
+   picked from the label — a decoration, never information: if the label means
+   nothing to the map, no chip is drawn. */
+function pfIconFor(text) {
+  const s = String(text || "").toLowerCase();
+  const map = [
+    [/session|booked|schedule|slot|calendar|period|term/, "i-cal"],
+    [/student|mentee|learner|account|user|cohort|class/, "i-users"],
+    [/escrow|fee|earn|kes|value|loan|fund|bursar|bursary|payout|bank|price/, "i-coins"],
+    [/verif|check|safety|flag|report|vetting|kyc|complian|guardian|trust/, "i-shield"],
+    [/request|queue|pending|awaiting|review/, "i-inbox"],
+    [/aver|score|grade|point|cluster|wcp|mean|mark|percent|fill/, "i-chart"],
+    [/target|progress|goal|drift|gain/, "i-target"],
+    [/institution|universit|school|college|campus|tvet|listing|directory/, "i-school"],
+    [/messag|chat|thread|inbox/, "i-chat"],
+    [/document|file|paper|dossier|record|ledger|audit|log/, "i-file"],
+    [/server|sync|uptime|node|latency|system|deploy/, "i-server"],
+    [/privacy|data|retention|minimis|redact/, "i-db"],
+    [/total|count|active|open|live/, "i-pulse"]
+  ];
+  const hit = map.find(([re]) => re.test(s));
+  return hit ? hit[1] : "";
+}
+/* Every figure in a row gets a chip or none does — one lone icon reads as a
+   bug, not as a finish. The fallback is drawn in order so a row never repeats
+   the same glyph four times. */
+const PF_FALLBACK_ICONS = ["i-pulse", "i-target", "i-chart", "i-award"];
+function pfDecorate() {
+  if (typeof ic !== "function") return;
+  const tones = ["", "mint", "amber", "sky", "rose"];
+  document.querySelectorAll(".kpi, .ac-kpi").forEach((el, i) => {
+    if (el.querySelector(".kpi-ic")) return;
+    const lab = el.querySelector(".kpi-lab") || el.querySelector(":scope > span");
+    const name = pfIconFor(lab ? lab.textContent : el.textContent) || PF_FALLBACK_ICONS[i % 4];
+    const tone = tones[i % tones.length];
+    el.insertAdjacentHTML(
+      "beforeend",
+      `<span class="kpi-ic${tone ? " " + tone : ""}" aria-hidden="true">${ic(name)}</span>`
+    );
+  });
+  document.querySelectorAll(".sec-head h3").forEach((h) => {
+    /* a head that already carries its own glyph keeps it — one icon, not two */
+    if (h.querySelector(".sec-ic") || h.querySelector("svg")) return;
+    const name = pfIconFor(h.textContent);
+    if (!name) return;
+    h.insertAdjacentHTML("afterbegin", `<span class="sec-ic" aria-hidden="true">${ic(name)}</span>`);
+  });
+}
+/* pages re-render their own boxes on every filter and every save, so the
+   decoration is re-applied after the fact rather than baked into 20 templates */
+function pfWatchDecorate() {
+  pfDecorate();
+  if (typeof MutationObserver !== "function") return;
+  let timer = null;
+  const obs = new MutationObserver(() => {
+    clearTimeout(timer);
+    timer = setTimeout(pfDecorate, 80);
+  });
+  ["viewBody", "dashBox", "adBox", "tsBox", "adBody", "stBox", "cmpList"].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) obs.observe(el, { childList: true, subtree: true });
+  });
+  document.querySelectorAll("main .card").forEach((el) => obs.observe(el, { childList: true, subtree: true }));
+}
+
 /* ---------- Boot ---------- */
 (function bootShell() {
   injectIcons();
   /* seeded notes come first so the badge is right on the very first paint */
   if (typeof seedNotes === "function") seedNotes();
   renderShell();
+  pfWatchDecorate();
   renderPubRight();
   /* the bell is part of the chrome on every page, before any page script runs */
   if (typeof renderBell === "function") renderBell();

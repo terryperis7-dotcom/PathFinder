@@ -32,7 +32,7 @@ brochures. PathFinder Kenya turns that decision into four honest screens:
 4. **Who can I ask?** — a tutor workspace with verified profiles, bookings and a
    moderated chat.
 
-It ships **no AI guessing**: every number on screen comes from a formula you can
+It ships **no black-box scoring**: every number on screen comes from a formula you can
 read in `assets/js/cluster.js`, run as a test in `tests/app.test.js`, and check
 against the KUCCPS cluster document.
 
@@ -51,20 +51,20 @@ against the KUCCPS cluster document.
 
 ### Student
 
-| Page                        | What it does                                                                                                                                                                                                                |
-| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `student/onboarding.html`   | Three steps: **stage + learning areas** → grades/levels → six interest questions. The stage picker switches the whole app between CBC and 8-4-4.                                                                            |
-| `student/dashboard.html`    | Stage-aware KPIs, **progress line + a progress ring** (donut of your grade/level mix), subject bars, a readiness checklist, the exam timeline for your stage, and five quick-action tiles.                                  |
-| `student/quiz.html`         | Six-question interest assessment → **a reveal screen** (match ring, your traits, strongest area, next step) → the ranked breakdown with subject detail. Works in CBC levels or KCSE grades.                                 |
-| `student/cluster.html`      | 8-4-4: all 14 cluster groups with weighted points, `/48` cap and the **biggest single lift**. CBC: an honest **pathway-fit** page instead, because CBC has no cluster points.                                               |
-| `student/institutions.html` | Every chartered university in Kenya (38 public, 32 private) plus 10 university colleges and 6 TVET entries, county + field filters, search, star shortlist, detail modal, compare.                                          |
-| `student/funding.html`      | Five funding bands, 12 scholarships with deadlines and links, accordion.                                                                                                                                                    |
-| `student/tracker.html`      | Mock-by-mock log, a target per learning area (grades or CBC levels), latest-vs-target bars, CSV export.                                                                                                                     |
-| `student/tutors.html`       | Eight tutor cards, request → booking, **change the slot** on an open request, moderated chat, **review a completed session** (stars + comment), report a tutor.                                                             |
-| `student/welcome.html`      | **The safety check**: date of birth (age worked out, not typed), county and school, a guardian step for under-18s, the three safety documents to open and tick, then a typed signature that records what was read and when. |
-| `student/messages.html`     | **Your inbox**: one row per tutor conversation from your bookings plus any message the PathFinder team sent you, unread counts, and a reply box on team threads. Report a person straight from the row.                     |
-| `student/sessions.html`     | **Scheduled sessions**: confirmed and requested sessions as cards — when, with whom, online or in person, and a jump into the chat or a report. Nothing here claims a payment was taken.                                    |
-| `student/profile.html`      | **Profile picture picker** (initials, icon or an uploaded photo, eight colours), stage + senior pathway, school/county, data export.                                                                                        |
+| Page                        | What it does                                                                                                                                                                                                                                                            |
+| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `student/onboarding.html`   | Three steps: **stage + learning areas** → grades/levels → six interest questions. The stage picker switches the whole app between CBC and 8-4-4.                                                                                                                        |
+| `student/dashboard.html`    | Stage-aware KPIs, **progress line + a progress ring** (donut of your grade/level mix), subject bars, a readiness checklist, the exam timeline for your stage, and five quick-action tiles.                                                                              |
+| `student/quiz.html`         | Six-question interest assessment → **a reveal screen** (match ring, your traits, strongest area, next step) → the ranked breakdown with subject detail. Works in CBC levels or KCSE grades.                                                                             |
+| `student/cluster.html`      | 8-4-4: all 14 cluster groups with weighted points, `/48` cap and the **biggest single lift**. CBC: an honest **pathway-fit** page instead, because CBC has no cluster points.                                                                                           |
+| `student/institutions.html` | Every chartered university in Kenya (38 public, 32 private) plus 10 university colleges and 6 TVET entries, county + field filters, search, star shortlist, detail modal, compare.                                                                                      |
+| `student/funding.html`      | Five funding bands, 12 scholarships with deadlines and links, accordion.                                                                                                                                                                                                |
+| `student/tracker.html`      | Mock-by-mock log, a target per learning area (grades or CBC levels), latest-vs-target bars, CSV export.                                                                                                                                                                 |
+| `student/tutors.html`       | Eight tutor cards, request → booking, **change the slot** on an open request, moderated chat, **review a completed session** (stars + comment), report a tutor.                                                                                                         |
+| `student/welcome.html`      | **The safety check**: date of birth (age worked out, not typed), county and school, a guardian step for under-18s, the three safety documents to open and tick, then a typed signature that records what was read and when.                                             |
+| `student/messages.html`     | **Your inbox**: one row per tutor conversation from your bookings plus any message the PathFinder team sent you, unread counts, and a reply box on team threads. Report a person straight from the row.                                                                 |
+| `student/sessions.html`     | **Scheduled sessions**: confirmed and requested sessions as cards — when, with whom, online or in person, a jump into the chat or a report, and, on a confirmed session, **Pay with M-Pesa** (Daraja STK push) with the receipt on the card once Safaricom confirms it. |
+| `student/profile.html`      | **Profile picture picker** (initials, icon or an uploaded photo, eight colours), stage + senior pathway, school/county, data export.                                                                                                                                    |
 
 ### Tutor
 
@@ -107,7 +107,7 @@ One console, nine tabs, nine real URLs — each deep-linkable and shareable.
 | `admin/users.html`      | Accounts and roles (your own row is read-only), tutor verification states with a four-check panel that **shows the document the tutor uploaded** (image preview or PDF, download, delete), a table of every uploaded document with its review status, and the tutor application queue. |
 | `admin/sessions.html`   | **Scheduled sessions:** a Mon–Sun diary of confirmed slots, KPIs (confirmed, awaiting approval, completed, booked value), every booking with approve / mark-done / cancel / reopen, and a CSV export.                                                                                  |
 | `admin/messages.html`   | **Messaging:** moderated threads with learners and tutors, unread badges, a composer that starts a new thread with any account, and the same safety filter that protects a learner chat.                                                                                               |
-| `admin/safety.html`     | Open and resolved learner reports with suspend / dismiss / reopen, suspended-tutor list with reinstatement, and the **Safeguarding queue** of flagged messages with warn / mute / lock / suspend.                                                                                                                                               |
+| `admin/safety.html`     | Open and resolved learner reports with suspend / dismiss / reopen, suspended-tutor list with reinstatement, and the blocked-message log.                                                                                                                                               |
 | `admin/data.html`       | Reference-data audit: every institution listing, 12 scholarships, 14 clusters, RIASEC coverage, cluster engine check — pass / advisory / error, with the official source for each and CSV export.                                                                                      |
 | `admin/deployment.html` | Live build checks (HTTPS, storage, service worker, manifest, Supabase, crypto, filter) plus the six-step path to hosted auth.                                                                                                                                                          |
 | `admin/dpa.html`        | Kenya DPA 2019 posture, the local data inventory, and the launch gaps that must close before real learners.                                                                                                                                                                            |
@@ -194,22 +194,6 @@ Every student, tutor and admin page shows a **locked panel** to the wrong role
 
 ---
 
-### Chat safeguarding
-
-Chat is built for minors first. Every message is checked for phone numbers, social
-handles, apps, email, links, payment outside the platform, bad language, threats and
-grooming language. Blocked text is shown to the sender as `####` with a plain
-warning and is never delivered; the recipient sees nothing. Two blocks in 30 days mute
-chat for 24 hours, a third locks it, and grooming language locks it at once and raises
-an urgent alert. Self-harm wording is never blocked: the sender is pointed to Childline
-Kenya (116) and an admin is told. Admins act from the **Safeguarding queue** on
-`admin/safety.html`: dismiss, warn, mute, lock or suspend, all audit-logged.
-
-The browser runs the checks for instant feedback (`assets/js/safety.js`); the same
-rules run in the database (`safety_scan`, `safety_intake`, `screen_message`), so a
-message sent straight to the API is screened too. Learners are also kept out of chat
-between 9 pm and 6 am. The full ladder is in [`docs/SECURITY.md`](docs/SECURITY.md#chat-safeguarding).
-
 ## The safety check, and who owns what
 
 Two things changed in v9 that are worth knowing before reading the code.
@@ -267,15 +251,12 @@ in any of fourteen colours, every one of them built from the same two-colour
 swatch so a new colour gets all eight for free. **Photo** comes from the camera:
 a `<input type="file" capture="user">` sits beside the normal file input, so a
 phone opens the front camera and a desktop falls back to a file dialog. Photos are
-cropped to 160 × 160 and stay on the device. A picture belongs to one account: signing
-out shelves it, a new account never inherits it, and other people's names only ever
-show initials. The camera needs `camera=(self)` in the Permissions-Policy header, which
-is set in `vercel.json` and `_headers`.
+cropped to 160 × 160 and stay on the device.
 
 The emoji tab that used to sit here is gone — an emoji renders differently on
 every phone, cannot be tinted or framed, and shows as an empty box where the font
 is missing. A preference saved as `{kind:"emoji"}` is mapped to a face on the way
-in, so nobody's picture disappears.
+in, so nobody's picture disappears. `docs/avatar-sheet.png` is the contact sheet.
 
 ## Two modes
 
@@ -299,12 +280,9 @@ The full steps are in [`supabase/README.md`](supabase/README.md). The short vers
 
 1. Run `supabase/schema.sql`, then `supabase/seed.sql`, in the SQL editor.
 2. Put the project URL and publishable key in `assets/js/supabase-config.js`.
-3. Create your own user in the Supabase dashboard (Authentication → Users), then make
-   it the admin: `update public.profiles set role = 'admin' where email = 'you@example.com';`
-   The owner address is set in `is_owner()` and `guard_profile()` in `schema.sql`.
-   Nobody can register as admin: the sign-up form offers learner and tutor only.
-4. Turn on **Confirm email** in Authentication → Providers → Email before real
-   learners sign up.
+3. Register in the app, then promote yourself:
+   `update public.profiles set role = 'admin' where email = 'you@example.com';`
+4. Turn on email confirmation before real learners sign up.
 
 ### What is wired, and what is not
 
@@ -314,23 +292,31 @@ The full steps are in [`supabase/README.md`](supabase/README.md). The short vers
 - Column guards (`guard_profile`, `guard_tutor_profile`, `guard_booking`,
   `guard_review`) decide which columns a user may change: nobody edits their own
   role, verifies themselves, or approves their own booking.
-- The nine sample tutors exist in demo mode only. In live mode learners see just the
-  tutors an admin has verified (the `tutor_directory` view); with none yet, the page
-  says so. Learner-side bookings with a real tutor sync. The tutor's own desk still
-  reads this device's bookings, so tutor-side sync is the next piece to build.
+- The nine sample tutors in the directory are reference data with no database
+  row, so bookings with them stay on the device. Real tutors register, appear in
+  `tutor_profiles` once verified, and their bookings sync.
 - Notifications are written by database triggers and by admins; a learner's
   browser cannot insert one, so it does not try.
-- The signed safety check (date of birth, guardian, documents read) is also written
-  to `safety_consents`. The database refuses chat until it exists, refuses learners
-  under 13, and refuses under-18s whose guardian has not acknowledged.
-- Payments are **not** live. Session fees are recorded at the published rate,
-  never charged. Email delivery of notifications is not set up either.
+- **Payments are real M-Pesa, through Daraja, and only when the deployment is
+  configured for it.** A learner pays a confirmed session from Scheduled sessions;
+  the prompt is a normal Safaricom prompt and the receipt is a real receipt. The
+  money lands in one paybill — there is **no** split settlement to tutors, **no**
+  escrow and **no** commission. With no Daraja secrets the page says "not
+  configured on this deployment" and charges nothing. Setup: `docs/MPESA.md`.
+- Refunds are done by a human in the M-Pesa portal; nothing in the app moves money
+  backwards. Email delivery of notifications is not set up either.
+- **There is no file upload.** The paperclip records a name, a type and a size;
+  the bytes stay on the device. Real storage needs a bucket, a signed-URL policy
+  and a server-side size/type check.
+- **Email confirmation is off**, by decision. The password-recovery link is the
+  only mail the build relies on; signing up signs you straight in.
 
 ## Repo layout
 
 ```
 pathfinder/
 ├── index.html · signin.html · signup.html · legal/     public pages
+├── forgot.html · reset.html                            password help + the link it sends
 ├── student/          12 pages (dashboard, welcome, onboarding, quiz, cluster,
 │                              tracker, institutions, funding, tutors, messages,
 │                              sessions, profile)
@@ -344,10 +330,12 @@ pathfinder/
 │   │   ...           data · stages · core · charts · notify · avatar · chat · shell …
 │   │   pages/        one module per page: the page owns its own markup
 │   └── icons/        app icon + maskable icon
-├── supabase/         schema.sql (27 tables, 50 policies, triggers) · seed.sql · README
-├── tests/            app · admin · ui · roles      (behaviour, jsdom + plain node)
+├── supabase/         schema.sql (30 tables, 54 policies, triggers) · seed.sql · README
+│   └── functions/    mpesa-stk · mpesa-callback · mpesa-status · mpesa-config (Deno)
+├── tests/            app · admin · ui · roles · onboarding · auth · signals
+│                     (behaviour; jsdom for the DOM, plain node for the rest)
 ├── tools/            check_html · check_sql · click_check · render_check · gen_seed
-├── docs/             ROLES · DESIGN · SECURITY
+├── docs/             ROLES · DESIGN · SECURITY · AUDIT
 └── .github/workflows ci.yml  — tests, audits, seed sync, render, click sweep
 ```
 
@@ -422,19 +410,24 @@ it computes your cluster points.
 
 ## Testing
 
-| Command                       | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `npm test`                    | 165 unit checks (data integrity, scoring, the CBC/8-4-4 stage model, KJSEA bands, pathway fit, recommendations, safety filter, escaping), the static audit of all 33 pages, and the Supabase schema audit.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| `npm run test:render`         | Boots every page in jsdom with scripts inlined (fails on any runtime error or empty container), then runs the 219-check admin suite (including the live-Supabase write paths), the 337-check UI suite, the 82-check role suite and the 56-check onboarding suite. Needs `npm i -D jsdom`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| `npm run test:admin`          | Just the admin console: sidebar groups and footer, nine tabs in order, uploaded verification documents reaching the reviewer, the session diary and admin messaging, masked contact, approve/decline/suspend/verify persistence, audit rows, DPA register, the profile card and Safety centre panels, and the access guard, plus a learner report, the restrict/lift flow and who gets told.                                                                                                                                                                                                                                                                                                                                                                                               |
-| `npm run test:ui`             | The inbox and session pages, reporting from every entry point, a restricted account losing its composer, and a complaint about the team; the bell and its panel (badge counts, `DEMO` labels, unread filter, mark-all-read, per-role scoping, announcements), **that the panel survives an outside click**, per-note delete and clear-all persistence, the **avatar picker** (ten faces, no emoji left, an old emoji preference still rendering), **per-account state isolation**, the **camera fallback**, **sign-up with and without an email-confirmation requirement**, and the **86-institution directory** (counts, county filter, colleges tab), stage-awareness in the quiz, dashboard and cluster pages, the **career-check reveal**, the progress ring, and the phone CSS rules. |
-| `npm run test:roles`          | What an admin, tutor and learner can actually do: filters, the action trail, report resolution, application decisions, session completion and the ledger, verification evidence, reviews, slot changes, the learner and tutor inboxes, team-thread replies in both directions, reports filed by either side, and a restricted account being refused a send. 82 checks.                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| `npm run test:onboarding`     | The safety check end to end: the gate on a new account, the age maths, the guardian step for a minor, the documents that cannot be skipped, the signature and what it stores, the tutor's skippable papers step, and that a picture and a signature never cross accounts. 41 checks.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| `npm run test:sql`            | Audits `supabase/schema.sql`: RLS on every table, a policy for every table, no world-readable personal table, every index/trigger/FK pointing at a real table, and a seed that cannot duplicate rows.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| `npm run test:clicks`         | Boots all 27 signed-in pages and presses every reachable control (226 of them), closing modals as it goes — proves nothing throws.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| `npm run seed`                | Regenerates `supabase/seed.sql` from `assets/js/data.js`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| `npm run format`              | Prettier over the JS, CSS, HTML, tests and tools (`.prettierrc`, no build step involved).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| `python3 tools/check_html.py` | The static audit on its own: doctype, meta, dead links, duplicate ids, undefined icons, script order, inline handlers.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| Command                                                                        | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `npm test`                                                                     | 168 unit checks (data integrity, scoring, the CBC/8-4-4 stage model, KJSEA bands, pathway fit, recommendations, safety filter, escaping), the static audit of all 37 pages, and the Supabase schema audit.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `npm run test:render`                                                          | Boots every page in jsdom with scripts inlined (fails on any runtime error or empty container), then runs the 219-check admin suite (including the live-Supabase write paths), the 464-check UI suite, the 82-check role suite, the 56-check onboarding suite, the                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| 34-check password suite and the 22-check signal suite. Needs `npm i -D jsdom`. |
+| `npm run test:admin`                                                           | Just the admin console: sidebar groups and footer, nine tabs in order, uploaded verification documents reaching the reviewer, the session diary and admin messaging, masked contact, approve/decline/suspend/verify persistence, audit rows, DPA register, the profile card and Safety centre panels, and the access guard, plus a learner report, the restrict/lift flow and who gets told.                                                                                                                                                                                                                                                                                                                                                                                               |
+| `npm run test:ui`                                                              | The inbox and session pages, reporting from every entry point, a restricted account losing its composer, and a complaint about the team; the bell and its panel (badge counts, `DEMO` labels, unread filter, mark-all-read, per-role scoping, announcements), **that the panel survives an outside click**, per-note delete and clear-all persistence, the **avatar picker** (ten faces, no emoji left, an old emoji preference still rendering), **per-account state isolation**, the **camera fallback**, **sign-up with and without an email-confirmation requirement**, and the **86-institution directory** (counts, county filter, colleges tab), stage-awareness in the quiz, dashboard and cluster pages, the **career-check reveal**, the progress ring, and the phone CSS rules. |
+| `npm run test:roles`                                                           | What an admin, tutor and learner can actually do: filters, the action trail, report resolution, application decisions, session completion and the ledger, verification evidence, reviews, slot changes, the learner and tutor inboxes, team-thread replies in both directions, reports filed by either side, and a restricted account being refused a send. 82 checks.                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `npm run test:onboarding`                                                      | The safety check end to end: the gate on a new account, the age maths, the guardian step for a minor, the documents that cannot be skipped, the signature and what it stores, the tutor's skippable papers step, and that a picture and a signature never cross accounts. 41 checks.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `npm run test:auth`                                                            | Password help end to end: an unknown address still reads as "sent" (no enumeration) and the recovery call carries `<origin>/reset.html`; with no server, only this browser's accounts can be reset, demo accounts are refused, eight characters and matching entries are enforced, and the new hash is what signs in; a dead token is refused before the form appears and a good one `PUT`s the password as the token holder. 34 checks.                                                                                                                                                                                                                                                                                                                                                   |
+| `npm run test:mpesa`                                                           | The page's side of a payment: a confirmed session shows its price and a button, a bad number is refused before any request, the request carries the booking and a normalised number and **no amount**, polling settles the card with the receipt, a cancelled prompt says nothing was charged, and an unconfigured or demo deployment offers no button at all. 33 checks.                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `npm run test:functions`                                                       | `deno test` over `supabase/functions/_shared`: the Nairobi timestamp (UTC+3, no DST), the base64 STK password, seven ways of writing a Kenyan number, the callback reader (including one with no metadata), result-code mapping, the amount clamp, and the exact JSON body sent to Safaricom — asserted against a stub fetch. Needs [Deno](https://deno.com). 22 checks.                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `npm run test:signals`                                                         | What may leave a phone: a named funnel step posts once per visit with rounded numbers and 40-character labels and is capped at twenty, an error report is deduplicated and capped at five and carries nothing but page/message/stack/agent, a chat message is queued for `send_message()` and never as a table insert, and the browser filter agrees with the SQL filter on the same seven samples. 22 checks.                                                                                                                                                                                                                                                                                                                                                                             |
+| `npm run test:sql`                                                             | Audits `supabase/schema.sql`: RLS on every table, a policy for every table, no world-readable personal table, every index/trigger/FK pointing at a real table, and a seed that cannot duplicate rows.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `npm run test:clicks`                                                          | Boots all 29 signed-in pages and presses every reachable control (267 of them), closing modals as it goes — proves nothing throws.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `npm run seed`                                                                 | Regenerates `supabase/seed.sql` from `assets/js/data.js`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `npm run format`                                                               | Prettier over the JS, CSS, HTML, tests and tools (`.prettierrc`, no build step involved).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `python3 tools/check_html.py`                                                  | The static audit on its own: doctype, meta, dead links, duplicate ids, undefined icons, script order, inline handlers.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 
 The suite is dependency-free on purpose — `tests/app.test.js` is a plain Node
 script, so CI needs no install for the part that matters.
@@ -519,8 +512,8 @@ Short version: **no grade data leaves the device** unless you sign in against a
 Supabase project — and even then the browser never decides a role, only the
 database does.
 Local accounts are PBKDF2-hashed (60 000 iterations, per-account salt); chat
-messages are screened for contact details, abuse and grooming language, in the
-browser and again in the database; RLS in `supabase/schema.sql` makes every row readable only
+messages run through a filter that blocks phone numbers, social handles, app
+names and profanity; RLS in `supabase/schema.sql` makes every row readable only
 by its owner (plus admins). Full detail in [`docs/SECURITY.md`](docs/SECURITY.md).
 
 ---
@@ -530,7 +523,10 @@ by its owner (plus admins). Full detail in [`docs/SECURITY.md`](docs/SECURITY.md
 - [`docs/ROLES.md`](docs/ROLES.md) — the full capability matrix: what a learner, a tutor and an admin can do, where it lives, and what is deliberately not built.
 - [`docs/DESIGN.md`](docs/DESIGN.md) — design system: colour, type, spacing, components, mobile rules.
 - [`docs/SECURITY.md`](docs/SECURITY.md) — threat model, RLS, CSP, what is and is not encrypted.
+- [`docs/AUDIT.md`](docs/AUDIT.md) — what has been verified, what is indicative, known gaps.
 - [`supabase/README.md`](supabase/README.md) — the ten-minute path from demo mode to real accounts.
+- [`supabase/MIGRATIONS.md`](supabase/MIGRATIONS.md) — updating a project that already exists: the two migrations, `verify.sql`, and every dashboard setting that isn't SQL.
+- [`docs/MPESA.md`](docs/MPESA.md) — every step of taking M-Pesa payments: the Daraja app, the four edge functions, each secret by name, and the sandbox walkthrough.
 
 ---
 

@@ -577,6 +577,7 @@ function wireWelcome() {
         S.profile.school = onbState().school || S.profile.school;
       }
       onbSign(typed);
+      if (typeof pfEvent === "function") pfEvent("onboarding_done", { role: SESSION.role || "student" });
       /* A real tutor keeps their own record (tx-<account id>). Pointing them at
          the demo tutor "t1" used to hand a brand-new tutor that profile's four
          green verification ticks, and orphaned the papers they had just

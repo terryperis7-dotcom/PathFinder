@@ -19,14 +19,62 @@ $("#tutorTabs").addEventListener("click", (e) => {
   renderTutors();
 });
 function renderFind(box) {
-  if (!PF_TUTORS.length) {
-    box.innerHTML = `<div class="card" style="text-align:center;padding:32px 20px"><h3>No verified tutors yet</h3>
-      <p class="small muted" style="max-width:420px;margin:8px auto 0">Tutors appear here once an admin has checked their TSC number, ID, conduct reference and child-safety certificate. Check back soon, or ask a teacher you trust for a recommendation.</p></div>`;
-    return;
-  }
   const subj = S._tutorSubject || "";
   const list0 = activeTutors();
-  box.innerHTML = `<div class="inst-tools" style="margin-top:0"><select class="input" id="tutSubj" style="width:auto;flex:0 1 230px"><option value="">All subjects</option>${[...new Set(list0.flatMap((t) => t.subjects))].map((s) => `<option${s === subj ? " selected" : ""}>${s}</option>`).join("")}</select><select class="input" id="tutMode" style="width:auto;flex:0 1 190px"><option value="">Online & in-person</option><option value="online">Online only</option><option value="inperson">In-person only</option></select><span class="chip" style="margin-left:auto">${ic("i-shield", "sm")} ${list0.length} ${sb.live() ? "verified" : "sample"} tutors</span></div>${subj ? `<div class="alert-violet" style="margin-bottom:14px">Showing tutors for <b>${esc(subj)}</b>. <button style="background:none;border:0;color:var(--pine);font-weight:700" id="clearSubj">Clear</button></div>` : ""}<div class="alert-green" style="margin-bottom:16px">${ic("i-shield", "sm")} <b>Learner-safe:</b> chat blocks phone numbers, socials and abuse; every tutor can be reported; admins can suspend instantly.</div><div class="grid g2" id="tutorList"></div>`;
+  box.innerHTML = `<div class="inst-tools" style="margin-top:0"><select class="input" id="tutSubj" style="width:auto;flex:0 1 230px"><option value="">All subjects</option>${[...new Set(list0.flatMap((t) => t.subjects))].map((s) => `<option${s === subj ? " selected" : ""}>${s}</option>`).join("")}</select><select class="input" id="tutMode" style="width:auto;flex:0 1 190px"><option value="">Online & in-person</option><option value="online">Online only</option><option value="inperson">In-person only</option></select><span class="chip" style="margin-left:auto">${ic("i-shield", "sm")} ${list0.length} verified pilot tutors</span></div>${subj ? `<div class="alert-violet" style="margin-bottom:14px">Showing tutors for <b>${esc(subj)}</b>. <button style="background:none;border:0;color:var(--pine);font-weight:700" id="clearSubj">Clear</button></div>` : ""}<div class="alert-green" style="margin-bottom:16px">${ic("i-shield", "sm")} <b>Learner-safe:</b> chat blocks phone numbers, socials and abuse; every tutor can be reported; admins can suspend instantly.</div><div class="grid g2" id="tutorList"></div>
+    <div class="grid g3" style="margin-top:18px" id="tutorSteps">
+      ${[
+        [
+          "1",
+          "i-users",
+          "Pick a tutor and a paper",
+          "Filters are subject and stage. A badge belongs to a record a reviewer made, not to a claim on a profile."
+        ],
+        [
+          "2",
+          "i-shield",
+          "Send it through checkout",
+          "The request goes to a reviewer first. No contact details pass to either side, and nothing is charged."
+        ],
+        [
+          "3",
+          "i-cal",
+          "Meet, then keep the record",
+          "The agreed slot opens a text room with a focus list — no audio or video is transmitted or stored."
+        ]
+      ]
+        .map(
+          ([n, icon, ttl, txt]) =>
+            `<div class="card step-card"><span class="step-badge">${esc(n)}</span><div><b>${esc(ttl)}</b><p class="tiny muted">${esc(txt)}</p></div></div>`
+        )
+        .join("")}
+    </div>
+    <div class="card" style="margin-top:16px">
+      <div class="sec-head"><div><h3>${ic("i-shield", "sm")} Guardian co-access &amp; safety protocol</h3>
+        <p class="tiny muted">What is on for every learner, not something a tutor can switch off.</p></div>
+        <span class="chip green">${ic("i-lock", "sm")} Always on</span></div>
+      <div class="grid g4" style="gap:10px">
+        ${[
+          [
+            "i-lock",
+            "Contact details blocked",
+            "Numbers, emails, @handles and links are refused in requests and in chat."
+          ],
+          ["i-flag", "One-tap report", "A learner can report any tutor from the profile, the list or the chat."],
+          [
+            "i-shield",
+            "Admin suspends instantly",
+            "A suspended tutor disappears from the list before the next page load."
+          ],
+          ["i-users", "Guardian awareness", "Under-18 learners need a guardian aware of the slot and the focus."]
+        ]
+          .map(
+            ([icon, ttl, txt]) =>
+              `<div class="card" style="padding:14px;box-shadow:none"><span class="co-tile">${ic(icon, "sm")}</span><b style="display:block;font-size:12.5px;color:var(--pine3)">${esc(ttl)}</b><p class="tiny muted" style="margin-top:4px">${esc(txt)}</p></div>`
+          )
+          .join("")}
+      </div>
+    </div>`;
   if (subj) {
     const cs = $("#clearSubj");
     if (cs)
@@ -44,7 +92,7 @@ function renderFind(box) {
       ? list
           .map(
             (t) =>
-              `<div class="card tutor-card">${tutorAvatar(t)}<div class="tutor-head"><h3>${esc(t.name)} <span class="rate-tag">KES ${t.rate}/hr</span></h3><div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:7px">${vBadges(t)}</div><div class="prog-chips">${t.subjects.map((x) => `<span class="chip lime">${esc(x)}</span>`).join("")}</div><p class="small muted" style="margin-top:8px">${esc(t.bio)}</p><div class="tutor-stats"><span><span class="star">★</span> <b>${t.rating}</b></span><span><b>${t.sessions}</b> sessions</span><span>${ic("i-pin", "sm")} ${esc(t.area)}</span></div><div class="tutor-actions"><button class="btn btn-dark btn-sm" data-req="${t.id}">${ic("i-cal", "sm")} Request session</button><button class="btn btn-ghost btn-sm" data-msg-tutor="${t.id}">${ic("i-chat", "sm")} Message</button><button class="btn btn-ghost btn-sm" data-report="${t.id}" title="Report this tutor">${ic("i-flag", "sm")}</button></div></div></div>`
+              `<div class="card tutor-card">${tutorAvatar(t)}<div class="tutor-head"><h3>${esc(t.name)} <span class="rate-tag">KES ${t.rate}/hr</span></h3><div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:7px">${vBadges(t)}</div><div class="prog-chips">${t.subjects.map((x) => `<span class="chip lime">${esc(x)}</span>`).join("")}</div><p class="small muted" style="margin-top:8px">${esc(t.bio)}</p><div class="tutor-stats"><span><span class="star">★</span> <b>${t.rating}</b></span><span><b>${t.sessions}</b> sessions</span><span>${ic("i-pin", "sm")} ${esc(t.area)}</span></div><div class="tutor-actions"><button class="btn btn-dark btn-sm" data-req="${t.id}">${ic("i-cal", "sm")} Request session</button><a class="btn btn-ghost btn-sm" href="${urlFor("checkout", { tutor: t.id })}">${ic("i-shield", "sm")} Safeguarded checkout</a><button class="btn btn-ghost btn-sm" data-msg-tutor="${t.id}">${ic("i-chat", "sm")} Message</button><button class="btn btn-ghost btn-sm" data-report="${t.id}" title="Report this tutor">${ic("i-flag", "sm")} Report</button></div></div></div>`
           )
           .join("")
       : `<div class="empty" style="grid-column:1/-1">${ic("i-users")}<b style="display:block;color:var(--pine3);font-family:var(--font-d)">No tutors match yet</b>Try all subjects.</div>`;
@@ -80,49 +128,9 @@ function requestModal(tid) {
   $("#reqSend").addEventListener("click", () => {
     const note = $("#reqNote").value.trim();
     const label = `${t.slots[slot].d} ${t.slots[slot].t}`;
-    const learner = SESSION ? SESSION.name : "Guest learner";
-    const b = {
-      id: Date.now(),
-      tutorId: t.id,
-      subject: subj,
-      slot: label,
-      mode: t.mode === "online" ? "Online" : t.mode === "inperson" ? "In-person" : "Online (default)",
-      note,
-      status: "Requested",
-      ts: Date.now(),
-      learner,
-      mine: true
-    };
-    S.bookings.unshift(b);
-    if (typeof push === "function") push("booking", b);
-    if (typeof addNote === "function") {
-      addNote({
-        to: "student",
-        kind: "request",
-        from: "Tutor · " + t.name,
-        title: "Request sent to " + t.name.split(" ")[0],
-        body: `${subj} · ${label}. You will see the decision here first — contact details stay hidden until it is approved.`,
-        link: "tutors"
-      });
-      addNote({
-        to: "tutor",
-        kind: "request",
-        from: "Learner · " + learner,
-        title: "New session request",
-        body: `${subj} · ${label}. Approve or decline it in your workspace.`,
-        link: "tspace"
-      });
-    }
-    S.msgs[b.id] = [
-      {
-        from: "me",
-        text: `Hi ${t.name.split(" ")[0]}! ${subj} session on ${label}. ${note ? "Note: " + note : ""}`,
-        ts: Date.now()
-      }
-    ];
-    if (sb.enabled())
-      queueSync("bookings", [{ id: String(b.id), tutor_id: t.id, subject: subj, slot: label, status: "Requested" }]);
-    save();
+    /* one request path for the whole app — see pfRequestSession in shell.js */
+    const b = pfRequestSession({ tutorId: t.id, subject: subj, slot: label, note, noteLink: "tutors" });
+    if (!b) return;
     closeModal();
     renderTutors();
     toast(`Request sent to ${t.name.split(" ")[0]}`, "i-send");
@@ -321,6 +329,5 @@ function renderJoin(box) {
 const qp = new URLSearchParams(location.search);
 if (qp.get("subject")) S._tutorSubject = qp.get("subject");
 if (qp.get("tab")) S.tutTab = qp.get("tab");
-window.addEventListener("pf-tutors", () => renderTutors());
 renderTutors();
 reveal();

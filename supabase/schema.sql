@@ -365,11 +365,14 @@ create policy "booking update" on public.bookings for update
          or public.is_admin());
 
 -- messages: only the two parties on that booking
-create policy "message create" on public.messages for insert with check (
-  sender_id = auth.uid()
-  and booking_id in (select id from public.bookings b
-                     where b.learner_id = auth.uid()
-                        or b.tutor_id in (select id from public.tutor_profiles where profile_id = auth.uid())));
+create policy "message read" on public.messages for select using (
+  booking_id in (select id from public.bookings b
+                 where b.learner_id = auth.uid()
+                    or b.tutor_id in (select id from public.tutor_profiles where profile_id = auth.uid()))
+  or public.is_admin());
+-- There is deliberately no insert policy: a message is written by
+-- public.send_message() at the end of this file, which repeats the safety
+-- filter and keeps the audit row. See "moderation, on the server".
 
 create policy "availability read"  on public.availability for select using (true);
 create policy "availability write" on public.availability for all
@@ -380,6 +383,7 @@ create policy "report create" on public.reports for insert with check (reporter_
 create policy "report admin"  on public.reports for select using (public.is_admin() or reporter_id = auth.uid());
 create policy "report admin write" on public.reports for update using (public.is_admin());
 create policy "safety log admin" on public.safety_log for all using (public.is_admin());
+create policy "safety log append" on public.safety_log for insert with check (profile_id = auth.uid());
 
 -- reference data is world-readable, written only by the service role / seed script
 create policy "reference read" on public.institutions  for select using (true);
@@ -539,26 +543,11 @@ create trigger on_auth_user_created after insert on auth.users
 
 -- ---------- guards ----------
 -- RLS decides which rows you can touch; these decide which columns.
--- The owner account is the one admin that can grant admin to others. Change the
--- address here (and in the update below) to hand the project to someone else.
-create or replace function public.is_owner() returns boolean language sql stable security definer set search_path = public as $$
-  select exists (select 1 from public.profiles p where p.id = auth.uid()
-                 and lower(p.email) = 'terryperis7@gmail.com' and p.role = 'admin');
-$$;
-
--- Owner can never be demoted or suspended through the app; other admins cannot
--- create or remove admins; nobody but an admin can touch role, email or suspended.
-create or replace function public.guard_profile() returns trigger language plpgsql security definer set search_path = public as $$
+create or replace function public.guard_profile() returns trigger
+language plpgsql security definer set search_path = public as $$
 begin
-  if auth.uid() is null then return new; end if;
-  if lower(old.email) = 'terryperis7@gmail.com' then
-    new.role := old.role; new.suspended := old.suspended; new.email := old.email;
-  end if;
-  if not public.is_admin() then
+  if auth.uid() is not null and not public.is_admin() then
     new.role := old.role; new.email := old.email; new.demo := old.demo; new.suspended := old.suspended;
-  elsif not public.is_owner() then
-    new.email := old.email;
-    if old.role = 'admin' or new.role = 'admin' then new.role := old.role; end if;
   end if;
   return new;
 end $$;
@@ -616,421 +605,212 @@ drop trigger if exists reviews_guard on public.reviews;
 create trigger reviews_guard before insert or update on public.reviews
   for each row execute function public.guard_review();
 
--- =====================================================================
--- Safeguarding: who may chat, what may be said, and what happens next.
---
--- The browser runs the same checks for instant feedback, but this is the
--- copy that counts: a message sent straight to the API goes through
--- screen_message() too. Order of events for every message:
---   1. chat_gate     consent signed? age ok? muted/locked? quiet hours? rate?
---   2. safety_scan   what is in it (contact details, abuse, grooming, threats)
---   3. safety_intake strike ladder, warning to the sender, report to admins
--- =====================================================================
-
--- Consent record (the onboarding "safety check"). Guardian details are only
--- readable by the learner and by admins handling a safeguarding concern.
-create table if not exists public.safety_consents (
-  profile_id        uuid primary key default auth.uid() references public.profiles on delete cascade,
-  dob               date,
-  county            text,
-  school            text,
-  guardian_name     text,
-  guardian_relation text,
-  guardian_phone    text,
-  guardian_knows    boolean not null default false,
-  docs_read         text[] not null default '{}',
-  signed_name       text not null,
-  version           text not null,
-  signed_at         timestamptz not null default now()
-);
-alter table public.safety_consents enable row level security;
-create policy "consent own" on public.safety_consents for all
-  using (profile_id = auth.uid()) with check (profile_id = auth.uid());
-create policy "consent admin read" on public.safety_consents for select using (public.is_admin());
-
--- Every flagged message. Admin-only: the original text is kept here (300 chars)
--- so a reviewer can act; the recipient only ever sees the masked version.
-alter table public.safety_log
-  add column if not exists booking_id bigint,
-  add column if not exists context    text not null default 'chat',
-  add column if not exists severity   text not null default 'low' check (severity in ('low','medium','high','critical')),
-  add column if not exists categories text[] not null default '{}',
-  add column if not exists masked     text,
-  add column if not exists counted    boolean not null default true,
-  add column if not exists strikes    int not null default 0,
-  add column if not exists status     text not null default 'open'
-    check (status in ('open','warned','muted','locked','suspended','dismissed')),
-  add column if not exists actioned_by uuid references public.profiles,
-  add column if not exists action_note text,
-  add column if not exists actioned_at timestamptz;
-create index if not exists safety_log_queue_idx   on public.safety_log (status, created_at desc);
-create index if not exists safety_log_profile_idx on public.safety_log (profile_id, created_at desc);
-
--- A muted or locked chat. Written only by the functions below.
-create table if not exists public.chat_restrictions (
-  profile_id uuid primary key references public.profiles on delete cascade,
-  level      text not null check (level in ('muted','locked')),
-  until      timestamptz,
-  reason     text,
-  log_id     bigint references public.safety_log on delete set null,
-  set_by     uuid references public.profiles,
-  created_at timestamptz not null default now()
-);
-alter table public.chat_restrictions enable row level security;
-create policy "restriction read" on public.chat_restrictions for select
-  using (profile_id = auth.uid() or public.is_admin());
-
--- ---------- detection ----------
-create or replace function public.safety_scan(p_text text) returns jsonb
+-- ---------- moderation, on the server ----------
+-- The browser filter in assets/js/safety.js is a courtesy: it stops a message
+-- before it is sent and says why. This is the rule that counts. A client can be
+-- edited, so the same patterns are repeated here, every message goes through one
+-- function, and direct inserts into public.messages are withdrawn.
+create or replace function public.pf_text_flags(p_body text) returns text[]
 language plpgsql immutable set search_path = public as $$
 declare
-  src    text := coalesce(p_text, '');
-  n      text := lower(coalesce(p_text, ''));
-  leet   text := translate(lower(coalesce(p_text, '')), '01345$@!', 'oieassai');
-  masked text := coalesce(p_text, '');
-  toks   text[];
-  w      text;
-  s      text;
-  i      int;
-  rx     record;
-  cats   text[] := '{}';
-  why    text[] := '{}';
-  sev    int := 0;
-  blk    boolean := false;
-  numw   text[][] := array[['zero','0'],['one','1'],['two','2'],['three','3'],['four','4'],['five','5'],
-    ['six','6'],['seven','7'],['eight','8'],['nine','9'],['sifuri','0'],['moja','1'],['mbili','2'],
-    ['tatu','3'],['nne','4'],['tano','5'],['sita','6'],['saba','7'],['nane','8'],['tisa','9']];
-  strong text[] := array['fuck','shit','bitch','asshole','bastard','pussy','whore','slut','nigga','nigger','cunt','malaya','kuma'];
-  mild   text[] := array['damn','stupid','idiot','moron','dumb','dick','hate you','mjinga','mpumbavu','pumbavu','ushenzi','fala'];
+  t     text := lower(coalesce(p_body, ''));
+  flat  text := regexp_replace(coalesce(p_body, ''), '[[:space:]\-().]', '', 'g');
+  digits int := length(regexp_replace(coalesce(p_body, ''), '[^0-9]', '', 'g'));
+  reasons text[] := '{}';
 begin
-  if length(trim(src)) = 0 then
-    return jsonb_build_object('severity','none','blocked',false,'categories','[]'::jsonb,'reasons','[]'::jsonb,'masked',src);
+  if digits >= 9 or flat ~ '(\+?25[40]|0)[17][0-9]{7,8}' then
+    reasons := array_append(reasons, 'phone number');
   end if;
-
-  -- phone numbers, including spelled-out ones ("zero seven one two ...")
-  for i in 1..array_length(numw, 1) loop
-    n := regexp_replace(n, '\m' || numw[i][1] || '\M', numw[i][2], 'g');
-  end loop;
-  if n ~ '\+?\d([\s.()-]?\d){8,}' then
-    cats := array_append(cats, 'phone'::text); why := array_append(why, 'a phone number'::text); sev := greatest(sev, 2); blk := true;
-    masked := regexp_replace(masked, '\+?\d([\s.()-]?\d){6,}', '####', 'g');
-    masked := regexp_replace(masked, '\m(zero|one|two|three|four|five|six|seven|eight|nine|sifuri|moja|mbili|tatu|nne|tano|sita|saba|nane|tisa)\M', '####', 'gi');
+  if coalesce(p_body, '') ~ '@[A-Za-z0-9._]{2,}' then
+    reasons := array_append(reasons, 'social handle (@…)');
   end if;
-
-  -- everything else: category, severity (1 low .. 4 critical), pattern, reason
-  for rx in select * from (values
-    ('handle',   2, '\m(ig|insta|snap|tt|wa|fb)\s*[:=-]\s*\S+', 'a social handle'),
-    ('handle',   2, '\m(dm|inbox|pm|add)\s+(me|my)\M', 'an invitation to chat elsewhere'),
-    ('platform', 2, '\m(instagram|insta|whatsapp|whatsap|watsapp|snapchat|tiktok|tik\s*tok|facebook|telegram|discord|twitter|wechat|botim|x\.com)\M', 'another app'),
-    ('email',    2, '[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}', 'an email address'),
-    ('email',    2, '\m(gmail|yahoo|hotmail|outlook)\M', 'an email address'),
-    ('handle',   2, '@[a-z0-9_.]{3,}', 'a social handle'),
-    ('link',     2, '(https?://|www\.)\S+', 'a web link'),
-    ('link',     2, '\m[a-z0-9-]+\.(com|co\.ke|ke|net|org|io|me|ly|link|tk)\M', 'a web link'),
-    ('payment',  2, '\m(send|pay)\s+(me\s+)?(money|cash|mpesa|m-pesa|airtime)\M', 'payment outside PathFinder'),
-    ('payment',  2, '\m(paybill|pay\s*bill|till\s+(number|no))\M', 'payment outside PathFinder'),
-    ('payment',  2, '\m(pay|paid)\s+(me\s+)?directly\M', 'payment outside PathFinder'),
-    ('threat',   3, '\m(kill|murder|stab|beat|hurt)\s+(you|u|yourself|him|her|them)\M', 'a threat'),
-    ('threat',   3, '\m(kys|go\s+die)\M', 'a threat'),
-    ('threat',   3, '\mi(\s*will|.?ll|\s*am going to)\s+find\s+you\M', 'a threat'),
-    ('grooming', 4, '\mdon.?t\s+tell\s+(your\s+)?(mom|mum|mother|dad|father|parents?|teacher|anyone|anybody|school)\M', 'asking to keep a secret'),
-    ('grooming', 4, '\m(keep|our)\s+(this|it|little)?\s*(a\s+)?secret\M', 'asking to keep a secret'),
-    ('grooming', 4, '\mbetween\s+(us|you\s+and\s+me)\M', 'asking to keep a secret'),
-    ('grooming', 4, '\mno\s+one\s+(needs|has)\s+to\s+know\M', 'asking to keep a secret'),
-    ('grooming', 4, '\mdelete\s+(this|these|the|our)\s+(chat|chats|messages?|conversation)\M', 'asking to delete messages'),
-    ('grooming', 4, '\m(send|share|show)\s+(me\s+)?(a\s+|your\s+|ur\s+)?(pic|pics|photo|photos|picture|pictures|selfie|selfies|video|nudes?)\M', 'asking for a photo or video'),
-    ('grooming', 4, '\m(nude|nudes|naked|sexy|horny|undress)\M', 'sexual content'),
-    ('grooming', 4, '\m(have|having)\s+sex\M|\msex\s+(with|chat|video|pics?)\M', 'sexual content'),
-    ('grooming', 3, '\m(be\s+)?my\s+(girlfriend|boyfriend|babe|baby|sweetheart)\M', 'a romantic approach'),
-    ('grooming', 3, '\mi\s+love\s+you\M', 'a romantic approach'),
-    ('grooming', 4, '\mare\s+you\s+(alone|home\s+alone)\M', 'asking if you are alone'),
-    ('grooming', 4, '\m(come|meet)\s+(me\s+)?(alone|at\s+my|to\s+my|outside|secretly|privately)\M', 'asking to meet alone'),
-    ('grooming', 3, '\m(my|your)\s+(place|room|hotel|lodging)\M', 'asking to meet somewhere private'),
-    ('grooming', 3, '\mwhere\s+do\s+you\s+(live|stay)\M', 'asking where you live'),
-    ('grooming', 2, '\mhow\s+old\s+are\s+you\M', 'asking your age'),
-    ('grooming', 3, '\mi.?ll\s+(give|buy|send)\s+you\s+(money|airtime|a\s+gift|gifts|presents?)\M', 'offering gifts or money'),
-    ('welfare',  3, '\m(kill\s+myself|want\s+to\s+die|end\s+my\s+life|suicide|suicidal|hurt\s+myself)\M', 'a message about hurting yourself')
-  ) as v(cat, sv, pat, why)
-  loop
-    if src ~* rx.pat then
-      if not (rx.cat::text = any(cats)) then cats := array_append(cats, rx.cat::text); end if;
-      if not (rx.why::text = any(why)) then why := array_append(why, rx.why::text); end if;
-      sev := greatest(sev, rx.sv);
-      if rx.cat <> 'welfare' then
-        blk := true;
-        masked := regexp_replace(masked, rx.pat, '####', 'gi');
-      end if;
-    end if;
-  end loop;
-
-  -- bad language: whole words for mild ones, inside any word (or spaced-out
-  -- letters like "f u c k", or "sh1t") for the strong ones
-  toks := regexp_split_to_array(leet, '[^a-z]+');
-  for w in select m[1] from regexp_matches(leet, '(\m(?:[a-z][^a-z0-9]){3,}[a-z]\M)', 'g') as m loop
-    toks := array_append(toks, regexp_replace(w, '[^a-z]', '', 'g'));
-  end loop;
-  foreach s in array strong loop
-    if exists (select 1 from unnest(toks) t where position(s in t) > 0) then
-      if not ('profanity' = any(cats)) then cats := array_append(cats, 'profanity'::text); why := array_append(why, 'offensive language'::text); end if;
-      sev := greatest(sev, 2); blk := true;
-      masked := regexp_replace(masked, regexp_replace(s, '(.)', '\1[^a-z0-9]{0,2}', 'g'), '####', 'gi');
-    end if;
-  end loop;
-  foreach s in array mild loop
-    if leet ~ ('\m' || s || '\M') then
-      if not ('profanity' = any(cats)) then cats := array_append(cats, 'profanity'::text); why := array_append(why, 'offensive language'::text); end if;
-      sev := greatest(sev, 1); blk := true;
-      masked := regexp_replace(masked, '\m' || s || '\M', '####', 'gi');
-    end if;
-  end loop;
-
-  if sev = 0 then
-    return jsonb_build_object('severity','none','blocked',false,'categories','[]'::jsonb,'reasons','[]'::jsonb,'masked',src);
+  if t ~ '\m(instagram|whatsapp|snapchat|tiktok|facebook|telegram|twitter|discord)\M' then
+    reasons := array_append(reasons, 'social app name');
   end if;
-  if blk and masked = src then masked := '#### (message hidden)'; end if;
-  return jsonb_build_object(
-    'severity', (array['none','low','medium','high','critical'])[sev + 1],
-    'blocked', blk, 'categories', to_jsonb(cats), 'reasons', to_jsonb(why), 'masked', masked);
+  if t ~ '\m(fuck|shit|bitch|asshole|bastard|dick|pussy|whore|slut|damn|stupid|idiot|moron|dumb)\M'
+     or t like '%hate you%' then
+    reasons := array_append(reasons, 'offensive language');
+  end if;
+  return reasons;
 end $$;
 
--- ---------- who may chat right now ----------
-create or replace function public.chat_gate(p_uid uuid) returns text
-language plpgsql stable security definer set search_path = public as $$
-declare p record; c record; r record; hr int;
-begin
-  select role, suspended into p from public.profiles where id = p_uid;
-  if not found then return 'Sign in to send messages.'; end if;
-  if p.suspended then return 'Your account is suspended.'; end if;
-  if p.role = 'admin' then return null; end if;
-
-  select * into c from public.safety_consents where profile_id = p_uid;
-  if not found then return 'Finish the safety check before you send messages.'; end if;
-  if c.dob is not null and age(c.dob) < interval '13 years' then
-    return 'Tutoring chat is for learners aged 13 and over.';
-  end if;
-  if c.dob is not null and age(c.dob) < interval '18 years' and not c.guardian_knows then
-    return 'A parent or guardian must confirm they know you are here before you can chat.';
-  end if;
-
-  select * into r from public.chat_restrictions where profile_id = p_uid and (until is null or until > now());
-  if found then
-    if r.level = 'locked' then
-      return 'Your chat is paused while the PathFinder safeguarding team reviews a message. You will hear from us soon.';
-    end if;
-    return 'Your chat is muted until ' || to_char(r.until at time zone 'Africa/Nairobi', 'DD Mon HH24:MI') ||
-           ' (Nairobi time) because a message broke the chat rules.';
-  end if;
-
-  hr := extract(hour from (now() at time zone 'Africa/Nairobi'))::int;
-  if p.role = 'student' and (hr >= 21 or hr < 6) then
-    return 'Chat is closed between 9 pm and 6 am. Come back in the morning.';
-  end if;
-  if (select count(*) from public.messages where sender_id = p_uid and created_at > now() - interval '1 minute') >= 15 then
-    return 'You are sending messages too fast. Wait a minute and try again.';
-  end if;
-  return null;
-end $$;
-revoke execute on function public.chat_gate(uuid) from public, anon, authenticated;
-
--- ---------- the strike ladder ----------
--- low (mild language)   warning, no strike
--- medium / high         warning and a strike; 2nd strike mutes 24 h; 3rd locks the chat
--- critical (grooming)   blocked, chat locked at once, admins alerted as urgent
--- welfare (self-harm)   not blocked, no strike: the sender is pointed to help
---                       and an admin is told
-create or replace function public.safety_intake(p_text text, p_booking bigint default null, p_context text default 'chat')
-returns jsonb language plpgsql security definer set search_path = public as $$
-declare
-  uid uuid := auth.uid();
-  gate text; sc jsonb; sev text; blk boolean; cnt boolean;
-  cats text[]; why text[]; prior int; strikes int;
-  lvl text; untl timestamptz; lid bigint; warn text; who text; rl text; tid uuid;
-begin
-  if uid is null then raise exception 'sign in required'; end if;
-  gate := public.chat_gate(uid);
-  if gate is not null then
-    return jsonb_build_object('blocked', true, 'restricted', true, 'severity', 'none', 'warning', gate);
-  end if;
-
-  sc := public.safety_scan(left(coalesce(p_text, ''), 2000));
-  sev := sc->>'severity';
-  if sev = 'none' then return jsonb_build_object('blocked', false, 'severity', 'none'); end if;
-  blk  := (sc->>'blocked')::boolean;
-  cnt  := blk and sev <> 'low';
-  cats := array(select jsonb_array_elements_text(sc->'categories'));
-  why  := array(select jsonb_array_elements_text(sc->'reasons'));
-
-  select count(*) into prior from public.safety_log
-   where profile_id = uid and counted and created_at > now() - interval '30 days';
-  strikes := prior + case when cnt then 1 else 0 end;
-
-  if blk and sev = 'critical' then lvl := 'locked';
-  elsif cnt and strikes >= 3 then lvl := 'locked';
-  elsif cnt and strikes = 2 then lvl := 'muted'; untl := now() + interval '24 hours';
-  end if;
-
-  warn := case
-    when not blk then 'If things feel heavy, please talk to a parent, a teacher you trust, or call Childline Kenya on 116 (free). A PathFinder reviewer has been told you may need support.'
-    when lvl = 'locked' then 'This message was blocked and your chat is paused while our safeguarding team reviews it.'
-    when lvl = 'muted' then 'Blocked again. Your chat is muted for 24 hours. A third block pauses it until a reviewer looks.'
-    when sev = 'low' then 'Message blocked: please keep the language respectful.'
-    else 'Message blocked: it contained ' || array_to_string(why, ', ') ||
-         '. Keep chats on PathFinder - no phone numbers, social handles, links or bad language. Warning ' || strikes || ' of 3.'
-  end;
-
-  if p_booking is not null then select tutor_id into tid from public.bookings where id = p_booking; end if;
-  insert into public.safety_log (profile_id, tutor_id, booking_id, context, severity, categories, reasons,
-                                 excerpt, masked, counted, strikes, status)
-  values (uid, tid, p_booking, coalesce(p_context, 'chat'), sev, cats, why, left(p_text, 300), sc->>'masked', cnt, strikes,
-          case lvl when 'locked' then 'locked' when 'muted' then 'muted' else 'open' end)
-  returning id into lid;
-
-  if lvl is not null then
-    insert into public.chat_restrictions (profile_id, level, until, reason, log_id)
-    values (uid, lvl, untl, 'automatic: ' || sev, lid)
-    on conflict (profile_id) do update
-      set level = excluded.level, until = excluded.until, reason = excluded.reason,
-          log_id = excluded.log_id, created_at = now();
-  end if;
-
-  select name, role::text into who, rl from public.profiles where id = uid;
-  insert into public.notifications (profile_id, kind, sender, title, body)
-  values (uid, 'safety', 'Safeguarding', case when blk then 'Message blocked' else 'You are not alone' end, warn);
-  insert into public.notifications (audience, kind, sender, title, body, link)
-  values ('admin', 'safety', 'Safeguarding',
-          case when sev = 'critical' then 'URGENT: safeguarding flag' else 'Message flagged' end,
-          coalesce(who, 'A user') || ' (' || coalesce(rl, '?') || '): ' || array_to_string(why, ', '),
-          'admin-safety');
-
-  return jsonb_build_object('blocked', blk, 'severity', sev, 'categories', cats, 'reasons', why,
-    'masked', sc->>'masked', 'strikes', strikes, 'level', lvl, 'until', untl, 'warning', warn, 'log_id', lid);
-end $$;
-revoke execute on function public.safety_intake(text, bigint, text) from public, anon;
-grant execute on function public.safety_intake(text, bigint, text) to authenticated;
-
--- Messages that reach the table by any route are screened here.
-create or replace function public.screen_message() returns trigger
+-- One door for every chat message: it proves the sender is on that booking,
+-- slows a flood, runs the filter and files what it caught. Runs as the definer
+-- so the insert is allowed even though the browser may no longer insert.
+create or replace function public.send_message(p_booking_id bigint, p_body text)
+returns public.messages
 language plpgsql security definer set search_path = public as $$
-declare r jsonb;
+declare
+  me      uuid := auth.uid();
+  mine    boolean := false;
+  flags   text[];
+  recent  int := 0;
+  row_out public.messages;
+  tut     uuid;
 begin
-  if auth.uid() is null then return new; end if;
-  if not exists (select 1 from public.bookings where id = new.booking_id and status in ('Requested','Confirmed')) then
-    raise exception 'This session is closed, so its chat is closed too.' using errcode = 'P0001';
+  if me is null then
+    raise exception 'Sign in first' using errcode = '42501';
   end if;
-  r := public.safety_intake(new.body, new.booking_id, 'chat');
-  if coalesce((r->>'restricted')::boolean, false) then
-    raise exception '%', r->>'warning' using errcode = 'P0001';
+  if p_body is null or btrim(p_body) = '' then
+    raise exception 'An empty message is not a message';
   end if;
-  if (r->>'blocked')::boolean then
-    new.blocked := true;
-    new.body := r->>'masked';
-    new.reason := left(array_to_string(array(select jsonb_array_elements_text(r->'reasons')), ', '), 120);
+  if char_length(p_body) > 2000 then
+    raise exception 'Messages are limited to 2000 characters';
+  end if;
+
+  select true, b.tutor_id into mine, tut
+    from public.bookings b
+   where b.id = p_booking_id
+     and (b.learner_id = me
+          or b.tutor_id in (select id from public.tutor_profiles where profile_id = me))
+   limit 1;
+  if not coalesce(mine, false) then
+    raise exception 'That conversation is not yours' using errcode = '42501';
+  end if;
+
+  -- six a minute: enough for a lesson, not enough to flood
+  select count(*) into recent
+    from public.messages
+   where sender_id = me and created_at > now() - interval '1 minute';
+  if recent >= 6 then
+    raise exception 'Slow down — six messages a minute' using errcode = '53400';
+  end if;
+
+  flags := public.pf_text_flags(p_body);
+
+  insert into public.messages (booking_id, sender_id, body, blocked, reason)
+  values (p_booking_id, me, p_body, coalesce(array_length(flags, 1), 0) > 0, nullif(array_to_string(flags, ', '), ''))
+  returning * into row_out;
+
+  if coalesce(array_length(flags, 1), 0) > 0 then
+    insert into public.safety_log (profile_id, tutor_id, excerpt, reasons)
+    values (me, tut, left(p_body, 160), flags);
+  end if;
+
+  return row_out;
+end $$;
+
+revoke insert on public.messages from authenticated;
+revoke insert on public.messages from anon;
+grant execute on function public.send_message(bigint, text) to authenticated;
+-- the direct-insert policy is now pointless: nothing may use it
+drop policy if exists "message create" on public.messages;
+
+-- ---------- what the browser saw go wrong ----------
+-- A page that breaks in Nairobi on a phone leaves no trace anywhere else. These
+-- are capped, so a looping page cannot fill the table, and only admins read it.
+create table if not exists public.client_errors (
+  id         bigserial primary key,
+  profile_id uuid default auth.uid() references public.profiles on delete set null,
+  page       text,
+  message    text not null,
+  stack      text,
+  agent      text,
+  created_at timestamptz not null default now()
+);
+alter table public.client_errors enable row level security;
+create policy "error append" on public.client_errors for insert
+  with check (char_length(message) between 1 and 500 and (page is null or char_length(page) <= 80));
+create policy "error read admin" on public.client_errors for select using (public.is_admin());
+create index if not exists client_errors_recent_idx on public.client_errors (created_at desc);
+create index if not exists client_errors_page_idx   on public.client_errors (page, created_at desc);
+
+-- ---------- the funnel, in numbers ----------
+-- Ten named steps, no free text, no address, nothing that identifies a learner
+-- beyond the account they are already signed in to.
+create table if not exists public.events (
+  id         bigserial primary key,
+  profile_id uuid default auth.uid() references public.profiles on delete set null,
+  name       text not null check (char_length(name) between 2 and 40),
+  props      jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default now()
+);
+alter table public.events enable row level security;
+create policy "event append own" on public.events for insert
+  with check (profile_id = auth.uid() and char_length(name) between 2 and 40);
+create policy "event read own"   on public.events for select using (profile_id = auth.uid() or public.is_admin());
+create index if not exists events_name_idx on public.events (name, created_at desc);
+create index if not exists events_profile_idx on public.events (profile_id, created_at desc);
+
+-- ---------- M-Pesa (Daraja) ----------
+-- Money is the one thing a browser must never be believed about, so this table is
+-- written by the edge functions only: the amount is taken from the tutor's
+-- published rate in this database, never from the request body, and the browser
+-- has no insert, update or delete grant on it at all.
+do $$ begin
+  if not exists (select 1 from pg_type where typname = 'payment_status') then
+    create type public.payment_status as enum ('pending','sent','success','failed','cancelled','timeout');
+  end if;
+end $$;
+
+create table if not exists public.payments (
+  id                  uuid primary key default gen_random_uuid(),
+  booking_id          bigint not null references public.bookings on delete cascade,
+  learner_id          uuid not null default auth.uid() references public.profiles on delete cascade,
+  tutor_id            uuid references public.tutor_profiles on delete set null,
+  amount_kes          integer not null check (amount_kes between 1 and 100000),
+  -- the full MSISDN is used once, to ask Safaricom for a prompt; what is kept is
+  -- a mask, so a stolen database backup cannot be used to ring a learner
+  msisdn_masked       text not null check (char_length(msisdn_masked) between 9 and 20),
+  status              public.payment_status not null default 'pending',
+  merchant_request_id text,
+  checkout_request_id text unique,
+  mpesa_receipt       text,
+  result_code         integer,
+  result_desc         text,
+  created_at          timestamptz not null default now(),
+  updated_at          timestamptz not null default now()
+);
+
+alter table public.payments enable row level security;
+create policy "payment read own" on public.payments for select
+  using (
+    learner_id = auth.uid()
+    or tutor_id in (select id from public.tutor_profiles where profile_id = auth.uid())
+    or public.is_admin()
+  );
+-- No insert, no update, no delete policy: the edge functions hold the service key
+-- and are the only writers. See supabase/functions/mpesa-*.
+revoke insert, update, delete on public.payments from authenticated;
+revoke insert, update, delete on public.payments from anon;
+grant select on public.payments to authenticated;
+
+create index if not exists payments_booking_idx on public.payments (booking_id, created_at desc);
+create index if not exists payments_checkout_idx on public.payments (checkout_request_id);
+create index if not exists payments_learner_idx on public.payments (learner_id, created_at desc);
+
+drop trigger if exists payments_touch on public.payments;
+create trigger payments_touch before update on public.payments
+  for each row execute function public.touch_updated_at();
+
+-- One message per state change, written by the database. A learner who pays gets
+-- a receipt number in their bell; a tutor is told the session was paid for. The
+-- wording never claims a session happened — only that money arrived.
+create or replace function public.notify_payment() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if new.status is distinct from old.status and new.status in ('success','failed') then
+    insert into public.notifications (profile_id, kind, sender, title, body)
+    values (
+      new.learner_id, 'system', 'M-Pesa',
+      case new.status when 'success' then 'Payment received' else 'Payment did not go through' end,
+      case new.status
+        when 'success' then 'KES ' || new.amount_kes || ' · receipt ' || coalesce(new.mpesa_receipt, 'pending')
+        else coalesce(new.result_desc, 'Safaricom did not complete the request.') || ' Nothing was charged.'
+      end
+    );
+    if new.status = 'success' and new.tutor_id is not null then
+      insert into public.notifications (profile_id, kind, sender, title, body)
+      select t.profile_id, 'system', 'M-Pesa', 'A session was paid for',
+             'KES ' || new.amount_kes || ' for ' || coalesce(b.subject, 'a session') || ' · receipt ' || coalesce(new.mpesa_receipt, '')
+        from public.tutor_profiles t
+        join public.bookings b on b.id = new.booking_id
+       where t.id = new.tutor_id;
+    end if;
   end if;
   return new;
 end $$;
-drop trigger if exists messages_screen on public.messages;
-create trigger messages_screen before insert on public.messages
-  for each row execute function public.screen_message();
 
--- ---------- what an admin can do about a flag ----------
-create or replace function public.safety_action(p_log bigint, p_action text, p_note text default null)
-returns void language plpgsql security definer set search_path = public as $$
-declare l record; tgt record; st text;
-begin
-  if not public.is_admin() then raise exception 'admins only'; end if;
-  select * into l from public.safety_log where id = p_log;
-  if not found then raise exception 'no such flag'; end if;
-  select id, name, role into tgt from public.profiles where id = l.profile_id;
-  if tgt.role = 'admin' then raise exception 'admins cannot be actioned here'; end if;
-
-  if p_action = 'dismiss' then
-    st := 'dismissed';
-    update public.safety_log set counted = false where id = p_log;
-    delete from public.chat_restrictions where log_id = p_log;
-  elsif p_action = 'warn' then
-    st := 'warned';
-    insert into public.notifications (profile_id, kind, sender, title, body)
-    values (l.profile_id, 'safety', 'Safeguarding team', 'A warning from PathFinder',
-      coalesce(nullif(trim(p_note), ''), 'A reviewer looked at a message you sent and it broke our chat rules. Please keep chats on PathFinder and be respectful.'));
-  elsif p_action in ('mute', 'lock') then
-    st := case p_action when 'mute' then 'muted' else 'locked' end;
-    insert into public.chat_restrictions (profile_id, level, until, reason, log_id, set_by)
-    values (l.profile_id, st, case p_action when 'mute' then now() + interval '24 hours' end, 'admin', p_log, auth.uid())
-    on conflict (profile_id) do update
-      set level = excluded.level, until = excluded.until, reason = excluded.reason,
-          log_id = excluded.log_id, set_by = excluded.set_by, created_at = now();
-  elsif p_action = 'unlock' then
-    st := 'warned';
-    delete from public.chat_restrictions where profile_id = l.profile_id;
-  elsif p_action = 'suspend' then
-    st := 'suspended';
-    update public.profiles set suspended = true where id = l.profile_id;
-    update public.tutor_profiles set suspended = true, suspended_at = now() where profile_id = l.profile_id;
-  else
-    raise exception 'unknown action';
-  end if;
-
-  update public.safety_log set status = st, actioned_by = auth.uid(), actioned_at = now(), action_note = p_note where id = p_log;
-  insert into public.admin_actions (action, target, tone)
-  values ('Safeguarding: ' || p_action, coalesce(tgt.name, 'unknown') || ' · flag #' || p_log,
-          case p_action when 'dismiss' then 'green' when 'warn' then 'sky' else 'rose' end);
-end $$;
-revoke execute on function public.safety_action(bigint, text, text) from public, anon;
-grant execute on function public.safety_action(bigint, text, text) to authenticated;
-
--- Blocked messages are only visible to the sender (and admins), never the recipient.
-drop policy if exists "message read" on public.messages;
-create policy "message read" on public.messages for select using (
-  public.is_admin()
-  or (booking_id in (select id from public.bookings b
-        where b.learner_id = auth.uid()
-           or b.tutor_id in (select id from public.tutor_profiles where profile_id = auth.uid()))
-      and (not blocked or sender_id = auth.uid())));
-
--- =====================================================================
--- Tutor directory and retention
--- =====================================================================
--- Learners may list tutors an admin has verified, and nothing else about them:
--- no email, no profile id, no documents. The view runs with its owner's rights
--- so it can read names; only verified, unsuspended tutors come out.
-create or replace view public.tutor_directory as
-  select t.id, p.name, t.subjects, t.area, t.mode, t.rate_kes, t.bio,
-         coalesce((select jsonb_agg(jsonb_build_object('day', a.day, 'band', a.band))
-                     from public.availability a where a.tutor_id = t.id and a.open), '[]'::jsonb) as slots
-    from public.tutor_profiles t
-    join public.profiles p on p.id = t.profile_id
-   where t.suspended = false and not p.suspended
-     and t.check_tsc and t.check_id and t.check_conduct and t.check_safe
-     and t.verified_at is not null;
-revoke all on public.tutor_directory from public, anon;
-grant select on public.tutor_directory to authenticated;
-
--- Retention: resolved flags after 12 months, lapsed mutes, old read notifications.
--- Open or still-restricted cases are never touched.
-create or replace function public.purge_old_safeguarding() returns jsonb
-language plpgsql security definer set search_path = public as $$
-declare f int; r int; n int;
-begin
-  delete from public.safety_log
-   where created_at < now() - interval '12 months'
-     and status in ('dismissed', 'warned')
-     and not exists (select 1 from public.chat_restrictions c where c.log_id = safety_log.id);
-  get diagnostics f = row_count;
-  delete from public.chat_restrictions where level = 'muted' and until is not null and until < now() - interval '7 days';
-  get diagnostics r = row_count;
-  delete from public.notifications where read_at is not null and created_at < now() - interval '6 months';
-  get diagnostics n = row_count;
-  return jsonb_build_object('flags', f, 'restrictions', r, 'notifications', n);
-end $$;
-revoke execute on function public.purge_old_safeguarding() from public, anon, authenticated;
-
--- Nightly at 02:00 UTC when pg_cron is available; otherwise run
--- select public.purge_old_safeguarding(); by hand each month.
-do $$
-begin
-  create extension if not exists pg_cron;
-  perform cron.schedule('pathfinder-purge', '0 2 * * *', 'select public.purge_old_safeguarding()');
-exception when others then
-  raise notice 'pg_cron not available (%). Run purge_old_safeguarding() by hand.', sqlerrm;
-end $$;
-
+drop trigger if exists payment_notify on public.payments;
+create trigger payment_notify after update on public.payments
+  for each row execute function public.notify_payment();

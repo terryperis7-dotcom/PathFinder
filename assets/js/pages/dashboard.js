@@ -253,11 +253,6 @@ function quickTile(icon, tone, title, sub, nav, cta, extra) {
     <button class="btn btn-line btn-sm" data-nav="${nav}"${extra === "1" ? ' data-short="1"' : ""}>${esc(cta)}</button></div>`;
 }
 
-/* A fast stage switch from the overview: the learner should never have to go
-   hunting through a settings page to say where they are. */
-function openAvatarPickerSafe() {
-  if (typeof openAvatarPicker === "function") openAvatarPicker();
-}
 function openStagePicker() {
   openModal(`<div class="step-head"><div><h3 style="font-size:18px">Which stage are you in?</h3>
       <p class="tiny muted">This changes the subjects, the grading scale and the advice across the whole app.</p></div>

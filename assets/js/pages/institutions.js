@@ -28,6 +28,16 @@ function fillInstCounties() {
     `<option value="">All counties (${list.length})</option>` + list.map((c) => `<option>${esc(c)}</option>`).join("");
   sel.dataset.filled = "1";
 }
+/* The learner's own number, if they have entered enough grades for one. Used
+   only to say how many published cut-offs they clear — never to predict an
+   admission. */
+function learnerPoints() {
+  if (typeof isKCSE !== "function" || !isKCSE()) return 0;
+  const entered = stageSubjects().filter((x) => S.grades[x]);
+  if (entered.length < 7) return 0;
+  return PF_CLUSTERS.map((c) => slotCluster(c.slots, S.grades).weighted).sort((a, b) => b - a)[0] || 0;
+}
+
 function renderInst() {
   fillInstCounties();
   const inShort = instType === "shortlist";
@@ -39,8 +49,12 @@ function renderInst() {
   const q = ($("#instSearch").value || "").toLowerCase(),
     f = $("#instField").value,
     cty = ($("#instCounty") && $("#instCounty").value) || "";
+  const maxPts = Number(($("#instMax") && $("#instMax").value) || 48);
   let list = PF_INST.filter((i) => {
     if (inShort && !S.shortlist.includes(i.id)) return false;
+    /* the ceiling only hides institutions with a published cut-off above it —
+       a TVET entry rule is not a cluster point and is never filtered out */
+    if (maxPts < 48 && Number(i.minPts) > maxPts) return false;
     if (instType && !inShort) {
       if (instType === "TVET") {
         if (!(i.type.includes("TVET") || i.type.includes("KMTC"))) return false;
@@ -81,7 +95,16 @@ function renderInst() {
   }
   box.innerHTML = list.map(instCardHTML).join("");
   const shown = $("#instShown");
-  if (shown) shown.textContent = `Showing ${list.length} of ${c.all}`;
+  if (shown) {
+    const mine = learnerPoints();
+    shown.innerHTML =
+      `Showing <b>${list.length}</b> of ${c.all} institutions` +
+      (mine
+        ? ` · your strongest cluster is <b>${mine.toFixed(2)}/48</b>, which clears <b>${PF_INST.filter(
+            (i) => Number(i.minPts) && Number(i.minPts) <= mine
+          ).length}</b> of the published cut-offs`
+        : "");
+  }
   renderCompareBar();
 }
 /* ---------- one card ----------
@@ -220,7 +243,17 @@ function openCompare() {
     `<div style="display:flex;align-items:center;gap:10px;margin-bottom:14px"><h3 style="font-size:20px">Compare</h3><button class="modal-x" data-close style="margin-left:auto">${ic("i-x")}</button></div><div style="display:grid;grid-template-columns:repeat(${list.length},1fr);gap:12px" class="cmp-grid">${list.map((i) => `<div style="border:1px solid var(--line);border-radius:16px;padding:14px;min-width:0"><div style="display:flex;gap:10px;align-items:center;margin-bottom:10px"><div class="inst-logo" style="width:40px;height:40px;flex-basis:40px;font-size:11px;border-radius:11px;background:linear-gradient(135deg,${i.color},${i.color}cc)">${esc(i.code)}</div><b style="font-family:var(--font-d);font-size:13.5px;line-height:1.2">${esc(i.name)}</b></div>${rows.map((r) => `<div class="cmp-cell"><span>${r[0]}</span><b>${esc(i[r[1]])}</b></div>`).join("")}</div>`).join("")}</div><style>@media(max-width:760px){.cmp-grid{grid-template-columns:1fr !important}}</style>`
   );
 }
-$("#instSearch").addEventListener("input", renderInst);
+/* The list can be eighty-odd cards: wait for the typist to pause, and let the
+   slider run at most once a frame, or a phone spends the whole gesture
+   re-laying out the grid. */
+const renderInstSoon = typeof pfDebounce === "function" ? pfDebounce(renderInst, 170) : renderInst;
+const renderInstFrame = typeof pfRafThrottle === "function" ? pfRafThrottle(renderInst) : renderInst;
+$("#instSearch").addEventListener("input", renderInstSoon);
+if ($("#instMax"))
+  $("#instMax").addEventListener("input", () => {
+    $("#instMaxOut").textContent = $("#instMax").value;
+    renderInstFrame();
+  });
 $("#instField").addEventListener("change", renderInst);
 if ($("#instCounty")) $("#instCounty").addEventListener("change", renderInst);
 $("#instTabs").addEventListener("click", (e) => {

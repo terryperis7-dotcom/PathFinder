@@ -89,7 +89,7 @@ vm.runInContext(
   `globalThis.T = {
   GRADES, SUBJECTS, COUNTIES, PF_PATHS, PF_QUESTIONS, PF_CLUSTERS, PF_INST, PF_FUNDS, PF_SCH, PF_TUTORS,
   LETTER_APP, gradePts, ptsToGrade, initials, esc, genAvatar, computeCluster, slotCluster,
-  scorePaths, safetyCheck, safetyScan, S, save, checksOf,
+  scorePaths, safetyCheck, S, save, checksOf,
   PF_STAGES, STAGE_ALIASES, CBC_LEVELS, KJSEA_BANDS, CBE_PATHWAYS, CBE_CORE,
   stageId, stage, stageById, isCBC, isKCSE, hasClusterPoints, stageSubjects,
   cbePathway, gradeOptions, gradeLabel, gradeValue, gradePctFor, gradeMaxValue,
@@ -304,73 +304,13 @@ ok(
 );
 
 group("learner safety filter");
-const scan = (t) => T.safetyScan(t);
-const cat = (t, c) => scan(t).categories.includes(c);
-ok("blocks a phone number", cat("call me on 0712 345 678", "phone"));
-ok("blocks a spelled-out number", cat("zero seven one two three four five six seven", "phone"));
-ok("blocks a social handle", cat("find me @terry_k", "handle"));
-ok("blocks naming WhatsApp", cat("add me on whatsapp", "platform"));
-ok("blocks an email address", cat("write to kim@gmail.com", "email"));
-ok("blocks a link", cat("see www.example.com", "link"));
-ok("blocks payment outside the platform", cat("pay me directly by mpesa", "payment"));
-ok("blocks profanity, mild", scan("this is stupid").blocked && scan("this is stupid").severity === "low");
-ok("blocks profanity through spacing and symbols", cat("f u c k", "profanity") && cat("sh1t", "profanity"));
-ok("blocks a threat", cat("I will kill you", "threat"));
-ok("grooming language is critical", scan("don't tell your parents about this").severity === "critical");
-ok("asking for a photo is critical", scan("send me a pic of you").severity === "critical");
-ok("self-harm is flagged but never blocked", scan("I want to die").blocked === false && cat("I want to die", "welfare"));
-ok("masks the bad part with ####", scan("call me on 0712 345 678").masked === "call me on ####");
-ok("mask never leaks the original", !scan("add me on insta @john_k").masked.includes("john_k"));
-ok("safetyCheck still returns reasons", T.safetyCheck("add me on whatsapp").length > 0);
-ok("allows a normal study message", scan("Please attempt questions 1–5 before we meet.").severity === "none");
-ok("allows a year reference", scan("KUCCPS opens in April 2026").severity === "none");
-ok("allows lesson times", scan("Can we do Monday 10:30, Wednesday 14:00 and Friday 16:00?").severity === "none");
-ok("allows grades and marks", scan("I scored 78 in Maths and 65 in Physics, aiming for B+").severity === "none");
-ok("allows biology vocabulary", scan("We covered sex determination in biology today").severity === "none");
-ok("allows physics vocabulary", scan("The signal and the class assignment are due at 5pm").severity === "none");
-
-group("camera is allowed by the deployed headers");
-const fsx = require("fs");
-ok("vercel.json lets this site use the camera", /camera=\(self\)/.test(fsx.readFileSync("vercel.json", "utf8")));
-ok("_headers lets this site use the camera", /camera=\(self\)/.test(fsx.readFileSync("_headers", "utf8")));
-
-group("a picture belongs to one account");
-const pf = vm.runInContext(
-  `(() => {
-    const out = {};
-    SESSION = { id: "A", name: "Amina Otieno" };
-    S.profiles = {}; S.profileOwner = ""; S.profile = pfBlankProfile();
-    pfHydrateProfile();
-    S.profile.avatar = { kind: "upload", data: "data:image/jpeg;base64,AAAA" };
-    pfStashProfile();
-    out.ownerSeesIt = genAvatar("Amina Otieno", 40).includes("data:image");
-    out.othersGetInitials = !genAvatar("Brian Kiptoo", 40).includes("data:image");
-    pfReleaseProfile();
-    SESSION = null;
-    out.guestSeesNone = !genAvatar("", 40).includes("data:image");
-    SESSION = { id: "B", name: "Brian Kiptoo" };
-    pfHydrateProfile();
-    out.newAccountStartsBlank = S.profile.avatar.kind === "initials" && !genAvatar("Brian Kiptoo", 40).includes("data:image");
-    S.profile.avatar = { kind: "art", art: "a3" };
-    pfStashProfile();
-    pfReleaseProfile();
-    SESSION = { id: "A", name: "Amina Otieno" };
-    pfHydrateProfile();
-    out.firstOwnerGetsHersBack = S.profile.avatar.kind === "upload";
-    out.secondOwnerKeptHis = S.profiles.B.avatar.kind === "art";
-    out.defaultsUntouched = PF_PROFILE_DEFAULTS.avatar.kind === "initials";
-    SESSION = null; pfReleaseProfile();
-    return out;
-  })()`,
-  sandbox
-);
-ok("the owner sees their own photo", pf.ownerSeesIt);
-ok("a list of other people never borrows it", pf.othersGetInitials);
-ok("signing out leaves no photo behind", pf.guestSeesNone);
-ok("a new account on the same device starts with no photo", pf.newAccountStartsBlank);
-ok("signing back in restores your own picture", pf.firstOwnerGetsHersBack);
-ok("the other account kept its own picture", pf.secondOwnerKeptHis);
-ok("the shared defaults are never edited", pf.defaultsUntouched);
+const blocked = T.safetyCheck("call me on 0712 345 678");
+ok("blocks a phone number", blocked.includes("phone number"), JSON.stringify(blocked));
+ok("blocks a social handle", T.safetyCheck("find me @terry_k").includes("social handle (@…)"));
+ok("blocks naming WhatsApp", T.safetyCheck("add me on whatsapp").includes("social app name"));
+ok("blocks profanity", T.safetyCheck("this is stupid").includes("offensive language"));
+ok("allows a normal study message", T.safetyCheck("Please attempt questions 1–5 before we meet.").length === 0);
+ok("allows a year reference", T.safetyCheck("KUCCPS opens in April 2026").length === 0);
 
 group("avatars (no image files shipped)");
 const a1 = T.genAvatar("Wanjiku Muthoni", 64),

@@ -66,6 +66,22 @@ jobs:
       - name: Safety onboarding and per-account data
         run: node tests/onboarding.test.js
 
+      - name: Password help and the reset link
+        run: node tests/auth.test.js
+
+      - name: Error reports, funnel steps and the one door for a message
+        run: node tests/signals.test.js
+
+      - name: M-Pesa from the page's side
+        run: node tests/mpesa.test.js
+
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+
+      - name: M-Pesa money rules and Daraja request shapes
+        run: deno test --allow-env supabase/functions/_shared/
+
       - name: Structured data and manifest parse
         run: |
           python3 - <<'PY'

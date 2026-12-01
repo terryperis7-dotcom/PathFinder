@@ -42,7 +42,10 @@ function renderTsTabs() {
   host.innerHTML = TS_SECTIONS.map(([k, label, icon, view, params]) => {
     /* every section is a real page, so the URL, the sidebar highlight and the
        heading all agree instead of one page pretending to be five */
-    const on = params ? PF_PAGE === view && S.tsTab === k : PF_PAGE === view;
+    /* the active pill follows the tab actually rendered, not the file — three
+       sections share one page script, and a pill that disagrees with the
+       heading below it is the sort of detail that reads as a bug */
+    const on = S.tsTab === k;
     return `<a class="btn btn-sm ${on ? "btn-dark" : "btn-ghost"}" href="${urlFor(view, params)}" data-nav="${view}"${
       params ? ` data-tab="${params.tab}"` : ""
     } style="text-decoration:none">${ic(icon, "sm")} ${label}${
@@ -79,10 +82,10 @@ function renderTspace() {
   if (S.tsTab === "dash") {
     box.innerHTML = `<div class="alert-violet" style="margin-bottom:18px">${ic("i-shield", "sm")} <b>Safeguarding first.</b> When sessions go fully live, every start and completion is notified to the registered guardian, and contact with a learner outside PathFinder is impossible — the chat filter already blocks phone numbers and socials.</div>
     <div class="grid g4" style="margin-bottom:18px">
-      <div class="card" style="padding:20px"><div class="kpi-num">${confirmed.length + t.sessions}</div><div class="kpi-lab" style="margin-top:6px">Sessions logged</div></div>
-      <div class="card" style="padding:20px"><div class="kpi-num">${availSlots}</div><div class="kpi-lab" style="margin-top:6px">Weekly slots</div></div>
-      <div class="card" style="padding:20px"><div class="kpi-num" style="font-size:24px">KES ${est.toLocaleString()}</div><div class="kpi-lab" style="margin-top:6px">Est. monthly</div></div>
-      <div class="card" style="padding:20px"><div class="kpi-num">${vc}/4</div><div class="kpi-lab" style="margin-top:6px">Verification</div></div>
+      <div class="card kpi" style="padding:20px"><div class="kpi-num">${confirmed.length + t.sessions}</div><div class="kpi-lab" style="margin-top:6px">Sessions logged</div></div>
+      <div class="card kpi" style="padding:20px"><div class="kpi-num">${availSlots}</div><div class="kpi-lab" style="margin-top:6px">Weekly slots</div></div>
+      <div class="card kpi" style="padding:20px"><div class="kpi-num" style="font-size:24px">KES ${est.toLocaleString()}</div><div class="kpi-lab" style="margin-top:6px">Est. monthly</div></div>
+      <div class="card kpi" style="padding:20px"><div class="kpi-num">${vc}/4</div><div class="kpi-lab" style="margin-top:6px">Verification</div></div>
     </div>
     <div class="grid g2" style="align-items:start">
       <div class="card"><h3 style="font-size:17px;margin-bottom:6px">Incoming requests</h3>${pending.length ? pending.map((b) => `<div style="border:1.5px solid var(--line);border-radius:16px;padding:16px;margin-top:12px"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><div class="avatar" style="width:38px;height:38px;flex-basis:38px;font-size:12px;background:linear-gradient(135deg,#ff7a59,#ffb020)">${esc(initials(b.learner))}</div><b style="font-family:var(--font-d)">${esc(b.learner)}</b><span class="status-pill req">Requested</span></div><p class="small muted" style="margin-top:8px"><b style="color:var(--pine3)">${esc(b.subject)}</b> · ${esc(b.slot)}</p>${b.note ? `<p class="tiny muted">“${esc(b.note)}”</p>` : ""}<div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap"><button class="btn btn-dark btn-sm" data-accept="${b.id}">${ic("i-check", "sm")} Accept</button><button class="btn btn-danger btn-sm" data-decline="${b.id}">Decline</button><button class="btn btn-ghost btn-sm" data-chat="${b.id}" data-side="tutor">${ic("i-chat", "sm")}</button><button class="btn btn-ghost btn-sm" data-report-learner="${esc(b.learner || "Learner")}" aria-label="Report this learner">${ic("i-flag", "sm")}</button></div></div>`).join("") : `<div class="empty" style="margin-top:12px;padding:26px">${ic("i-check")}<b style="display:block;color:var(--pine3);font-family:var(--font-d)">Queue clear</b>No pending requests right now.</div>`}</div>
@@ -133,16 +136,92 @@ function renderTspace() {
       : `<div class="empty">${ic("i-users")}<b style="display:block;color:var(--pine3);font-family:var(--font-d);margin-bottom:4px">No students yet</b>They appear after their first booking.</div>`;
     wireTutor(box);
   } else if (S.tsTab === "schedule") {
-    const active = new Set(S.tutorSlots[t.id] || t.grid || []);
-    box.innerHTML = `<div class="alert-violet" style="margin-bottom:16px">Tap a slot to open or close it. Open slots are exactly what learners see when requesting a session.</div><div class="sched">${SCHED_DAYS.map(
-      (d) =>
-        `<div class="sched-day"><h5>${d}</h5>${SCHED_BANDS.map((b) => {
-          const k = d + "|" + b;
-          return `<button class="sched-cell${active.has(k) ? " on" : ""}" data-cell="${k}">${b.replace(" AM", "").replace(" PM", "p")}</button>`;
-        }).join("")}</div>`
-    ).join(
-      ""
-    )}</div><p class="tiny muted" style="margin-top:14px">${ic("i-info", "sm")} <b>${active.size}</b> open slots · learners can only book slots you publish.</p>`;
+    /* The availability engine: the week as a grid, the bookings that already sit
+       in it, and the two rules that fill it in one click. Turning a cell on is
+       what publishes that window to learners — nothing else does. */
+    const slots = new Set(S.tutorSlots[t.id] || t.grid || []);
+    const mine = S.bookings.filter((x) => x.tutorId === t.id && x.status === "Confirmed");
+    const dayOf = (slot) => (SCHED_DAYS.find((d) => new RegExp("\\b" + d).test(slot || "")) || "").trim();
+    const bandOf = (slot) => {
+      const m = String(slot || "").match(/(\d{1,2})[:.]\d{2}\s*(AM|PM)?/i);
+      if (!m) return -1;
+      let h = +m[1];
+      const ap = (m[2] || "").toUpperCase();
+      if (ap === "PM" && h < 12) h += 12;
+      if (ap === "AM" && h === 12) h = 0;
+      return h < 10 ? 0 : h < 14 ? 1 : h < 16 ? 2 : h < 18 ? 3 : 4;
+    };
+    const grid = {};
+    mine.forEach((b) => {
+      const d = dayOf(b.slot),
+        i = bandOf(b.slot);
+      if (d && i >= 0) grid[d + "|" + SCHED_BANDS[i]] = b;
+    });
+    const cellCount = SCHED_DAYS.length * SCHED_BANDS.length;
+    const open = slots.size;
+    const booked = mine.length;
+    const fill = Math.min(100, Math.round((booked / Math.max(1, booked + open)) * 100));
+    const rules = S.tutorRules || (S.tutorRules = { evenings: false, weekends: false });
+    const ruleCells = {
+      evenings: SCHED_DAYS.slice(0, 5).flatMap((d) => [SCHED_BANDS[3], SCHED_BANDS[4]].map((b2) => d + "|" + b2)),
+      weekends: ["Sat", "Sun"].flatMap((d) => SCHED_BANDS.map((b2) => d + "|" + b2))
+    };
+    const cellHTML = (d, band) => {
+      const k = d + "|" + band;
+      const b2 = grid[k];
+      if (b2)
+        return `<button class="avail-cell booked" data-open="${b2.id}" title="Open the room"><span class="avail-tag">Confirmed</span><b>${esc(
+          (b2.learner || "Learner").split(" ")[0]
+        )}</b><small>${esc(b2.subject || "Session")}</small></button>`;
+      if (slots.has(k))
+        return `<button class="avail-cell open" data-cell="${k}"><span class="avail-tag">Open</span><b>Bookable</b><small>tap to close</small></button>`;
+      return `<button class="avail-cell" data-cell="${k}"><span>Closed</span></button>`;
+    };
+    box.innerHTML = `<div class="grid g4" style="margin-bottom:16px">
+        <div class="card kpi"><div class="kpi-lab">Booked this week</div><div class="kpi-num">${booked}</div><div class="kpi-foot">${mine.length ? "Confirmed sessions" : "Nothing confirmed yet"}</div></div>
+        <div class="card kpi"><div class="kpi-lab">Open slots</div><div class="kpi-num">${open}</div><div class="kpi-foot">of ${cellCount} windows</div></div>
+        <div class="card kpi"><div class="kpi-lab">Fill rate</div><div class="kpi-num">${fill}%</div><div class="kpi-foot">${booked} booked · ${open} open</div></div>
+        <div class="card kpi"><div class="kpi-lab">Published rate</div><div class="kpi-num" style="font-size:24px">KES ${(S.tutorRate || t.rate).toLocaleString()}</div><div class="kpi-foot">per slot · no payment in-app</div></div>
+      </div>
+      <div class="card" style="padding:14px 14px 8px;margin-bottom:16px">
+        <div class="sec-head" style="margin-bottom:10px"><div><h3>Week grid</h3><p class="tiny muted">Tap a closed window to publish it, an open one to close it, a confirmed one to open the room.<span class="avail-swipe"> Swipe the grid sideways for the rest of the week.</span></p></div>
+          <span class="chip ${open ? "green" : "amber"}">${open ? open + " windows published" : "No windows published"}</span></div>
+        <div class="avail-grid">
+          <div class="avail-corner">Hour</div>
+          ${SCHED_DAYS.map((d) => `<div class="avail-day"><b>${d}</b><small>${[...Array(SCHED_DAYS.length)].length ? "" : ""}</small></div>`).join("")}
+          ${SCHED_BANDS.map(
+            (band) => `<div class="avail-band">${esc(band)}</div>${SCHED_DAYS.map((d) => cellHTML(d, band)).join("")}`
+          ).join("")}
+        </div>
+        <div class="avail-legend">
+          <span><i class="lg booked"></i> Confirmed &amp; room open</span>
+          <span><i class="lg open"></i> Open &amp; bookable</span>
+          <span><i class="lg"></i> Closed</span>
+        </div>
+      </div>
+      <div class="grid g2" style="align-items:start">
+        <div class="card"><div class="sec-head"><div><h3>Recurring availability rules</h3><p class="tiny muted">One switch publishes a whole block; every window stays editable above.</p></div></div>
+          <label class="rule-row"><span><b>Weekday evenings</b><small>Mon–Fri · 4–8 PM</small></span><input type="checkbox" data-rule="evenings"${rules.evenings ? " checked" : ""}></label>
+          <label class="rule-row"><span><b>Weekend intensives</b><small>Sat &amp; Sun · 8 AM–8 PM</small></span><input type="checkbox" data-rule="weekends"${rules.weekends ? " checked" : ""}></label>
+          <p class="tiny muted" style="margin-top:10px">${ic("i-info", "sm")} A rule only writes the grid — nothing is promised to a learner until they request a slot and you confirm it.</p>
+        </div>
+        <div class="card"><div class="sec-head"><div><h3>Booking rules</h3><p class="tiny muted">The same four on every session.</p></div></div>
+          <div class="ac-list">
+            ${[
+              ["i-clock", "15-minute buffer", "Standing rule between calls — the grid leaves the gap."],
+              ["i-shield", "Guardian notice", "Under-18 learners need a guardian aware of the slot."],
+              ["i-lock", "No contact details", "Requests and chat block numbers, handles and links."],
+              ["i-coins", "No money in-app", "No fee is taken or held; the rate is published only."]
+            ]
+              .map(
+                ([i2, ttl, txt]) =>
+                  `<div class="ac-li"><span class="ac-dot green">${ic(i2)}</span><div class="ac-mid"><b>${esc(ttl)}</b><span>${esc(txt)}</span></div></div>`
+              )
+              .join("")}
+          </div>
+        </div>
+      </div>`;
+    const rerender = () => renderTspace();
     $$("[data-cell]", box).forEach((cell) =>
       cell.addEventListener("click", () => {
         const k = cell.dataset.cell;
@@ -151,8 +230,23 @@ function renderTspace() {
         else cur.add(k);
         S.tutorSlots[t.id] = [...cur];
         save();
-        cell.classList.toggle("on");
-        toast(cur.has(k) ? "Opened " + k.replace("|", " · ") : "Closed " + k.replace("|", " · "), "i-cal");
+        toast(cur.has(k) ? "Published " + k.replace("|", " · ") : "Closed " + k.replace("|", " · "), "i-cal");
+        rerender();
+      })
+    );
+    $$("[data-open]", box).forEach((cell) =>
+      cell.addEventListener("click", () => go("room", { b: cell.dataset.open }))
+    );
+    $$("[data-rule]", box).forEach((sw) =>
+      sw.addEventListener("change", () => {
+        const on = sw.checked;
+        S.tutorRules[sw.dataset.rule] = on;
+        const cur = new Set(S.tutorSlots[t.id] || t.grid || []);
+        ruleCells[sw.dataset.rule].forEach((k) => (on ? cur.add(k) : cur.delete(k)));
+        S.tutorSlots[t.id] = [...cur];
+        save();
+        toast(on ? "Block published — every window is editable" : "Block cleared", "i-cal");
+        rerender();
       })
     );
   } else if (S.tsTab === "sessions") {
@@ -161,19 +255,47 @@ function renderTspace() {
     const weekStart = Date.now() - 7 * 864e5;
     const thisWeek = done.filter((b) => (b.completedAt || 0) >= weekStart);
     box.innerHTML = `<div class="grid g4" style="margin-bottom:16px">
-      <div class="card" style="padding:18px"><div class="kpi-num">${done.length}</div><div class="kpi-lab" style="margin-top:6px">Sessions completed</div></div>
-      <div class="card" style="padding:18px"><div class="kpi-num" style="font-size:24px">KES ${earned.toLocaleString()}</div><div class="kpi-lab" style="margin-top:6px">Logged value (pilot rate)</div></div>
-      <div class="card" style="padding:18px"><div class="kpi-num">${thisWeek.length}</div><div class="kpi-lab" style="margin-top:6px">Last 7 days</div></div>
-      <div class="card" style="padding:18px"><div class="kpi-num">${mine.length - done.length}</div><div class="kpi-lab" style="margin-top:6px">Still open</div></div>
+      <div class="card kpi" style="padding:18px"><div class="kpi-num">${done.length}</div><div class="kpi-lab" style="margin-top:6px">Sessions completed</div></div>
+      <div class="card kpi" style="padding:18px"><div class="kpi-num" style="font-size:24px">KES ${earned.toLocaleString()}</div><div class="kpi-lab" style="margin-top:6px">Logged value (pilot rate)</div></div>
+      <div class="card kpi" style="padding:18px"><div class="kpi-num">${thisWeek.length}</div><div class="kpi-lab" style="margin-top:6px">Last 7 days</div></div>
+      <div class="card kpi" style="padding:18px"><div class="kpi-num">${mine.length - done.length}</div><div class="kpi-lab" style="margin-top:6px">Still open</div></div>
     </div>
     <div class="card" style="padding:8px 6px"><div class="table-scroll"><table class="tbl" style="min-width:600px"><thead><tr><th>Student</th><th>Subject</th><th>Slot</th><th>Status</th><th style="text-align:right">Fee</th><th></th></tr></thead><tbody>
     ${mine.length ? mine.map((b) => `<tr><td><b style="color:var(--pine3)">${esc(b.learner)}</b></td><td>${esc(b.subject)}</td><td class="tiny muted">${esc(b.slot)}</td><td><span class="chip ${b.status === "Completed" ? "green" : b.status === "Confirmed" ? "green" : b.status === "Declined" ? "red" : "amber"}">${esc(b.status)}</span></td><td style="text-align:right;font-family:var(--font-d);font-weight:800">KES ${b.status === "Confirmed" || b.status === "Completed" ? sessionFee(b, t).toLocaleString() : 0}</td><td style="text-align:right">${b.status === "Confirmed" ? `<button class="btn btn-lime btn-sm" data-complete="${b.id}">${ic("i-check", "sm")} Mark done</button>` : b.status === "Completed" ? `<span class="tiny muted">${esc(new Date(b.completedAt || Date.now()).toLocaleDateString("en-KE", { day: "numeric", month: "short" }))}</span>` : ""}</td></tr>`).join("") : `<tr><td colspan="6" class="small muted" style="padding:20px;text-align:center">No sessions yet. Accept a request and it appears here.</td></tr>`}
     </tbody></table></div></div>
+    ${
+      mine.length
+        ? `<div class="sec-head" style="margin-top:18px"><div><h3>Session dossiers</h3>
+             <p class="tiny muted">What was asked for, what was covered and what was written down — the record the learner keeps too.</p></div></div>
+           <div class="grid g2">${mine
+             .slice(0, 4)
+             .map((b) => {
+               const total = Number(b.focusTotal) || 0;
+               const ticked = Array.isArray(b.done) ? b.done.length : 0;
+               const pct = total ? Math.round((ticked / total) * 100) : 0;
+               return `<div class="card dossier-card">
+                 <div class="dossier-top"><b>${esc(b.learner || "Learner")}</b>
+                   <span class="chip ${b.status === "Completed" ? "green" : b.status === "Confirmed" ? "green" : "amber"}">${esc(b.status || "Requested")}</span></div>
+                 <p class="tiny muted">${esc(b.subject || "")}${b.slot ? " · " + esc(b.slot) : ""}</p>
+                 <div class="dossier-ask"><span class="tiny muted">Asked for</span><p>${esc(b.note || "No focus note was left.")}</p></div>
+                 <div class="dossier-cov"><span class="tiny muted">Focus covered</span>
+                   <div class="bar"><i style="width:${pct}%"></i></div>
+                   <small>${total ? ticked + " of " + total + " (" + pct + "%)" : "the learner has not opened the room yet"}</small></div>
+                 <div class="dossier-foot">${b.notes ? `<span class="chip green">${ic("i-file", "sm")} notes written</span>` : `<span class="chip">no notes yet</span>`}
+                   <button class="btn btn-ghost btn-sm" data-open-room="${b.id}">${ic("i-chat", "sm")} Open dossier</button></div>
+               </div>`;
+             })
+             .join("")}</div>`
+        : ""
+    }
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
       <button class="btn btn-ghost btn-sm" id="tsExport">${ic("i-download", "sm")} Export ledger</button>
       <span class="chip" style="font-size:10.5px">${done.length} completed · ${mine.length} total</span>
     </div>
     <div class="alert-mock" style="margin-top:14px">${ic("i-info", "sm")} This is a planning ledger — <b>payments are not live</b>. Fees use your published rate, and marking a session done tells the learner to leave a review.</div>`;
+    $$("[data-open-room]", box).forEach((btn) =>
+      btn.addEventListener("click", () => go("room", { b: btn.dataset.openRoom }))
+    );
     const ex = $("#tsExport", box);
     if (ex)
       ex.addEventListener("click", () => {

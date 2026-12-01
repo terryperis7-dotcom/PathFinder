@@ -1,8 +1,8 @@
 /* Pathway recommender: 55% RIASEC interest fit + 45% grade feasibility. */
 function scorePaths(grades, answers) {
   const pts = {};
-  answers.forEach((ai, qi) => {
-    const l = PF_QUESTIONS[qi].o[ai].l;
+  answers.forEach((pick, qi) => {
+    const l = PF_QUESTIONS[qi].o[pick].l;
     pts[l] = (pts[l] || 0) + 1;
   });
   const norm = {};

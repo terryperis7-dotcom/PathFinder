@@ -30,6 +30,83 @@ const sb = {
     if (!r.ok) throw new Error(j.error_description || j.msg || "Sign in failed");
     return j;
   },
+  /* Password recovery. Supabase emails a one-time link; the project must have
+     this origin allowlisted under Authentication → URL configuration, and the
+     message template must be switched on — no confirmation email is involved. */
+  async resetPassword(email) {
+    /* resolved against the current page, so a page in a sub-folder (where
+       urlFor returns "../reset.html") still yields an absolute address */
+    const redirect = new URL(typeof urlFor === "function" ? urlFor("reset") : "reset.html", location.href).href;
+    const r = await fetch(SUPABASE.url + "/auth/v1/recover?redirect_to=" + encodeURIComponent(redirect), {
+      method: "POST",
+      headers: this.authHeaders(),
+      body: JSON.stringify({ email })
+    });
+    /* Supabase answers 200 whether or not the address has an account, which is
+       exactly what we want: nothing here can be used to enumerate users. */
+    if (!r.ok) {
+      const j = await r.json().catch(() => ({}));
+      throw new Error(j.msg || j.error_description || "Could not send the reset link");
+    }
+    return true;
+  },
+  async userFor(token) {
+    const r = await fetch(SUPABASE.url + "/auth/v1/user", {
+      headers: { apikey: SUPABASE.anonKey, Authorization: "Bearer " + token }
+    });
+    if (!r.ok) throw new Error("That reset link has expired");
+    return r.json().catch(() => ({}));
+  },
+  async updatePassword(token, pw) {
+    const r = await fetch(SUPABASE.url + "/auth/v1/user", {
+      method: "PUT",
+      headers: { apikey: SUPABASE.anonKey, Authorization: "Bearer " + token, "Content-Type": "application/json" },
+      body: JSON.stringify({ password: pw })
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.msg || j.error_description || j.message || "Could not change the password");
+    return j;
+  },
+  /* An edge function: POST /functions/v1/<name>, with the caller's JWT so the
+     function can prove who is asking. Errors keep their HTTP status and the
+     function's own `code` so the page can say something specific. */
+  async fn(name, body) {
+    const h = { apikey: SUPABASE.anonKey, "Content-Type": "application/json" };
+    if (SESSION && SESSION.token) h.Authorization = "Bearer " + SESSION.token;
+    const r = await fetch(SUPABASE.url + "/functions/v1/" + encodeURIComponent(name), {
+      method: "POST",
+      headers: h,
+      body: JSON.stringify(body || {})
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      const e = new Error(j.error || j.message || "The request failed (" + r.status + ")");
+      e.status = r.status;
+      e.code = j.code || "";
+      e.body = j;
+      throw e;
+    }
+    return j;
+  },
+  /* Every chat message goes through public.send_message(): the server proves the
+     sender is on the booking, runs the safety filter and writes the audit row.
+     The browser may not insert into messages directly (the schema revokes it).
+     A message the server blocks comes back with blocked = true and a reason. */
+  async sendMessage(bookingId, body) {
+    if (!SESSION || !SESSION.token) throw new Error("Sign in first");
+    const r = await fetch(SUPABASE.url + "/rest/v1/rpc/send_message", {
+      method: "POST",
+      headers: this.restHeaders(SESSION.token),
+      body: JSON.stringify({ p_booking_id: Number(bookingId), p_body: String(body || "") })
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      const e = new Error(j.message || j.hint || j.msg || "Could not send the message");
+      e.status = r.status;
+      throw e;
+    }
+    return j || {};
+  },
   signOut(t) {
     return fetch(SUPABASE.url + "/auth/v1/logout", { method: "POST", headers: this.restHeaders(t) });
   },
@@ -88,7 +165,14 @@ async function flushSync() {
   if (!sb.live() || !S.syncQueue.length) return;
   for (const it of [...S.syncQueue]) {
     try {
-      await sb.upsert(it.table, it.rows);
+      /* messages are the one table with no direct insert: they go through the
+         moderation function, which decides whether the row is blocked */
+      if (it.table === "send_message") {
+        const row = (it.rows && it.rows[0]) || {};
+        await sb.sendMessage(row.booking_id, row.body);
+      } else {
+        await sb.upsert(it.table, it.rows);
+      }
     } catch (e) {
       if (!e.status || e.status >= 500 || e.status === 401) break;
     }
@@ -105,15 +189,6 @@ async function adminHydrate() {
     "profiles?select=id,name,email,role,county,demo,suspended,created_at&order=created_at.desc"
   );
   ACCOUNTS = (rows || []).map((r) => ({ ...r, live: true }));
-  /* the safeguarding queue: flagged messages, newest first */
-  try {
-    window.__adFlags = await sb.select(
-      "safety_log?select=id,created_at,severity,categories,reasons,excerpt,masked,status,strikes,context," +
-        "profile:profiles!safety_log_profile_id_fkey(name,email,role)&order=created_at.desc&limit=100"
-    );
-  } catch (e) {
-    window.__adFlags = null;
-  }
   return ACCOUNTS;
 }
 
@@ -137,12 +212,18 @@ const SB_MAP = {
           note: b.note || null,
           status: ["Requested", "Confirmed", "Declined", "Completed"].includes(b.status) ? b.status : "Requested"
         },
-  message: (m, bookingId) => ({
-    booking_id: Number(bookingId),
-    body: String(m.text || "").slice(0, 2000),
-    blocked: m.from === "sys",
-    reason: m.from === "sys" ? String(m.text || "").slice(0, 120) : null
-  }),
+  message: (m, bookingId) => {
+    /* the server takes a bigint: a local "bid" that is not one would be sent as
+       NaN and rejected — better to keep it on the device than to try */
+    const id = Number(bookingId);
+    if (!isFinite(id) || id < 1) return null;
+    return {
+      booking_id: id,
+      body: String(m.text || "").slice(0, 2000),
+      blocked: m.from === "sys",
+      reason: m.from === "sys" ? String(m.text || "").slice(0, 120) : null
+    };
+  },
   note: (n) => ({
     audience: ["student", "tutor", "admin"].includes(n.to) ? n.to : null,
     kind: n.kind || "system",
@@ -173,7 +254,7 @@ function push(kind, ...args) {
     kind === "booking"
       ? "bookings"
       : kind === "message"
-        ? "messages"
+        ? "send_message"
         : kind === "note"
           ? "notifications"
           : kind === "assessment"
@@ -181,52 +262,4 @@ function push(kind, ...args) {
             : "reviews";
   queueSync(table, [row]);
   return true;
-}
-
-/* ---------- tutor directory ----------
-   Live mode lists only tutors an admin has verified, read from the
-   tutor_directory view. The sample tutors in data.js stay in demo mode, where
-   they are labelled as samples; a learner is never shown a tutor that only
-   exists on their own phone. Admins keep the samples, because the verification
-   screens still work from them. */
-const PF_TUTOR_COLOURS = [
-  ["#7c5cff", "#a78bfa"], ["#0f766e", "#2dd4bf"], ["#c2410c", "#fb923c"],
-  ["#1d4ed8", "#60a5fa"], ["#be185d", "#f472b6"], ["#4d7c0f", "#a3e635"]
-];
-function pfTutorFromRow(r) {
-  let h = 0;
-  for (const ch of String(r.name || "")) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-  const c = PF_TUTOR_COLOURS[h % PF_TUTOR_COLOURS.length];
-  const slots = Array.isArray(r.slots) ? r.slots : [];
-  return {
-    id: r.id,
-    name: r.name || "Tutor",
-    subjects: r.subjects && r.subjects.length ? r.subjects : ["General"],
-    area: r.area || "Online",
-    mode: r.mode || "both",
-    rate: r.rate_kes || 450,
-    rating: "New",
-    sessions: 0,
-    resp: "",
-    bio: r.bio || "",
-    checks: { tsc: true, id: true, conduct: true, safe: true },
-    grid: slots.map((s) => s.day + "|" + s.band),
-    slots: slots.map((s) => ({ d: s.day, t: s.band })),
-    c1: c[0],
-    c2: c[1]
-  };
-}
-async function pfLoadTutorDirectory() {
-  if (typeof PF_TUTORS === "undefined" || !sb.live() || SESSION.role === "admin") return;
-  try {
-    const rows = await sb.select("tutor_directory?select=*");
-    PF_TUTORS.splice(0, PF_TUTORS.length, ...(rows || []).map(pfTutorFromRow));
-  } catch (e) {
-    /* offline: the list stays empty rather than showing sample people */
-  }
-  window.dispatchEvent(new Event("pf-tutors"));
-}
-if (typeof PF_TUTORS !== "undefined" && sb.live() && SESSION.role !== "admin") {
-  PF_TUTORS.splice(0, PF_TUTORS.length);
-  pfLoadTutorDirectory();
 }

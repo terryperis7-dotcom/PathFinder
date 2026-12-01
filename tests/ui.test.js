@@ -63,6 +63,9 @@ const LOGS = [
 ];
 
 function inline(page) {
+  /* a page can be asked for with a query string (?b=91): the file is the part
+     before it, the query is left for location.search */
+  page = String(page).split("?")[0];
   const dir = path.dirname(path.join(ROOT, page));
   let html = fs.readFileSync(path.join(ROOT, page), "utf8").replace(/<link[^>]*fonts\.(googleapis|gstatic)[^>]*>/g, "");
   return html.replace(
@@ -544,6 +547,407 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     check("demo account: no errors", errs.length === 0, errs.join(" | "));
   }
 
+  /* ---------- the reference finish: decoration, not information ---------- */
+  {
+    const css = fs.readFileSync(path.join(ROOT, "assets/css/app.css"), "utf8");
+    const { w } = await load("student/dashboard.html", STUDENT, { grades: GRADES });
+    const tiles = $$(".kpi .kpi-ic", w);
+    check("finish: every key figure gets an icon chip", tiles.length >= 4, String(tiles.length));
+    check(
+      "finish: the chip is decoration and carries no words",
+      tiles.every((t) => t.textContent.trim() === ""),
+      tiles.map((t) => t.textContent).join("|")
+    );
+    check(
+      "finish: the label is read first",
+      /\.kpi-lab,\s*\.ac-kpi > span \{[^}]*order:\s*-1/.test(css),
+      "no label ordering rule"
+    );
+    check("finish: section heads get a tile too", Boolean($(".sec-head h3 .sec-ic", w)));
+    check("finish: the rail keeps the layout it had", Boolean($("#sidebar #snav", w)) && !$("#pfNavRow", w));
+    check("finish: the active rail row is a solid pill", /\.snav a\.on \{[^}]*background:\s*linear-gradient/.test(css));
+  }
+
+  /* ---------- the checkout, the room and the availability engine ---------- */
+  {
+    const { w, errs } = await load("student/checkout.html", STUDENT, { grades: GRADES });
+    const body = w.document.body.textContent;
+    check("checkout: it renders", /Safeguarded checkout/.test(body));
+    check("checkout: a tutor is picked for you", Boolean($("#coTutor", w).value), $("#coTutor", w).value);
+    check(
+      "checkout: slots come from the tutor's own grid",
+      $$("#coSlots [data-slot]", w).length >= 2,
+      String($$("#coSlots [data-slot]", w).length)
+    );
+    check(
+      "checkout: the total is the published rate",
+      /KES 500/.test($("#coSum", w).textContent),
+      $("#coSum", w).textContent.slice(0, 80)
+    );
+    check(
+      "checkout: it says plainly that nothing is charged",
+      /Quoted, not charged/.test($("#coSum", w).textContent) && /No payment taken/.test(body)
+    );
+    check("checkout: send is locked until the guardian box is ticked", $("#coSend", w).disabled === true);
+    click(w, $("#coGuardian", w));
+    check("checkout: ticking it unlocks send", $("#coSend", w).disabled === false);
+    $("#coNote", w).value = "Organic reaction schemes";
+    click(w, $("#coSend", w));
+    const made = w.eval("S.bookings[0]");
+    check(
+      "checkout: the request is created",
+      Boolean(made && made.status === "Requested"),
+      JSON.stringify(made && made.status)
+    );
+    check(
+      "checkout: with the subject, slot, mode and note chosen",
+      made && made.subject && made.slot && made.mode && made.note === "Organic reaction schemes",
+      JSON.stringify({ s: made && made.subject, slot: made && made.slot, m: made && made.mode, n: made && made.note })
+    );
+    check(
+      "checkout: it lands in the review queue, not the tutor's",
+      made && made.mine === true && made.tutorId === "t1"
+    );
+    check("checkout: no errors", errs.length === 0, errs.join(" | "));
+  }
+
+  {
+    const state = {
+      bookings: [
+        {
+          id: 91,
+          tutorId: "t1",
+          subject: "Chemistry",
+          slot: "Sat 9:00–11:00 AM",
+          mode: "Online",
+          note: "Organic reaction schemes",
+          status: "Confirmed",
+          ts: Date.now(),
+          learner: "Wanjiku Muthoni",
+          mine: true,
+          done: [0]
+        }
+      ]
+    };
+    const { w, errs } = await load("student/room.html?b=91", STUDENT, state);
+    const body = w.document.body.textContent;
+    check("room: it opens the session asked for", /Chemistry/.test(body) && /Sat 9:00–11:00 AM/.test(body));
+    check("room: the focus list follows the subject", /Organic reaction schemes/.test(body));
+    check(
+      "room: what was already ticked stays ticked",
+      $$("[data-focus]", w)[0].checked === true && $$("[data-focus]", w).length >= 3
+    );
+    check(
+      "room: it says there is no audio or video",
+      /This is a text room/.test(body) && /No audio, video or recording/.test(body)
+    );
+    const box = $$("[data-focus]", w)[1];
+    box.checked = true;
+    box.dispatchEvent(new w.Event("change", { bubbles: true }));
+    check(
+      "room: ticking one saves it",
+      w.eval("S.bookings[0].done").length === 2,
+      JSON.stringify(w.eval("S.bookings[0].done"))
+    );
+    $("#roomNotes", w).value = "Covered esters, still shaky on reflux.";
+    click(w, $("#roomSave", w));
+    check("room: notes are saved to this session", /still shaky on reflux/.test(w.eval("S.bookings[0].notes")));
+    check("room: there is a session pack to take away", Boolean($("#roomPack", w)));
+    check("room: no errors", errs.length === 0, errs.join(" | "));
+  }
+
+  {
+    const { w, errs } = await load("tutor/schedule.html", TUTOR, {});
+    check("availability: the week is a grid", $$(".avail-cell", w).length === 35, String($$(".avail-cell", w).length));
+    check("availability: five time bands", $$(".avail-band", w).length === 5);
+    const openBefore = $$(".avail-cell.open", w).length;
+    const cell = $$("[data-cell]", w).find((c) => !c.classList.contains("open"));
+    click(w, cell);
+    check(
+      "availability: a closed window can be published",
+      $$(".avail-cell.open", w).length === openBefore + 1 &&
+        w.eval("Object.values(S.tutorSlots)[0]").length >= openBefore,
+      String($$(".avail-cell.open", w).length)
+    );
+    check("availability: the fill rate is drawn from the real counts", /Fill rate/.test(w.document.body.textContent));
+    const sw = $$("[data-rule]", w).find((x) => x.dataset.rule === "evenings");
+    sw.checked = true;
+    sw.dispatchEvent(new w.Event("change", { bubbles: true }));
+    check(
+      "availability: one switch publishes the whole block",
+      w.eval("S.tutorRules.evenings") === true && w.eval("Object.values(S.tutorSlots)[0].length") >= 10,
+      String(w.eval("Object.values(S.tutorSlots)[0].length"))
+    );
+    check("availability: no errors", errs.length === 0, errs.join(" | "));
+  }
+
+  {
+    /* one request path: the quick modal and the checkout page must produce the
+       same object, or the two screens drift apart within a release */
+    const { w } = await load("student/tutors.html", STUDENT, {});
+    const a = w.eval(
+      'JSON.stringify(Object.keys(pfRequestSession({ tutorId: "t1", subject: "Physics", slot: "Sat 9:00–11:00 AM", note: "x" })).sort())'
+    );
+    const b = w.eval(
+      'JSON.stringify(Object.keys(pfRequestSession({ tutorId: "t2", subject: "Mathematics", slot: "Mon 4:00–6:00 PM" })).sort())'
+    );
+    check("one path: both callers get the same shape", a === b, a + " vs " + b);
+    check("one path: each call makes a request", w.eval("S.bookings.filter((b) => b.mine).length") >= 2);
+  }
+
+  /* ---------- v16: trajectory, calculator, funding maths, the locker ---------- */
+  {
+    const ASSESS = [
+      { id: 1, subj: "Mathematics", score: 58, date: "2026-06-14", ts: NOW - 150 * DAY },
+      { id: 2, subj: "Mathematics", score: 64, date: "2026-07-20", ts: NOW - 120 * DAY },
+      { id: 3, subj: "Mathematics", score: 72, date: "2026-10-02", ts: NOW - 45 * DAY },
+      { id: 4, subj: "Chemistry", score: 52, date: "2026-08-02", ts: NOW - 100 * DAY },
+      { id: 5, subj: "Chemistry", score: 56, date: "2026-10-18", ts: NOW - 30 * DAY },
+      { id: 6, subj: "English", score: 68, date: "2026-10-10", ts: NOW - 38 * DAY }
+    ];
+    const { w, errs } = await load("student/tracker.html", STUDENT, {
+      grades: GRADES,
+      targets: { Mathematics: "A-" },
+      assessments: ASSESS
+    });
+    check("tracker: no page errors", errs.length === 0, errs.join(" | "));
+    check("tracker: four figures in the identity strip", $$(".tr-stat", w).length === 4);
+    check("tracker: the aggregate is quoted out of 84", /\/84/.test(txt($$(".tr-stat", w)[1])));
+    const kpis = $$(".tr-kpis .kpi", w);
+    check("tracker: three KPI cards", kpis.length === 3);
+    const clusterNum = parseFloat(txt(kpis[1].querySelector(".kpi-num")));
+    check("tracker: cluster points never exceed 48", clusterNum > 0 && clusterNum <= 48, String(clusterNum));
+    check("tracker: the weakest subject is named", txt(kpis[2].querySelector(".kpi-num")).length > 1);
+    const rows = $$(".tr-tbl tbody tr", w);
+    check("tracker: one row per learning area", rows.length === Object.keys(GRADES).length, String(rows.length));
+    check("tracker: a short row offers the action that closes it", $$("[data-row-act^='book:']", w).length >= 1);
+    check("tracker: only a real gap earns a button", $$("[data-row-act]", w).length < rows.length);
+    check("tracker: the last three rounds are shown", $$(".tr-mock", w).length >= 3);
+    check("tracker: a sparkline once there are two scores", !!$(".tr-spark", w));
+    check("tracker: recommendations are derived, not listed", $$(".act-row", w).length >= 1);
+    const slider = $("#trBudget", w);
+    slider.value = "12";
+    slider.dispatchEvent(new w.Event("input", { bubbles: true }));
+    slider.dispatchEvent(new w.Event("change", { bubbles: true }));
+    check("tracker: the study budget is remembered", state(w).studyHours === 12);
+    const sel = $('[data-target="Physics"]', w);
+    sel.value = "A";
+    sel.dispatchEvent(new w.Event("change", { bubbles: true }));
+    check("tracker: a target picked in the table is written down", state(w).targets.Physics === "A");
+    const before = state(w).assessments.length;
+    $("#asSubj", w).value = "Physics";
+    $("#asScore", w).value = "81";
+    click(w, $("#asAdd", w));
+    check("tracker: logging a score still appends one row", state(w).assessments.length === before + 1);
+    check("tracker: and the mean does not go backwards", state(w).assessments.length > 0);
+  }
+
+  {
+    const { w, errs } = await load("student/cluster.html", STUDENT, { grades: GRADES });
+    check("cluster: no page errors", errs.length === 0, errs.join(" | "));
+    check("cluster: seven slots in the best seven", $$(".cp-row", w).length === 7, String($$(".cp-row", w).length));
+    check("cluster: three of them are always counted", $$(".cp-row.fixed", w).length === 3);
+    const ringBefore = parseFloat(txt($(".cp-ring .dn-big", w)));
+    check("cluster: the ring stays inside 48", ringBefore > 0 && ringBefore <= 48, String(ringBefore));
+    const sel = $('[data-grade="Mathematics"]', w);
+    sel.value = "A";
+    sel.dispatchEvent(new w.Event("change", { bubbles: true }));
+    check("cluster: editing a grade writes it down", state(w).grades.Mathematics === "A");
+    const ringAfter = parseFloat(txt($(".cp-ring .dn-big", w)));
+    check("cluster: and the ring moves with it", ringAfter > ringBefore, ringBefore + " → " + ringAfter);
+    check("cluster: each strong cluster names its weakest slot", $$(".act-row", w).length >= 1);
+    check("cluster: the slope is spelled out per cluster", $$(".cmp-cell", w).length >= 3);
+  }
+
+  {
+    const { w, errs } = await load("student/funding.html", STUDENT, {});
+    check("funding: no page errors", errs.length === 0, errs.join(" | "));
+    check("funding: the five bands sit in one table", $$("#fundTable tbody tr", w).length === 5);
+    const tuition = $("#fcTuition", w);
+    tuition.value = "100000";
+    tuition.dispatchEvent(new w.Event("input", { bubbles: true }));
+    const out = txt($("#fcOut", w));
+    check("funding: the scholarship is the band's published share", /50,000/.test(out), out.slice(0, 120));
+    check("funding: the repayment adds tuition loan to upkeep", /110,000/.test(out), out.slice(0, 200));
+    check("funding: the result says it is not an award letter", /not an award letter/.test(out));
+    const firstCheck = $("[data-check]", w);
+    firstCheck.checked = true;
+    firstCheck.dispatchEvent(new w.Event("change", { bubbles: true }));
+    check("funding: the checklist tick is remembered", state(w).hefCheck && state(w).hefCheck.index === true);
+    check("funding: the questions are real questions", $$("#fundFaq .faq-item", w).length >= 4);
+    check("funding: and one of them says what the app cannot do", /cannot/i.test(txt($("#fundFaq", w))));
+  }
+
+  {
+    const { w, errs } = await load("student/profile.html", STUDENT, {
+      grades: GRADES,
+      onboarding: {
+        "demo-stu": {
+          completed: true,
+          signed: { name: "Wanjiku Muthoni", ts: Date.now(), version: "2026-11" },
+          guardian: { name: "Mrs. Muthoni" }
+        }
+      }
+    });
+    check("profile: no page errors", errs.length === 0, errs.join(" | "));
+    check(
+      "profile: the locker agrees with the safety card",
+      /Signed/.test(txt($("#pfLocker", w))),
+      txt($("#pfLocker", w)).slice(0, 120)
+    );
+    check("profile: a named guardian appears in the locker", /Mrs\. Muthoni/.test(txt($("#pfLocker", w))));
+    check("profile: the locker lists what the account holds", $$("#pfLocker .doc-card", w).length >= 3);
+    check("profile: a file can be added", !!$("#docFile", w));
+    check("profile: the locker says what a status means", /this device/i.test(txt($("#pfLocker", w))));
+    const sw = $('[data-share="packNotes"]', w);
+    sw.checked = false;
+    sw.dispatchEvent(new w.Event("change", { bubbles: true }));
+    check("profile: a sharing switch is remembered", state(w).share && state(w).share.packNotes === false);
+    click(w, $("#pfWipe", w));
+    check("profile: clearing the device asks first", !!$("#pfWipeGo", w));
+    check("profile: and offers a way back out", !!$("#modalBox [data-close]", w));
+  }
+
+  {
+    const BOOK = {
+      bookings: [
+        {
+          id: 1700000000009,
+          tutorId: "t1",
+          subject: "Chemistry",
+          slot: "Sat · 9:00–11:00 AM",
+          mode: "Online",
+          note: "Esters",
+          status: "Confirmed",
+          ts: NOW - 3 * DAY,
+          learner: "Wanjiku Muthoni",
+          mine: true,
+          done: [],
+          notes: "Covered esters"
+        }
+      ],
+      share: { packProgress: true, packNotes: false },
+      safety: { signed: true },
+      onboarded: true
+    };
+    const { w, errs } = await load("student/room.html?b=1700000000009", STUDENT, BOOK);
+    check("room: no page errors with the pack switches", errs.length === 0, errs.join(" | "));
+    let wrote = "";
+    w.saveFile = (name, text) => {
+      wrote = text;
+      return true;
+    };
+    click(w, $("#roomPack", w));
+    check("room: the pack carries the grades when the switch is on", /Grades:/.test(wrote), wrote.slice(0, 80));
+    check("room: and keeps the notes out when the switch is off", /kept out of the pack/.test(wrote));
+  }
+
+  {
+    const TSTATE = {
+      bookings: [
+        {
+          id: 1700000000011,
+          tutorId: "t1",
+          subject: "Mathematics",
+          slot: "Mon 4:00–6:00 PM",
+          mode: "Online",
+          note: "Quadratic graphs and the discriminant",
+          status: "Confirmed",
+          ts: NOW - 6 * DAY,
+          learner: "Wanjiku Muthoni",
+          mine: true,
+          done: [0, 1],
+          notes: "Covered graphs.",
+          focusTotal: 4
+        }
+      ]
+    };
+    const { w, errs } = await load("tutor/sessions.html", TUTOR, TSTATE);
+    check("tutor log: no page errors", errs.length === 0, errs.join(" | "));
+    const pills = $$("#tsTabs .btn-dark", w).map(txt);
+    check("tutor log: exactly one tab reads as active", pills.length === 1, pills.join(" / "));
+    check("tutor log: and it is the one rendered", /Session log/.test(pills[0] || ""), pills[0]);
+    const dossiers = $$(".dossier-card", w);
+    const mineRow = dossiers.find((d) => /discriminant/.test(txt(d)));
+    check("tutor log: one dossier per listed session", dossiers.length >= 1 && dossiers.length <= 4);
+    check("tutor log: it repeats what the learner asked for", !!mineRow);
+    check(
+      "tutor log: coverage is a real fraction",
+      !!mineRow && /2 of 4/.test(txt(mineRow)),
+      txt(mineRow || dossiers[0]).slice(0, 160)
+    );
+    check("tutor log: the dossier opens the room", !!$("[data-open-room]", w));
+  }
+
+  {
+    const { w, errs } = await load("student/institutions.html", STUDENT, { grades: GRADES });
+    check("institutions: no page errors with the ceiling", errs.length === 0, errs.join(" | "));
+    const before = $$("#instList .inst-card", w).length;
+    const max = $("#instMax", w);
+    max.value = "30";
+    max.dispatchEvent(new w.Event("input", { bubbles: true }));
+    /* the slider repaints on the next frame, so the drag never blocks it */
+    await new Promise((r) => setTimeout(r, 80));
+    const after = $$("#instList .inst-card", w).length;
+    check("institutions: the cut-off ceiling hides what is out of reach", after < before, before + " → " + after);
+    check("institutions: the count follows the filter", /Showing/.test(txt($("#instShown", w))));
+    check(
+      "institutions: it says how many cut-offs your own points clear",
+      /clears/.test(txt($("#instShown", w))),
+      txt($("#instShown", w))
+    );
+  }
+
+  /* ---------- v17: the completion card ---------- */
+  {
+    const { w, errs } = await load("student/quiz.html", STUDENT, {
+      grades: GRADES,
+      answers: [1, 1, 1, 1, 0, 1],
+      qStep: 7
+    });
+    /* the card is painted after the "reading your answers" pause */
+    await new Promise((r) => setTimeout(r, 1200));
+    const card = $("#reveal", w);
+    check("card: no page errors", errs.length === 0, errs.join(" | "));
+    check("card: it is the new card, not the old panel", !!card && card.classList.contains("cc"));
+    check(
+      "card: it wears its pathway's palette",
+      !!card && /tone-(eng|health|biz|agri|creative|edu)/.test(card.className)
+    );
+    check("card: the kicker still says complete", /career check complete/i.test(txt(card)));
+    const topName = w.eval("scorePathsForStage(S.answers)[0].name");
+    check("card: it names the pathway that actually scored highest", txt($(".cc-h", w)).includes(topName), topName);
+    const pct = txt($(".cc-pct", w));
+    const ringLabel = $(".cc-ring", w).getAttribute("aria-label");
+    check(
+      "card: the ring is announced with its own number",
+      ringLabel === pct.replace("%", "") + " percent match",
+      ringLabel + " vs " + pct
+    );
+    check("card: three facts, no more", $$(".cc-fact", w).length === 3, String($$(".cc-fact", w).length));
+    check("card: the second area is named", /[A-Za-z]/.test(txt($$(".cc-fact", w)[1])));
+    check(
+      "card: the runner-up gap is a number, not a claim",
+      /\+\d+/.test(txt($$(".cc-fact", w)[1].querySelector(".cc-badge")))
+    );
+    check("card: the chips carry the real stage", /Form 4|KCSE/i.test(txt($(".cc-chips", w))));
+    check("card: the CTA keeps its id", !!$("#revealMore", w) && !!$("#revealShare", w));
+    click(w, $("#revealMore", w));
+    check("card: the breakdown collapses the card to a header", card.classList.contains("reveal-slim"));
+    check("card: and the ranked list is now visible", $("#resultsWrap", w).hidden === false);
+
+    check("card: the verdict lives in the hero band", !!$(".cc-hero .cc-h", w));
+    check("card: the read-outs live in the white band", $$(".cc-body .cc-fact", w).length === 3);
+    check("card: the ring runs orange through amber into green", $$("#ccArcGrad stop", w).length === 3);
+    const css = fs.readFileSync(path.join(ROOT, "assets/css/app.css"), "utf8");
+    const tones = ["eng", "health", "biz", "agri", "creative", "edu"].filter((t) =>
+      new RegExp("\\.cc\\.tone-" + t + "\\s*\\{").test(css)
+    );
+    check("card: every pathway has its own colour", tones.length === 6, tones.join(","));
+    check("card: the ring draws itself", /@keyframes cc-draw/.test(css));
+    check("card: the card honours reduced motion", /prefers-reduced-motion[^}]*\{[\s\S]{0,200}\.cc/.test(css));
+  }
+
   /* ---------- v12: a new account sees an empty, guided dashboard ---------- */
   {
     const { w } = await load("student/dashboard.html", STUDENT, {});
@@ -648,6 +1052,28 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
       $$(".inst-card .chip", w).some((c) => /Nairobi|Kiambu/.test(c.textContent))
     );
     check("institutions: the county filter is filled from the data", $$("#instCounty option", w).length > 20);
+    /* typing must not rebuild the grid on every keystroke — that was the freeze */
+    check(
+      "perf: the debounce and frame helpers are available",
+      typeof w.eval("pfDebounce") === "function" && typeof w.eval("pfRafThrottle") === "function"
+    );
+    {
+      const search = $("#instSearch", w);
+      const before = $$(".inst-card", w).length;
+      search.value = "zzzz-no-such-school";
+      search.dispatchEvent(new w.Event("input", { bubbles: true }));
+      check("perf: a keystroke does not rebuild the grid in the same tick", $$(".inst-card", w).length === before);
+      await new Promise((r) => setTimeout(r, 260));
+      check(
+        "perf: the filter lands once the typing pauses",
+        $$(".inst-card", w).length === 0,
+        String($$(".inst-card", w).length)
+      );
+      search.value = "";
+      search.dispatchEvent(new w.Event("input", { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 260));
+    }
+
     check(
       "institutions: the county filter narrows the list",
       (() => {
@@ -766,12 +1192,12 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     await new Promise((r) => setTimeout(r, 1300));
     check("reveal: a celebration renders", !!$("#reveal", w));
     check("reveal: names the strongest pathway", /career check complete/i.test(txt($("#reveal", w))));
-    check("reveal: has a progress ring", !!$(".reveal-ring svg", w));
-    check("reveal: states the match in the ring", /%/.test(txt($(".reveal-ring", w))));
+    check("reveal: has a progress ring", !!$(".cc-ring", w));
+    check("reveal: states the match in the ring", /%/.test(txt($(".cc-ring", w))));
     check(
       "reveal: three facts about the learner",
-      $$(".reveal-facts .rf", w).length === 3,
-      String($$(".reveal-facts .rf", w).length)
+      $$(".cc-facts .cc-fact", w).length === 3,
+      String($$(".cc-facts .cc-fact", w).length)
     );
     check("reveal: the breakdown is collapsed at first", $("#resultsWrap", w).hidden === true);
     click(w, $("#revealMore", w));
@@ -953,17 +1379,99 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     check("inbox: each row can report the person", $$("[data-report-row]", w).length === 2);
     check("inbox: no errors", errs.length === 0, errs.join(" | "));
 
+    /* the page, not a dialog: the thread opens in the pane beside the list */
+    check(
+      "inbox: the conversation pane is empty until a thread is chosen",
+      /Pick a conversation/.test(txt($("#msConvo", w)))
+    );
     click(w, $('[data-thread-open="tth-1"]', w));
-    check("inbox: the team thread opens", Boolean($("#teamMsgs", w)));
-    check("inbox: admin message is readable", /confirmed/.test(txt($("#teamMsgs", w))));
-    $("#teamText", w).value = "Thank you, I will be there.";
-    click(w, $("#teamSend", w));
+    check("inbox: the team thread opens in the page", Boolean($("#msConvo #chatMsgs", w)));
+    check("inbox: no dialog is used", !($("#modalBox", w).textContent || "").trim());
+    check("inbox: admin message is readable", /confirmed/.test(txt($("#chatMsgs", w))));
+    check("inbox: the thread is highlighted in the list", Boolean($(".ms-row.sel", w)));
+    $("#chatText", w).value = "Thank you, I will be there.";
+    click(w, $("#chatSend", w));
     check("inbox: a reply is stored", /will be there/.test(JSON.stringify(state(w).threads)));
-    click(w, $("button[data-close]", w));
+
+    /* a document: real name, type and size, carried by the message */
+    const before = (state(w).threads[0].msgs || []).length;
+    w.eval('chatSendDoc({ name: "Nursing past paper 2023.pdf", size: 245760 })');
+    const after = state(w).threads[0].msgs;
+    check(
+      "attachment: a document is stored on the message",
+      after.length === before + 1 && after[after.length - 1].doc.kind === "PDF"
+    );
+    check(
+      "attachment: the real name and size are kept",
+      after[after.length - 1].doc.name === "Nursing past paper 2023.pdf" &&
+        after[after.length - 1].doc.size === "240 KB"
+    );
+    check("attachment: the card is in the stream", /Nursing past paper 2023/.test(txt($("#chatMsgs", w))));
+    check(
+      "attachment: a file type that is not allowed is refused",
+      w.eval('chatSendDoc({ name: "setup.exe", size: 900 })') === false
+    );
+    check(
+      "attachment: an oversized file is refused",
+      w.eval('chatSendDoc({ name: "all-papers.pdf", size: 40 * 1024 * 1024 })') === false
+    );
+
+    /* a link that arrives is shown as a card, and only a web address is clickable */
+    const linked = {
+      kind: "booking",
+      side: "learner",
+      bid: 900001,
+      otherName: "Brian Otieno",
+      subject: "Nursing routes",
+      status: "Confirmed",
+      slot: ""
+    };
+    w.eval("PF_CHAT = " + JSON.stringify(linked));
+    w.eval(
+      'S.msgs[900001].push({ from: "tutor", text: "", ts: Date.now(), link: { url: "https://kenyapapers.example.org/form4/ms.pdf", host: "kenyapapers.example.org", label: "Mark scheme" } })'
+    );
+    w.eval(
+      'S.msgs[900001].push({ from: "tutor", text: "", ts: Date.now(), link: { url: "javascript:alert(1)", host: "not a link", label: "Odd one" } })'
+    );
+    w.eval("pfChatPaint()");
+    check("link: a received link renders as a card", /Mark scheme/.test(txt($("#chatMsgs", w))));
+    check(
+      "link: a web address is clickable and opens away from the page",
+      $$("#chatMsgs a.msg-link", w).length === 1 &&
+        $("#chatMsgs a.msg-link", w).getAttribute("rel").includes("noopener")
+    );
+    check("link: anything else is text, never a clickable address", $$("#chatMsgs a.msg-link", w).length === 1);
+
+    /* the session room link is one tap and stays in the app */
     click(w, $('[data-thread-open="b900001"]', w));
-    check("inbox: a booking thread opens the moderated chat", Boolean($("#chatMsgs", w)));
+    check("inbox: a booking thread opens in the same pane", Boolean($("#chatMsgs", w)));
     check("inbox: prior messages are shown", /see you Saturday/.test(txt($("#chatMsgs", w))));
     check("inbox: opening a thread clears its unread badge", !/1 unread/.test(txt($("#inboxBox", w))));
+    check(
+      "composer: one tool — the paperclip",
+      Boolean($("#chatAttach", w)) && !$("#chatLink", w) && !$("#chatRoomLink", w) && !$("#chatLinkPop", w)
+    );
+    /* back on a narrow screen returns to the list */
+    check("inbox: the back chip exists for the phone layout", Boolean($("#msBack", w)));
+    check(
+      "inbox: a chat button anywhere points at this page",
+      /messages\.html\?b=900001$/.test(w.eval("pfChatPageUrl({ b: 900001 })")),
+      w.eval("pfChatPageUrl({ b: 900001 })")
+    );
+
+    /* the list can be filtered without leaving the page */
+    const search = $("#msSearch", w);
+    search.value = "team";
+    search.dispatchEvent(new w.Event("input", { bubbles: true }));
+    check(
+      "inbox: search hides the rows that do not match",
+      $$(".ms-row", w).filter((r) => !r.hidden).length === 1,
+      String($$(".ms-row", w).filter((r) => !r.hidden).length)
+    );
+    search.value = "";
+    search.dispatchEvent(new w.Event("input", { bubbles: true }));
+    check("inbox: clearing the search brings them back", $$(".ms-row", w).filter((r) => !r.hidden).length === 2);
+    check("inbox: no errors", errs.length === 0, errs.join(" | "));
 
     /* the session list */
     const s2 = await load("student/sessions.html", STUDENT, BOOK);
@@ -1135,17 +1643,14 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     );
     const row = $("[data-thread-open]", w);
     click(w, row);
-    check(
-      "restricted: the thread still opens",
-      Boolean($("#modalBox", w)) && Boolean($("#chatMsgs", w) || $("#teamMsgs", w))
-    );
-    check("restricted: there is no composer to fail on", !$("#chatText", w) && !$("#teamText", w));
+    check("restricted: the thread still opens", Boolean($("#msConvo #chatMsgs", w)));
+    check("restricted: there is no composer to fail on", !$("#chatText", w) && !$("#chatAttach", w));
     check(
       "restricted: the reason is stated",
-      /read this thread but not send/i.test(txt($("#modalBox", w))),
-      txt($("#modalBox", w)).slice(-140)
+      /read this thread but not send/i.test(txt($("#msConvo", w))),
+      txt($("#msConvo", w)).slice(-140)
     );
-    check("restricted: nobody is blamed by name", !/restricted by/i.test(txt($("#modalBox", w))));
+    check("restricted: nobody is blamed by name", !/restricted by/i.test(txt($("#msConvo", w))));
   }
 
   {

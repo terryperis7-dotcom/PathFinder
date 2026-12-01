@@ -264,6 +264,7 @@ function renderResult(box) {
       ts: Date.now()
     };
     save();
+    if (typeof pfEvent === "function") pfEvent("quiz_done", { stage: S.result.stage, top: S.result.top || "-" });
     if (typeof addNote === "function") {
       const top = PF_PATHS.find((p) => p.id === S.result.paths[0].id);
       addNote({
@@ -283,6 +284,38 @@ function renderResult(box) {
   }, 900);
 }
 
+/* A ring that draws itself. The resting dash offset is inline, so with motion
+   reduced the arc still reads as the right fraction — only the drawing stops. */
+function ccTitle(str) {
+  return String(str || "")
+    .split(" ")
+    .map((w) => (w ? w[0].toUpperCase() + w.slice(1) : w))
+    .join(" ");
+}
+
+function ccRing(pct) {
+  const R = 74,
+    C = 2 * Math.PI * R;
+  const len = Math.max(0, Math.min(100, pct)) / 100;
+  const drawn = C * len;
+  return `<div class="cc-ringbox">
+    <svg class="cc-ring" viewBox="0 0 180 180" role="img" aria-label="${pct} percent match">
+      <defs>
+        <linearGradient id="ccArcGrad" x1="0" y1="1" x2="1" y2="0">
+          <stop class="cc-grad-a" offset="0%"/>
+          <stop class="cc-grad-m" offset="52%"/>
+          <stop class="cc-grad-b" offset="100%"/>
+        </linearGradient>
+      </defs>
+      <circle class="cc-track" cx="90" cy="90" r="${R}" fill="none"/>
+      <circle class="cc-glow" cx="90" cy="90" r="${R}" fill="none" stroke-dasharray="${drawn.toFixed(2)} ${(C - drawn).toFixed(2)}" transform="rotate(-90 90 90)"/>
+      <circle class="cc-arc" cx="90" cy="90" r="${R}" fill="none" stroke-dasharray="${drawn.toFixed(2)} ${(C - drawn).toFixed(2)}" stroke-dashoffset="0" transform="rotate(-90 90 90)"/>
+      <text class="cc-pct" x="90" y="92" text-anchor="middle">${pct}%</text>
+      <text class="cc-pctlab" x="90" y="112" text-anchor="middle">match</text>
+    </svg>
+  </div>`;
+}
+
 function paintResults(box, res) {
   const top = res[0];
   const traits = topTraits(S.answers, 2);
@@ -294,32 +327,73 @@ function paintResults(box, res) {
     .sort((a, b) => gradeValue(S.grades[a]) - gradeValue(S.grades[b]))[0];
   const check = stageReadiness();
 
+  /* The completion card. Colour comes from the pathway, so two learners with
+     different results do not see the same screen; the ring, the rows and the
+     chips arrive in that order. Every figure on it is computed: the match from
+     the recommender, the runner-up from the next path, the cluster points from
+     the best seven, the next step from the stage. */
+  const second = res[1] || null;
+  const rest = res.slice(2);
+  const restMean = rest.length ? Math.round(rest.reduce((a, x) => a + x.match, 0) / rest.length) : 0;
+  const synergy = second ? Math.max(0, second.match - restMean) : 0;
+  const codes = traits.map((t) => t.letter).join(" · ");
+  const alignLabel =
+    top.match >= 80
+      ? "Very strong alignment"
+      : top.match >= 65
+        ? "Strong alignment"
+        : top.match >= 50
+          ? "Moderate alignment"
+          : "An early signal, not a verdict";
+  /* the caption under the ring has to mean the same thing in both systems:
+     KCSE gets its weighted cluster, CBC gets the count of graded areas — never
+     a cluster figure it does not have */
+  const clusterNote =
+    isKCSE() && top.c && top.c.weighted
+      ? `weighted cluster ${Number(top.c.weighted).toFixed(1)} / 48`
+      : `${check.filled} of ${check.total} learning areas graded`;
+  const tone = ["eng", "health", "biz", "agri", "creative", "edu"].includes(top.id) ? top.id : "eng";
+
   box.innerHTML = `
-  <section class="reveal" id="reveal">
-    <div class="reveal-spark r1"></div><div class="reveal-spark r2"></div><div class="reveal-spark r3"></div>
-    <span class="reveal-kick">${ic("i-spark", "sm")} Career check complete</span>
-    <h2 class="reveal-h">You lean towards<br><em>${esc(top.name)}</em></h2>
-    <p class="reveal-sub">${esc(top.why)}</p>
-    <div class="reveal-body">
-      <div class="reveal-ring">
-        ${pfDonut(
-          [
-            { label: top.name, value: top.match, colour: "#7c5cff" },
-            { label: "Room to grow", value: 100 - top.match, colour: "#e7e2f8" }
-          ],
-          { centre: top.match + "%", centreLabel: "match", unit: "%", alt: "Match for " + top.name }
-        )}
+  <section class="cc tone-${tone}" id="reveal">
+    <div class="cc-hero">
+      <div class="cc-hero-t">
+        <span class="cc-kick">${ic("i-check", "sm")} Career check complete</span>
+        <h2 class="cc-h">You lean towards <em>${esc(top.name)}</em></h2>
+        <p class="cc-sub">${esc(top.why)}</p>
       </div>
-      <div class="reveal-facts">
-        <div class="rf"><span class="rf-k">You are</span><b>${traits.map((t) => t.label).join(" · ") || "curious"}</b></div>
-        <div class="rf"><span class="rf-k">Strongest area</span><b>${esc(bestSub || "not enough grades yet")}</b></div>
-        <div class="rf"><span class="rf-k">Next step</span><b>${esc(nextStepText())}</b></div>
+      <div class="cc-ringwrap">
+        ${ccRing(top.match)}
+        <p class="cc-cap"><i class="cc-dot"></i><span>${esc(alignLabel)}<small>${esc(clusterNote)}</small></span></p>
       </div>
     </div>
-    <div class="reveal-chips">${traits.map((t) => `<span class="chip lav">${esc(t.label)}</span>`).join("")}<span class="chip">${esc(stage().label)}</span><span class="chip lime">${check.filled}/${check.total} graded</span></div>
-    <div class="reveal-acts">
-      <button class="btn btn-lime" id="revealMore">See the full breakdown ${ic("i-arr", "sm")}</button>
-      <button class="btn btn-ghost" id="revealShare">${ic("i-share", "sm")} Save as a card</button>
+    <div class="cc-body">
+      <div class="cc-facts">
+        <div class="cc-fact f1" style="--i:1">
+          <span class="cc-k">You are</span>
+          <b class="cc-traits">${traits.map((t) => esc(ccTitle(t.label))).join(" · ") || "Still forming"}</b>
+          <span class="cc-badge">${esc(codes || "—")}</span>
+        </div>
+        <div class="cc-fact f2" style="--i:2">
+          <span class="cc-k">Second strongest area</span>
+          <b>${second ? esc(second.name) : "—"}</b>
+          <span class="cc-badge cc-badge-green">${second ? "+" + synergy + " pts vs the rest" : "one result"}</span>
+        </div>
+        <div class="cc-fact f3" style="--i:3">
+          <span class="cc-k">Immediate next step</span>
+          <b>${esc(nextStepText())}</b>
+          <span class="cc-badge cc-badge-ic">${ic("i-target", "sm")}</span>
+        </div>
+      </div>
+      <div class="cc-foot">
+        <div class="cc-chips">
+          ${traits.map((t) => `<span class="chip">${esc(ccTitle(t.label))}</span>`).join("")}<span class="chip">${esc(stage().label)}</span><span class="chip">${check.filled}/${check.total} graded</span><span class="chip cc-chip-lime">RIASEC ${esc(codes || "—")}</span>
+        </div>
+        <div class="cc-acts">
+          <button class="btn cc-btn-primary" id="revealMore">See the full breakdown ${ic("i-arr", "sm")}</button>
+          <button class="btn cc-btn-ghost" id="revealShare">${ic("i-share", "sm")} Save as a card</button>
+        </div>
+      </div>
     </div>
   </section>
 

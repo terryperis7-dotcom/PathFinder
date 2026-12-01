@@ -98,11 +98,8 @@ function avatarColour(id) {
 /* One function, used by the top bar, the profile card, the profile page and
    every list that shows the signed-in person. */
 function genAvatar(name, size) {
+  const pref = avatarPref();
   const who = String(name || sessionName() || "Guest");
-  /* The saved picture is the signed-in person's own. Anyone else's name gets
-     their initials, so a list that shows other people can never borrow it. */
-  const mine = !name || !sessionName() || who === sessionName() || who === (S.profile && S.profile.name);
-  const pref = mine ? avatarPref() : { kind: "initials" };
   const px = Number(size) || 40;
   const round = `width:${px}px;height:${px};border-radius:50%;display:block;object-fit:cover`;
 

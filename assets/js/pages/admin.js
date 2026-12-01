@@ -589,116 +589,6 @@ function adReportCard(r) {
     </div>
   </article>`;
 }
-/* ---------- safeguarding queue ----------
-   Flagged chat messages: what was written, who wrote it, the strike count, and
-   the actions an admin can take. Live data comes from safety_log through RLS;
-   in demo mode the same list is read from this browser. */
-function adFlags() {
-  if (sb.live() && Array.isArray(window.__adFlags)) {
-    return window.__adFlags.map((f) => ({
-      id: f.id,
-      ts: Date.parse(f.created_at) || Date.now(),
-      who: (f.profile && f.profile.name) || "Unknown",
-      role: (f.profile && f.profile.role) || "",
-      severity: f.severity,
-      cats: (f.categories || []).join(", "),
-      text: f.excerpt || "",
-      masked: f.masked || "",
-      status: f.status,
-      strikes: f.strikes || 0,
-      live: true
-    }));
-  }
-  return (S.safetyLog || [])
-    .filter((l) => l.severity)
-    .map((l) => ({
-      id: l.id,
-      ts: l.ts,
-      who: l.by,
-      role: l.role || "",
-      severity: l.severity,
-      cats: (l.categories || []).join(", "),
-      text: l.text || "",
-      masked: l.masked || "",
-      status: l.status || "open",
-      strikes: l.strikes || 0,
-      live: false
-    }))
-    .reverse();
-}
-const AD_SEV_TONE = { critical: "rose", high: "amber", medium: "amber", low: "sky" };
-function adFlagCard(f) {
-  const tone = AD_SEV_TONE[f.severity] || "sky";
-  const done = f.status === "dismissed";
-  const btn = (verb, label, cls) =>
-    `<button class="btn ${cls || "btn-line"} btn-sm" data-adact="sg:${verb}:${esc(f.id)}">${label}</button>`;
-  return `<div class="ac-li" style="align-items:flex-start;flex-wrap:wrap;gap:8px">
-    <span class="ac-dot ${tone}">${ic("i-shield")}</span>
-    <div class="ac-mid" style="min-width:220px;flex:1">
-      <b>${esc(f.who)}${f.role ? " · " + esc(f.role) : ""} <span class="chip ${f.severity === "critical" ? "red" : "amber"}" style="font-size:10px">${esc(f.severity)}</span> <span class="chip" style="font-size:10px">${esc(f.status)}</span></b>
-      <span>${esc(f.cats)} · strike ${esc(f.strikes)} · ${esc(adWhen(f.ts))}</span>
-      <span style="display:block;margin-top:4px">Wrote: <q>${esc(f.text)}</q></span>
-      <span class="tiny muted" style="display:block">Other person saw: ${esc(f.masked)}</span>
-    </div>
-    <div style="display:flex;gap:6px;flex-wrap:wrap">
-      ${done ? "" : btn("dismiss", "Dismiss") + btn("warn", "Warn") + btn("mute", "Mute 24 h") + btn("lock", "Lock chat") + (f.live ? btn("suspend", "Suspend", "btn-danger") : "")}
-      ${f.status === "muted" || f.status === "locked" ? btn("unlock", "Lift") : ""}
-    </div>
-  </div>`;
-}
-function adFlagPanel() {
-  const all = adFlags();
-  const review = all.filter((f) => f.status !== "dismissed");
-  return `<div class="ac-panel" style="margin-bottom:12px"><h3>Safeguarding queue (${review.length})</h3>
-    <p class="tiny muted" style="margin:0 0 8px">Messages the filter blocked. Dismiss a false alarm, warn, mute for 24 hours, lock the chat, or suspend the account. Every action is written to the audit log.</p>
-    ${
-      review.length
-        ? `<div class="ac-list">${review.slice(0, 20).map(adFlagCard).join("")}</div>`
-        : `<div class="ac-empty"><b>Nothing to review</b><p>Blocked messages, grooming language and self-harm alerts appear here the moment they happen.</p></div>`
-    }
-  </div>`;
-}
-/* One verb for every queue action: sg:<action>:<flag id>. */
-function adFlagAct(action, id) {
-  const f = adFlags().find((x) => String(x.id) === String(id));
-  if (!f) return;
-  const label = { dismiss: "Dismissed flag", warn: "Warned user", mute: "Muted chat 24 h", lock: "Locked chat", unlock: "Lifted chat restriction", suspend: "Suspended account" }[action];
-  if (f.live) {
-    sb.call("POST", "rpc/safety_action", { p_log: Number(f.id), p_action: action })
-      .then(() => {
-        window.__adLive = false; /* reload the queue and accounts from the server */
-        renderAdmin();
-        toast(label, "i-check");
-      })
-      .catch(() => toast("The database refused that action.", "i-info", true));
-    return;
-  }
-  const l = (S.safetyLog || []).find((x) => String(x.id) === String(id));
-  if (!l) return;
-  const key = String(l.by).toLowerCase().trim();
-  if (action === "dismiss") {
-    l.counted = false;
-    l.status = "dismissed";
-    unrestrictAccount(key);
-  } else if (action === "warn") {
-    l.status = "warned";
-    addNote({ to: l.role || "student", kind: "safety", from: "Safeguarding team", title: "A warning from PathFinder", body: "A reviewer looked at a message you sent and it broke our chat rules. Please keep chats on PathFinder and be respectful.", link: "" });
-  } else if (action === "mute") {
-    l.status = "muted";
-    restrictAccount(l.by, "Admin", Date.now() + 864e5, "muted");
-  } else if (action === "lock") {
-    l.status = "locked";
-    restrictAccount(l.by, "Admin", null, "locked");
-  } else if (action === "unlock") {
-    l.status = "warned";
-    unrestrictAccount(key);
-  }
-  adLog("Safeguarding: " + action, l.by + " · " + (l.severity || ""), action === "dismiss" ? "green" : "rose");
-  save();
-  renderAdmin();
-  toast(label, "i-check");
-}
-
 function adSafety() {
   const f = adFilter();
   const keep = (r) =>
@@ -716,11 +606,9 @@ function adSafety() {
     ${adKpi(open.length, "Open", open.length ? "Decide today" : "Queue clear", open.length ? "warn" : "good")}
     ${adKpi(urgent, "Contact-risk", "Escalate first", urgent ? "warn" : "")}
     ${adKpi(adReports().filter((r) => adReportKind(r) === "learner").length, "Against learners", "Reported by tutors", "")}
-    ${adKpi(adFlags().filter((f) => f.status !== "dismissed").length, "Flagged messages", "Filter + safeguarding", adFlags().some((f) => f.severity === "critical" && f.status !== "dismissed") ? "warn" : "")}
     ${adKpi(Object.keys(S.restricted || {}).length, "Restricted", "Read only, cannot send", Object.keys(S.restricted || {}).length ? "warn" : "")}
   </div>
   <div class="alert-violet" style="margin-bottom:12px">${ic("i-shield", "sm")} <b>Contact-detail sharing is the highest-risk signal.</b> Any request to move to WhatsApp, send a deposit or share a photo is urgent. Suspension is reversible; a permanent ban needs a human decision and a record.</div>
-  ${adFlagPanel()}
   ${adFilterBar("safety")}
   <div class="ac-grid two">
     <div>
@@ -923,7 +811,25 @@ function adDeployRows() {
     "Web Crypto (PBKDF2)",
     "60 000-iteration password hashing for local accounts."
   );
-  chk(true, "Safety filter active", "Phones, handles, app names and abuse blocked on every send.");
+  chk(
+    sb.enabled(),
+    "Safety filter, twice",
+    sb.enabled()
+      ? "Blocked in the browser and again in public.send_message(), which also logs the attempt."
+      : "Blocked in the browser only — the server rule arrives with the schema.",
+    true
+  );
+  const pay = typeof PF_PAY !== "undefined" && PF_PAY.cfg;
+  chk(
+    !sb.enabled() || Boolean(pay && pay.configured),
+    "M-Pesa ready",
+    !sb.enabled()
+      ? "No backend, so no prompt — the sessions page says so instead of offering one."
+      : pay && pay.configured
+        ? "STK prompts are live; every attempt is a row in payments."
+        : "Secrets missing — see docs/MPESA.md.",
+    true
+  );
   chk(!!document.querySelector('meta[name="viewport"]'), "Mobile viewport", "One-column layout down to 320 px.");
   chk(true, "Security headers declared", "vercel.json and _headers ship CSP, nosniff and frame-ancestors.", true);
   return rows;
@@ -936,6 +842,138 @@ function adStorageOK() {
     return false;
   }
 }
+/* ---------- signals: what the server saw ----------
+   Two tables collect this: client_errors (a page that broke) and events (a named
+   step). Both are admin-read only, and neither is fetched until an admin is
+   actually live — the console does not pretend to have numbers it has not read. */
+window.__adSignals = window.__adSignals || null;
+async function adSignalsLoad() {
+  if (!sb.live()) {
+    window.__adSignals = { live: false, errors: [], events: [] };
+    return window.__adSignals;
+  }
+  try {
+    const errors = await sb.select("client_errors?select=page,message,created_at&order=created_at.desc&limit=8");
+    const events = await sb.select("events?select=name&order=created_at.desc&limit=400");
+    const tally = {};
+    (events || []).forEach((e) => {
+      tally[e.name] = (tally[e.name] || 0) + 1;
+    });
+    window.__adSignals = { live: true, errors: errors || [], events: tally };
+  } catch (e) {
+    window.__adSignals = { live: false, errors: [], events: [], failed: true };
+  }
+  return window.__adSignals;
+}
+function adSignals() {
+  const d = window.__adSignals;
+  const funnelOrder = [
+    "signed_in",
+    "signup_done",
+    "onboarding_done",
+    "quiz_done",
+    "request_sent",
+    "message_sent",
+    "assessment_saved",
+    "report_sent"
+  ];
+  const names = Object.keys((d && d.events) || {});
+  const rows = names.length
+    ? funnelOrder
+        .filter((n) => d.events[n])
+        .concat(names.filter((n) => !funnelOrder.includes(n)))
+        .map(
+          (n) =>
+            `<div class="ac-li"><span class="ac-dot sky">${ic("i-chart")}</span><div class="ac-mid"><b>${esc(n.replace(/_/g, " "))}</b><span>${d.events[n]} event${d.events[n] === 1 ? "" : "s"} recorded</span></div></div>`
+        )
+        .join("")
+    : `<div class="ac-li"><span class="ac-dot amber">${ic("i-info")}</span><div class="ac-mid"><b>No events to show</b><span>${
+        d && d.failed
+          ? "The read failed — check the admin role and the RLS policies on events."
+          : sb.live()
+            ? "The table is empty: nothing has been recorded yet."
+            : "Not read: a hosted admin session is needed before this panel asks the server."
+      }</span></div></div>`;
+  const errs =
+    d && d.errors && d.errors.length
+      ? d.errors
+          .map(
+            (e) =>
+              `<div class="ac-li"><span class="ac-dot rose">${ic("i-flag")}</span><div class="ac-mid"><b>${esc(String(e.message || "").slice(0, 90))}</b><span>${esc(e.page || "unknown page")} · ${esc(
+                String(e.created_at || "")
+                  .slice(0, 16)
+                  .replace("T", " ")
+              )}</span></div></div>`
+          )
+          .join("")
+      : `<div class="ac-li"><span class="ac-dot green">${ic("i-check")}</span><div class="ac-mid"><b>No error reports</b><span>A page that breaks on a phone writes one row here.</span></div></div>`;
+  return `<div class="ac-panel" style="margin-bottom:10px"><h3>What the server saw</h3>
+    <p class="tiny muted" style="margin:0 0 8px">Error reports carry the page, a message and the browser — never a grade, a name or anything typed. A page sends at most five a visit and twenty funnel steps, all named, so this panel cannot be filled by one looping tab.</p>
+    <div class="ac-list">${errs}</div>
+    <h3 style="margin-top:12px">The funnel</h3>
+    <div class="ac-list">${rows}</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+      <button class="btn btn-ghost btn-sm" data-adact="signals">${ic("i-refresh", "sm")} Read again</button>
+      <span class="chip ${d && d.live ? "green" : "amber"}">${
+        d && d.live
+          ? "read from Supabase"
+          : sb.live()
+            ? "not read yet"
+            : sb.enabled()
+              ? "sign in to a hosted admin to read"
+              : "local demo — nothing is sent"
+      }</span>
+    </div>
+  </div>`;
+}
+
+/* ---------- money ----------
+   One panel that answers the only two questions worth asking: can this deployment
+   take money, and where is the record of what it took? The answer comes from the
+   mpesa-config function, so the console cannot claim a paybill it does not have. */
+function adMoney() {
+  const cfg = (typeof PF_PAY !== "undefined" && PF_PAY.cfg) || null;
+  const state = !sb.enabled()
+    ? { chip: "amber", label: "local demo", line: "No Supabase, so no prompt can be sent. Nothing is charged." }
+    : !cfg
+      ? { chip: "amber", label: "asking…", line: "Checking whether this deployment has Daraja secrets." }
+      : cfg.configured
+        ? {
+            chip: "green",
+            label: cfg.mode === "production" ? "live" : "sandbox",
+            line:
+              "STK prompts are on. Shortcode ending " +
+              esc(cfg.shortcode_tail || "—") +
+              ". Money lands in the paybill, and every attempt is a row in payments."
+          }
+        : cfg.mode === "unreachable"
+          ? {
+              chip: "amber",
+              label: "not deployed",
+              line: "The mpesa-* functions did not answer, so they are probably not deployed yet. Nothing is charged. docs/MPESA.md §3."
+            }
+          : {
+              chip: "amber",
+              label: "not configured",
+              line:
+                "The functions answer but the secrets are missing" +
+                (cfg.missing && cfg.missing.length ? ": " + cfg.missing.map(esc).join(", ") : "") +
+                ". Add them in Supabase → Edge Functions → Secrets, then redeploy."
+            };
+  return `<div class="ac-panel" style="margin-bottom:10px"><h3>M-Pesa</h3>
+    <div class="ac-list">
+      <div class="ac-li"><span class="ac-dot ${state.chip === "green" ? "green" : "amber"}">${ic("i-coins")}</span>
+        <div class="ac-mid"><b>Payments · <span class="chip ${state.chip}" style="font-size:9.5px">${esc(state.label)}</span></b>
+        <span>${esc(state.line)}</span></div></div>
+      <div class="ac-li"><span class="ac-dot sky">${ic("i-shield")}</span><div class="ac-mid"><b>The browser cannot write a payment</b>
+        <span>insert, update and delete are revoked on <code>payments</code>; the amount comes from the tutor's published rate in the database, and a callback that reports a different amount is recorded as a failure.</span></div></div>
+      <div class="ac-li"><span class="ac-dot sky">${ic("i-file")}</span><div class="ac-mid"><b>Every attempt is kept</b>
+        <span>pending → sent → success / failed / cancelled / timeout, with the receipt, in <code>payments</code>. Refunds are <b>not</b> automated: they are done in the M-Pesa portal and noted here by hand.</span></div></div>
+    </div>
+    <p class="tiny muted" style="margin:8px 0 0">Setup, secret names and the sandbox test: <code>docs/MPESA.md</code>.</p>
+  </div>`;
+}
+
 function adDeploy() {
   const rows = adDeployRows();
   const pass = rows.filter((r) => r.s === "pass").length;
@@ -955,15 +993,32 @@ function adDeploy() {
   <div class="ac-grid two">
     <div class="ac-panel"><h3>This build</h3>${rows.map((r) => `<div class="audit-row"><span class="ck ${r.s === "pass" ? "done" : "wait"}">${r.s === "pass" ? "✓" : "!"}</span><div class="txt"><b>${esc(r.t)}</b><p>${esc(r.d)}</p></div><span class="chip ${r.s === "pass" ? "green" : "amber"}">${r.s === "pass" ? "live" : "advisory"}</span></div>`).join("")}</div>
     <div>
+      ${adMoney()}
+      ${adSignals()}
       <div class="ac-panel" style="margin-bottom:10px"><h3>Connect Supabase</h3>
         <div class="ac-list">
           ${[
             ["Create the project", "Pick a region close to Nairobi and copy the Project URL and anon public key."],
             ["Run the schema", "supabase/schema.sql then supabase/seed.sql in the SQL editor."],
             ["Paste the keys", "Only into assets/js/supabase-config.js. Never the service_role key."],
-            ["Enable email confirmation", "Authentication → Providers → Email, then add your deployment URL."],
+            [
+              "Keep confirmation off, allow the reset link",
+              "Authentication → URL configuration: add your deployment URL, switch the recovery email on. No confirmation mail is required."
+            ],
+            [
+              "Run the moderation function",
+              "supabase/schema.sql ends with send_message() and revokes direct inserts into messages. Chat goes through it."
+            ],
             ["Test RLS with two accounts", "A learner must not read another learner's row — check it, do not assume."],
-            ["Assign admin in the database", "update profiles set role='admin' where email=…"]
+            ["Assign admin in the database", "update profiles set role='admin' where email=…"],
+            [
+              "Deploy the M-Pesa functions",
+              "supabase functions deploy mpesa-stk mpesa-status mpesa-config, and mpesa-callback with --no-verify-jwt."
+            ],
+            [
+              "Set the Daraja secrets",
+              "MPESA_ENV, CONSUMER_KEY, CONSUMER_SECRET, SHORTCODE, PASSKEY, CALLBACK_URL, CALLBACK_TOKEN — docs/MPESA.md lists each one."
+            ]
           ]
             .map(
               ([t, d], i) =>
@@ -1550,6 +1605,18 @@ function renderAdmin() {
   box.innerHTML = adHead() + adTabsHTML() + body;
   S.adTab = k;
   reveal();
+  /* the deployment tab is the only one that asks the server for telemetry, and
+     it asks once per visit rather than on every repaint */
+  if (k === "deploy" && typeof pfPayConfig === "function" && sb.enabled() && !(PF_PAY && PF_PAY.cfg)) {
+    pfPayConfig(true).then(() => {
+      if (adTab() === "deploy") renderAdmin();
+    });
+  }
+  if (k === "deploy" && !window.__adSignals) {
+    adSignalsLoad().then(() => {
+      if (adTab() === "deploy") renderAdmin();
+    });
+  }
 }
 
 /* ---------- actions ---------- */
@@ -1775,7 +1842,6 @@ function adClick(e) {
   const [verb, a, b] = el.dataset.adact.split(":");
   if (verb === "verify") return openVerifyPanel(a);
   if (verb === "complete") return adComplete(a);
-  if (verb === "sg") return adFlagAct(a, b);
   if (verb === "restrict") return adRestrict(a);
   if (verb === "unrestrict") return adUnrestrict(a);
   if (verb === "thread-new") return newThread();
@@ -1941,6 +2007,11 @@ function adClick(e) {
     return;
   }
   if (verb === "rerun-audit" || verb === "rerun-deploy") return renderAdmin();
+  if (verb === "signals")
+    return adSignalsLoad().then((d) => {
+      renderAdmin();
+      toast(d.live ? "Signals read" : "Nothing to read — this build is in demo mode", "i-chart");
+    });
   if (verb === "export-audit")
     return adExport(
       [["Check", "Result", "Detail"], ...adAudit().map((r) => [r.t, r.s, r.d])],

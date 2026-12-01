@@ -106,6 +106,43 @@ for t in set(re.findall(r"insert into public\.(\w+)", seed)):
     if f"truncate table public.{t}" not in seed and "on conflict" not in seed:
         bad(f"seed.sql inserts into public.{t} without truncate or on conflict")
 
+# --- hardening: the things a schema can promise once, in writing
+if "create or replace function public.send_message(" not in schema:
+    bad("send_message() is missing: chat messages would have no server-side filter")
+if "create or replace function public.pf_text_flags(" not in schema:
+    bad("pf_text_flags() is missing: the server filter has nothing to call")
+if not re.search(r"revoke\s+insert\s+on\s+public\.messages\s+from\s+authenticated", schema):
+    bad("public.messages still accepts direct inserts from authenticated users")
+if not re.search(r"revoke\s+insert\s+on\s+public\.messages\s+from\s+anon", schema):
+    bad("public.messages still accepts direct inserts from anonymous visitors")
+if re.search(r'create policy\s+"message create"', schema):
+    bad('the old "message create" insert policy is back; messages must go through send_message()')
+if not re.search(r"grant\s+execute\s+on\s+function\s+public\.send_message", schema):
+    bad("send_message() is not granted to authenticated users")
+if "create policy \"safety log append\"" not in schema:
+    bad("safety_log has no append policy: a blocked message could not be recorded")
+
+# a personal table may never be writable with `with check (true)`
+for name, t in policies:
+    body = re.search(r'create policy\s+"' + re.escape(name) + r'".*?;', schema, re.S)
+    if body and re.search(r"with\s+check\s*\(\s*true\s*\)", body.group(0)) and t not in REFERENCE:
+        bad(f'policy "{name}" on public.{t} accepts any row (with check (true))')
+
+# --- money: the browser must never be able to write it
+if "create table if not exists public.payments" not in schema:
+    bad("public.payments is missing: a payment would have nowhere to land")
+for role in ("authenticated", "anon"):
+    if not re.search(r"revoke\s+insert,\s*update,\s*delete\s+on\s+public\.payments\s+from\s+" + role, schema):
+        bad(f"public.payments still lets {role} write rows; only the edge functions may")
+if re.search(r'create policy\s+"payment (create|insert|write)', schema):
+    bad("payments has a client write policy again; the edge functions own that table")
+if not re.search(r"checkout_request_id\s+text\s+unique", schema):
+    bad("payments.checkout_request_id must be unique, or a callback could match two rows")
+if not re.search(r"msisdn_masked", schema):
+    bad("payments must keep a masked MSISDN, not a full phone number")
+if "create or replace function public.notify_payment(" not in schema:
+    bad("notify_payment() is missing: a learner would not be told the money arrived")
+
 # --- report
 if problems:
     print(f"\n{len(problems)} SQL problem(s):")

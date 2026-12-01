@@ -22,7 +22,7 @@ SHELL = (ROOT / "assets/js/shell.js").read_text(encoding="utf-8")
 KNOWN_PAGES = set(re.findall(r'"?([a-z-]+)"?:\s*"[a-z0-9/.\-]+\.html"', SHELL))
 CORE_ORDER = ["icons", "supabase-config", "data", "stages", "core", "camera", "charts", "notify", "avatar", "supabase", "safety",
               "chat",
-    "inbox", "onboarding", "cluster", "recommend", "motion", "locked", "shell", "auth", "profcard"]
+    "inbox", "onboarding", "cluster", "recommend", "motion", "locked", "shell", "auth", "profcard", "mpesa"]
 
 pages = sorted(p for p in ROOT.rglob("*.html") if "node_modules" not in p.parts)
 problems, checked = [], 0

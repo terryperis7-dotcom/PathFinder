@@ -429,9 +429,9 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     check("learner: the unread count is shown", /1 unread/.test(txt($("#inboxBox", w))));
     check("learner: no admin-only controls leak into the inbox", !$("[data-adact]", w));
     click(w, $('[data-thread-open="tth-r1"]', w));
-    check("learner: the team thread reads top to bottom", /confirmed for Saturday/.test(txt($("#teamMsgs", w))));
-    $("#teamText", w).value = "Yes please, past papers.";
-    click(w, $("#teamSend", w));
+    check("learner: the team thread reads top to bottom", /confirmed for Saturday/.test(txt($("#chatMsgs", w))));
+    $("#chatText", w).value = "Yes please, past papers.";
+    click(w, $("#chatSend", w));
     const th = (st(w).threads || []).find((t) => t.id === "th-r1");
     check("learner: a reply is stored on the same thread", th.msgs.length === 3 && th.msgs[2].from === "person");
     check(
@@ -483,8 +483,7 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     check("tutor: the inbox lists the learner thread", Boolean($("[data-thread-open]", w)));
     check("tutor: the team message is unread", /1 unread/.test(txt($("#inboxBox", w))), txt($(".page-sub", w)));
     click(w, $('[data-thread-open^="tth-r2"]', w));
-    check("tutor: it opens and marks read", /clearer scan/.test(txt($("#teamMsgs", w))));
-    click(w, $("button[data-close]", w));
+    check("tutor: it opens and marks read", /clearer scan/.test(txt($("#chatMsgs", w))));
     check("tutor: the list is repainted after reading", !/1 unread/.test(txt($("#inboxBox", w))));
 
     /* blocked content is refused and logged, never stored */

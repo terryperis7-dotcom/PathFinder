@@ -441,22 +441,6 @@ function stageTimeline() {
   ];
 }
 
-/* Chips for a header: stage, system, exam. */
-function stageChips() {
-  const s = stage();
-  return [
-    { icon: "i-cap", text: s.label },
-    { icon: "i-file", text: s.system === "cbc" ? "CBC / CBE" : "8-4-4" },
-    { icon: "i-cal", text: s.exam }
-  ];
-}
-
-/* Map a career pathway (the app's six) to a CBE senior pathway. */
-function cbePathwayForCareer(pfPathId) {
-  const p = CBE_PATHWAYS.find((x) => x.pfPaths.includes(pfPathId));
-  return p ? p.label : "Social Sciences";
-}
-
 /* ---------- scoring that works in both systems ----------
    KCSE keeps the KUCCPS cluster maths in cluster.js. CBC has no cluster
    points, so feasibility is the average achievement level of that pathway's
@@ -472,9 +456,9 @@ const LETTER_TRAITS = {
 };
 function interestNorm(answers) {
   const pts = {};
-  (answers || []).forEach((ai, qi) => {
+  (answers || []).forEach((pick, qi) => {
     const q = PF_QUESTIONS[qi];
-    const o = q && q.o[ai];
+    const o = q && q.o[pick];
     if (!o || !o.l) return;
     pts[o.l] = (pts[o.l] || 0) + 1;
   });

@@ -80,14 +80,14 @@ reason.
 
 ## Deliberately not built (and why)
 
-| Not built                         | Why                                                                                                                                                                          |
-| --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Payments, payouts, commissions    | PathFinder takes no money. The ledger is labelled "planning log — payments are not live" and shows a derived fee, never a balance.                                           |
-| Email or SMS notifications        | A static build has no mail server. The composer says delivery is device-local. Connecting an edge function + provider is documented in `supabase/README.md`.                 |
-| File uploads for certificates     | Evidence is a **reference** the reviewer checks; uploading ID documents without a storage bucket, retention policy and consent flow would be worse than not collecting them. |
-| Impersonation / "view as learner" | An admin must never read learner marks; the console head says so and no route exists.                                                                                        |
-| Automatic bans                    | Suspension is a decision a named admin records, and it is logged.                                                                                                            |
-| Bulk role changes                 | A one-tap bulk promote is how a pilot leaks admin rights.                                                                                                                    |
+| Not built                         | Why                                                                                                                                                                                                                            |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Payments, payouts, commissions    | A learner pays a confirmed session by M-Pesa (Daraja). The money reaches one paybill: tutors are not paid out by the app, nothing is held in escrow, and PathFinder takes no commission. Refunds are a manual M-Pesa reversal. |
+| Email or SMS notifications        | A static build has no mail server. The composer says delivery is device-local. Connecting an edge function + provider is documented in `supabase/README.md`.                                                                   |
+| File uploads for certificates     | Evidence is a **reference** the reviewer checks; uploading ID documents without a storage bucket, retention policy and consent flow would be worse than not collecting them.                                                   |
+| Impersonation / "view as learner" | An admin must never read learner marks; the console head says so and no route exists.                                                                                                                                          |
+| Automatic bans                    | Suspension is a decision a named admin records, and it is logged.                                                                                                                                                              |
+| Bulk role changes                 | A one-tap bulk promote is how a pilot leaks admin rights.                                                                                                                                                                      |
 
 ## Where the capabilities live in code
 
