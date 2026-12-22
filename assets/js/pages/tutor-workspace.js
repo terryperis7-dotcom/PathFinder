@@ -30,7 +30,8 @@ function currentTutor() {
       subjects: ["Mathematics"],
       area: SESSION.county || "Kenya",
       mode: "both",
-      rate: S.tutorRate || 450,
+      /* a tutor with no shipped record starts at 450, or at the rate they set */
+      rate: Math.round(Number((S.rates || {})[key]) || 450),
       rating: 4.5,
       sessions: 0,
       resp: "~3 hrs",
@@ -123,30 +124,39 @@ function renderTspace() {
   const vc = checksOf(t).filter(Boolean).length;
   const availSlots =
     S.tutorSlots[t.id] && S.tutorSlots[t.id].length ? S.tutorSlots[t.id].length : (t.grid || []).length;
-  const est = (S.tutorRate || t.rate) * (S.tutorHours || 4) * 4;
+  const cut = typeof pfCommissionPct === "function" ? pfCommissionPct() : 10;
+  const gross = t.rate * (S.tutorHours || 4) * 4;
+  const est = typeof pfTutorNet === "function" ? pfTutorNet(gross) : Math.round(gross * (1 - cut / 100));
   if (S.tsTab === "dash") {
     box.innerHTML = `<div class="alert-violet" style="margin-bottom:18px">${ic("i-shield", "sm")} <b>Safeguarding first.</b> When sessions go fully live, every start and completion is notified to the registered guardian, and contact with a learner outside PathFinder is impossible — the chat filter already blocks phone numbers and socials.</div>
     <div class="grid g4" style="margin-bottom:18px">
       <div class="card kpi" style="padding:20px"><div class="kpi-num">${confirmed.length + t.sessions}</div><div class="kpi-lab" style="margin-top:6px">Sessions logged</div></div>
       <div class="card kpi" style="padding:20px"><div class="kpi-num">${availSlots}</div><div class="kpi-lab" style="margin-top:6px">Weekly slots</div></div>
-      <div class="card kpi" style="padding:20px"><div class="kpi-num" style="font-size:24px">KES ${est.toLocaleString()}</div><div class="kpi-lab" style="margin-top:6px">Est. monthly</div></div>
+      <div class="card kpi" style="padding:20px"><div class="kpi-num" style="font-size:24px">KES ${est.toLocaleString()}</div><div class="kpi-lab" style="margin-top:6px">Est. monthly · after ${cut}%</div></div>
       <div class="card kpi" style="padding:20px"><div class="kpi-num">${vc}/4</div><div class="kpi-lab" style="margin-top:6px">Verification</div></div>
     </div>
     <div class="grid g2" style="align-items:start">
       <div class="card"><h3 style="font-size:17px;margin-bottom:6px">Incoming requests</h3>${pending.length ? pending.map((b) => `<div style="border:1.5px solid var(--line);border-radius:16px;padding:16px;margin-top:12px"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><div class="avatar" style="width:38px;height:38px;flex-basis:38px;font-size:12px;background:linear-gradient(135deg,#ff7a59,#ffb020)">${esc(initials(b.learner))}</div><b style="font-family:var(--font-d)">${esc(b.learner)}</b><span class="status-pill req">Requested</span></div><p class="small muted" style="margin-top:8px"><b style="color:var(--pine3)">${esc(b.subject)}</b> · ${esc(b.slot)}</p>${b.note ? `<p class="tiny muted">“${esc(b.note)}”</p>` : ""}<div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap"><button class="btn btn-dark btn-sm" data-accept="${b.id}">${ic("i-check", "sm")} Accept</button><button class="btn btn-danger btn-sm" data-decline="${b.id}">Decline</button><button class="btn btn-ghost btn-sm" data-chat="${b.id}" data-side="tutor">${ic("i-chat", "sm")}</button><button class="btn btn-ghost btn-sm" data-report-learner="${esc(b.learner || "Learner")}" aria-label="Report this learner">${ic("i-flag", "sm")}</button></div></div>`).join("") : `<div class="empty" style="margin-top:12px;padding:26px">${ic("i-check")}<b style="display:block;color:var(--pine3);font-family:var(--font-d)">Queue clear</b>No pending requests right now.</div>`}</div>
-      <div class="card"><h3 style="font-size:17px;margin-bottom:14px">Rate estimator</h3><p class="small muted" style="margin-bottom:14px">Based on your hourly rate and published availability. <b>No money moves through PathFinder yet.</b></p>
-        <div class="grid g2" style="gap:12px"><div><label class="flab" for="estRate">Hourly rate (KES)</label><input class="input" id="estRate" type="number" min="350" max="600" value="${S.tutorRate || t.rate}"></div><div><label class="flab" for="estHrs">Hours / week</label><input class="input" id="estHrs" type="number" min="1" max="40" value="${S.tutorHours || 4}"></div></div>
-        <div class="pine-panel" style="padding:18px;border-radius:16px;margin-top:14px"><div class="kpi-lab" style="color:#e4efe9">Monthly estimate (4 wks)</div><div style="font-family:var(--font-d);font-weight:800;font-size:30px;margin-top:4px" id="estOut">KES ${est.toLocaleString()}</div></div>
+      <div class="card"><h3 style="font-size:17px;margin-bottom:6px">Your rate</h3>
+        <p class="small muted" style="margin-bottom:14px">Learners see this on your card and it is what a lesson is priced at. PathFinder keeps <b>${cut}%</b> of each settled lesson; you receive <b id="rateNet">KES ${(t.rate * (1 - cut / 100)).toLocaleString(undefined, { maximumFractionDigits: 0 })}</b> an hour.</p>
+        <div class="grid g2" style="gap:12px"><div><label class="flab" for="estRate">Hourly rate (KES)</label><input class="input" id="estRate" type="number" min="${typeof PF_RATE_MIN === "number" ? PF_RATE_MIN : 300}" max="${typeof PF_RATE_MAX === "number" ? PF_RATE_MAX : 2500}" step="50" value="${t.rate}"></div><div><label class="flab" for="estHrs">Hours / week</label><input class="input" id="estHrs" type="number" min="1" max="40" value="${S.tutorHours || 4}"></div></div>
+        <div class="pine-panel" style="padding:18px;border-radius:16px;margin-top:14px"><div class="kpi-lab" style="color:#e4efe9">You keep, per month (4 wks, after ${cut}%)</div><div style="font-family:var(--font-d);font-weight:800;font-size:30px;margin-top:4px" id="estOut">KES ${est.toLocaleString()}</div><div class="tiny" style="color:#c9dcd2;margin-top:2px" id="estGross">Billed ${"KES " + gross.toLocaleString()} · PathFinder ${"KES " + Math.round(gross * (cut / 100)).toLocaleString()}</div></div>
       </div>
     </div>`;
     wireTutor(box);
     const upd = () => {
-      const r = Math.min(600, Math.max(350, +$("#estRate").value || 0)),
-        h = Math.max(1, +$("#estHrs").value || 1);
-      S.tutorRate = r;
+      const raw = +$("#estRate").value || 0;
+      const r = typeof pfSetRate === "function" ? pfSetRate(t.id, raw) : Math.max(300, Math.min(2500, raw));
+      const h = Math.max(1, Math.min(40, +$("#estHrs").value || 1));
       S.tutorHours = h;
       save();
-      $("#estOut").textContent = "KES " + (r * h * 4).toLocaleString();
+      const billed = r * h * 4;
+      const kept = typeof pfTutorNet === "function" ? pfTutorNet(billed) : Math.round(billed * (1 - cut / 100));
+      $("#estOut").textContent = "KES " + kept.toLocaleString();
+      if ($("#estGross"))
+        $("#estGross").textContent =
+          "Billed KES " + billed.toLocaleString() + " · PathFinder KES " + (billed - kept).toLocaleString();
+      if ($("#rateNet")) $("#rateNet").textContent = "KES " + Math.round(r * (1 - cut / 100)).toLocaleString();
     };
     $("#estRate").addEventListener("input", upd);
     $("#estHrs").addEventListener("input", upd);
@@ -226,7 +236,7 @@ function renderTspace() {
         <div class="card kpi"><div class="kpi-lab">Booked this week</div><div class="kpi-num">${booked}</div><div class="kpi-foot">${mine.length ? "Confirmed sessions" : "Nothing confirmed yet"}</div></div>
         <div class="card kpi"><div class="kpi-lab">Open slots</div><div class="kpi-num">${open}</div><div class="kpi-foot">of ${cellCount} windows</div></div>
         <div class="card kpi"><div class="kpi-lab">Fill rate</div><div class="kpi-num">${fill}%</div><div class="kpi-foot">${booked} booked · ${open} open</div></div>
-        <div class="card kpi"><div class="kpi-lab">Published rate</div><div class="kpi-num" style="font-size:24px">KES ${(S.tutorRate || t.rate).toLocaleString()}</div><div class="kpi-foot">per slot · no payment in-app</div></div>
+        <div class="card kpi"><div class="kpi-lab">Published rate</div><div class="kpi-num" style="font-size:24px">KES ${t.rate.toLocaleString()}</div><div class="kpi-foot">per slot · no payment in-app</div></div>
       </div>
       <div class="card" style="padding:14px 14px 8px;margin-bottom:16px">
         <div class="sec-head" style="margin-bottom:10px"><div><h3>Week grid</h3><p class="tiny muted">Tap a closed window to publish it, an open one to close it, a confirmed one to open the call.<span class="avail-swipe"> Swipe the grid sideways for the rest of the week.</span></p></div>
@@ -298,11 +308,13 @@ function renderTspace() {
     const done = mine.filter((b) => b.status === "Completed");
     const paidFor = mine.filter((b) => b.status === "Completed" || b.status === "Paid");
     const earned = paidFor.reduce((sum, b) => sum + ledgerFee(b, t), 0);
+    const cutPc = typeof pfCommissionPct === "function" ? pfCommissionPct() : 10;
+    const kept = typeof pfTutorNet === "function" ? pfTutorNet(earned) : Math.round(earned * (1 - cutPc / 100));
     const weekStart = Date.now() - 7 * 864e5;
     const thisWeek = done.filter((b) => (b.completedAt || 0) >= weekStart);
     box.innerHTML = `<div class="grid g4" style="margin-bottom:16px">
       <div class="card kpi" style="padding:18px"><div class="kpi-num">${done.length}</div><div class="kpi-lab" style="margin-top:6px">Sessions completed</div></div>
-      <div class="card kpi" style="padding:18px"><div class="kpi-num" style="font-size:24px">KES ${earned.toLocaleString()}</div><div class="kpi-lab" style="margin-top:6px">Logged value (pilot rate)</div></div>
+      <div class="card kpi" style="padding:18px"><div class="kpi-num" style="font-size:24px">KES ${kept.toLocaleString()}</div><div class="kpi-lab" style="margin-top:6px">You keep · after ${cutPc}%</div><div class="kpi-foot">billed KES ${earned.toLocaleString()}</div></div>
       <div class="card kpi" style="padding:18px"><div class="kpi-num">${thisWeek.length}</div><div class="kpi-lab" style="margin-top:6px">Last 7 days</div></div>
       <div class="card kpi" style="padding:18px"><div class="kpi-num">${mine.length - done.length}</div><div class="kpi-lab" style="margin-top:6px">Still open</div></div>
     </div>
@@ -312,7 +324,7 @@ function renderTspace() {
         ? mine
             .map(
               (b) =>
-                `<tr><td><b style="color:var(--pine3)">${esc(b.learner)}</b></td><td>${esc(b.subject)}</td><td class="tiny muted">${esc(b.slot)}</td><td><span class="chip ${b.status === "Completed" ? "green" : b.status === "Confirmed" ? "green" : b.status === "Declined" ? "red" : "amber"}">${esc(b.status)}</span></td><td style="text-align:right;font-family:var(--font-d);font-weight:800">${ledgerFee(b, t) ? "KES " + ledgerFee(b, t).toLocaleString() : "—"}</td><td style="text-align:right;white-space:nowrap">${
+                `<tr><td><b style="color:var(--pine3)">${esc(b.learner)}</b></td><td>${esc(b.subject)}</td><td class="tiny muted">${esc(b.slot)}</td><td><span class="chip ${b.status === "Completed" ? "green" : b.status === "Confirmed" ? "green" : b.status === "Declined" ? "red" : "amber"}">${esc(b.status)}</span></td><td style="text-align:right;font-family:var(--font-d);font-weight:800">${ledgerFee(b, t) ? "KES " + ledgerFee(b, t).toLocaleString() + `<span class="tiny muted" style="display:block;font-weight:600">you keep KES ${(typeof pfTutorNet === "function" ? pfTutorNet(ledgerFee(b, t)) : Math.round(ledgerFee(b, t) * (1 - cutPc / 100))).toLocaleString()}</span>` : "—"}</td><td style="text-align:right;white-space:nowrap">${
                   typeof pfSessChipHTML === "function" ? pfSessChipHTML(b) + " " : ""
                 }${tutorDoorHTML(b)}</td></tr>`
             )
@@ -371,7 +383,7 @@ function renderTspace() {
     wireTutor(box);
   } else {
     const sub = (S.verifySub || {})[t.id] || {};
-    box.innerHTML = `<div class="grid g2" style="align-items:start"><div class="card" style="display:flex;gap:16px;align-items:flex-start">${tutorAvatar(t, 64)}<div style="min-width:0;flex:1"><h3 style="font-size:19px">${esc(t.name)}${SESSION.demo ? ' <span class="chip demo">DEMO</span>' : ""}</h3><div class="prog-chips">${t.subjects.map((s) => `<span class="chip lime">${esc(s)}</span>`).join("")}</div><p class="small muted" style="margin-top:10px">${esc(t.bio) || "Add a bio so learners know how you teach."}</p><div class="tutor-stats" style="margin-top:10px"><span class="rate-tag">KES ${S.tutorRate || t.rate}/hr</span><span><span class="star">★</span> <b>${t.rating}</b></span><span>${esc(t.area)}</span></div></div></div><div class="card"><span class="eyebrow">Verification record</span>${(() => {
+    box.innerHTML = `<div class="grid g2" style="align-items:start"><div class="card" style="display:flex;gap:16px;align-items:flex-start">${tutorAvatar(t, 64)}<div style="min-width:0;flex:1"><h3 style="font-size:19px">${esc(t.name)}${SESSION.demo ? ' <span class="chip demo">DEMO</span>' : ""}</h3><div class="prog-chips">${t.subjects.map((s) => `<span class="chip lime">${esc(s)}</span>`).join("")}</div><p class="small muted" style="margin-top:10px">${esc(t.bio) || "Add a bio so learners know how you teach."}</p><div class="tutor-stats" style="margin-top:10px"><span class="rate-tag">KES ${t.rate}/hr</span><span><span class="star">★</span> <b>${t.rating}</b></span><span>${esc(t.area)}</span></div></div></div><div class="card"><span class="eyebrow">Verification record</span>${(() => {
       /* the reviewer's own verdict: "Checked" is a state an admin set by
              finishing the review, not something this page guesses from files */
       const rv = (S.verifyReview || {})[t.id];
@@ -430,7 +442,7 @@ function renderTspace() {
    M-Pesa prompt always show the same figure (see pfSessFee in session.js). */
 function sessionFee(b, t) {
   if (typeof pfSessFee === "function") return pfSessFee(b);
-  const rate = Math.min(600, Math.max(350, Number(S.tutorRate) || (t && t.rate) || 450));
+  const rate = Math.min(PF_RATE_MAX, Math.max(PF_RATE_MIN, Number(t && t.rate) || 450));
   const mins = Math.max(15, Math.round(Number(b && b.minutes) || 60));
   return Math.round((rate * mins) / 60);
 }

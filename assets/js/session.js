@@ -280,6 +280,11 @@ function pfSessCanStart(b) {
   return Boolean(b && pfCanMove(b, "Running"));
 }
 function pfSessRate(b) {
+  /* the tutor's published rate — the one they set, or the one they joined with */
+  if (typeof pfRateOf === "function") {
+    const published = pfRateOf(b && b.tutorId);
+    if (published > 0) return published;
+  }
   const t = (PF_TUTORS || []).find((x) => x.id === (b && b.tutorId)) || {};
   const direct = Math.round(Number(t.rate));
   if (Number.isFinite(direct) && direct > 0) return direct;

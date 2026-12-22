@@ -35,7 +35,9 @@ function pages() {
       if (entry.name === "node_modules" || entry.name.startsWith(".")) continue;
       const full = path.join(dir, entry.name);
       if (entry.isDirectory()) walk(full);
-      else if (entry.name.endsWith(".html")) out.push(full);
+      /* 404.html is served at whatever path was asked for and carries its own
+         inline styles on purpose: it has to render when assets do not. */
+      else if (entry.name.endsWith(".html") && entry.name !== "404.html") out.push(full);
     }
   })(ROOT);
   return out.sort();

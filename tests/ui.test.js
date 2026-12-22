@@ -767,6 +767,41 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     firstCheck.checked = true;
     firstCheck.dispatchEvent(new w.Event("change", { bubbles: true }));
     check("funding: the checklist tick is remembered", state(w).hefCheck && state(w).hefCheck.index === true);
+    /* every fund now opens with its own cover: a colour, an emblem and the
+       fund's initials, drawn rather than borrowed from the fund's logo */
+    const schCards = $$("#schList .sch-card", w);
+    const loanCards = $$("#loanList .sch-card", w);
+    check(
+      "funding: ten scholarships, two loans",
+      schCards.length === 10 && loanCards.length === 2,
+      `${schCards.length} + ${loanCards.length}`
+    );
+    check(
+      "funding: every fund card carries a cover",
+      [...schCards, ...loanCards].every((c) => Boolean(c.querySelector(".fund-cover svg.fund-art")))
+    );
+    check(
+      "funding: the cover names the fund's own initials",
+      $$("#schList .fund-mark", w).every((m) => /^[A-Z]{2,3}$/.test(m.textContent.trim())),
+      $$("#schList .fund-mark", w)
+        .map((m) => m.textContent)
+        .join(",")
+    );
+    check(
+      "funding: no two neighbours share a colour",
+      (() => {
+        const cols = [...schCards, ...loanCards].map((c) => c.querySelector(".fund-cover").getAttribute("style"));
+        return cols.every((c, i) => i === 0 || c !== cols[i - 1]);
+      })()
+    );
+    check(
+      "funding: the covers are labelled as drawings, not logos",
+      $$(".fund-cover", w).every((c) => /not the fund's logo/.test(c.getAttribute("aria-label") || ""))
+    );
+    check(
+      "funding: the loans are not listed twice",
+      !$$("#schList .sch-card h3", w).some((h) => /^HELB\b/.test(h.textContent.trim()))
+    );
     check("funding: the questions are real questions", $$("#fundFaq .faq-item", w).length >= 4);
     check("funding: and one of them says what the app cannot do", /cannot/i.test(txt($("#fundFaq", w))));
   }
@@ -2149,6 +2184,44 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
       Boolean($("#profPop", home.w)) && $("#profPop", home.w).classList.contains("show")
     );
     check("public header: the card knows which account", /Wanjiku/.test(txt($("#profPop", home.w))));
+  }
+
+  /* ---------- signed out, the public header offers Sign in ---------- */
+  {
+    const out = await load("index.html", null, { grades: GRADES });
+    const btn = $("#pubSignin", out.w);
+    check("public header: a signed-out visitor gets a Sign in button", Boolean(btn));
+    check(
+      "public header: and it points at the sign-in page",
+      Boolean(btn) && /signin\.html$/.test(btn.getAttribute("href") || "")
+    );
+    check("public header: it sits in the right-hand container", Boolean($("#pubRight #pubSignin", out.w)));
+    check("public header: no account chip is shown to them", !$("#pubUser", out.w));
+  }
+
+  /* ---------- the tutor sets their own rate, and sees the platform's cut ---------- */
+  {
+    const tu = await load("tutor/dashboard.html", TUTOR, { bookings: [] });
+    check("rate: the tutor's own editor is on the dashboard", Boolean($("#estRate", tu.w)));
+    check("rate: it starts from the published rate", $("#estRate", tu.w).value === "500", $("#estRate", tu.w).value);
+    check("rate: the platform's percentage is stated", /PathFinder keeps/.test(txt($("#adBox", tu.w) || tu.w.document.body)));
+    const box = $("#estRate", tu.w);
+    box.value = "800";
+    box.dispatchEvent(new tu.w.Event("input", { bubbles: true }));
+    check("rate: an edit is stored against this tutor", tu.w.eval("(S.rates||{}).t1") === 800, String(tu.w.eval("(S.rates||{}).t1")));
+    check(
+      "rate: the directory follows the edit",
+      tu.w.eval("(PF_TUTORS.find(t => t.id === 't1') || {}).rate") === 800
+    );
+    check(
+      "rate: and so does the lesson fee",
+      tu.w.eval("typeof pfSessRate === 'function' && pfSessRate({ tutorId: 't1' })") === 800
+    );
+    check("rate: what the tutor keeps is shown live", /KES 720/.test(txt($("#rateNet", tu.w) || tu.w.document.body)));
+    check(
+      "rate: it is clamped to the allowed band",
+      tu.w.eval("(pfSetRate('t1', 99999), (PF_TUTORS.find(t => t.id === 't1') || {}).rate)") === tu.w.eval("PF_RATE_MAX")
+    );
   }
 
   /* ---------- the profile card writes to Supabase when a token is live ---------- */

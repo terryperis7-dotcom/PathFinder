@@ -390,6 +390,35 @@ real and stay on this device; nobody else can join this one") — because a toke
 cannot be minted for a person the database has never met, and a room with one
 person in it would be a lie dressed as a meeting.
 
+### What Agora costs per lesson
+
+Agora bills **per user per minute**, on the resolution each person is sent, and
+video is converted into "Standard minutes" at 4× for HD. That makes a one-hour
+lesson twice the price of an hour of your time:
+
+| Lesson                            | User-minutes | Standard minutes | List price         |
+| --------------------------------- | ------------ | ---------------- | ------------------ |
+| 60 min, 1 learner + 1 tutor, 480p | 120          | 480              | **$0.48 ≈ KES 62** |
+| 30 min, 1 + 1, 480p               | 60           | 240              | $0.24 ≈ KES 31     |
+| 60 min, audio only                | 120          | 120              | $0.12 ≈ KES 15     |
+| 60 min, 4 in the room, 480p       | 240          | 960              | $0.96 ≈ KES 124    |
+
+The free package on a new account is **10,000 Standard minutes a month**, which
+is roughly **20 hour-long two-person lessons**; that is enough to run a pilot and
+not enough to run a term. Above it, list price is $3.99 per 1,000 HD minutes
+(audio $0.99) until a prepaid package or a contract changes it.
+
+Two consequences worth remembering when the price list is set:
+
+- **Video, not M-Pesa, is the biggest variable cost in a lesson.** A KES 500
+  hourly lesson costs about KES 62 of video against a KES 50 commission — so the
+  commission alone does not cover a one-to-one hour. Either the price floor is
+  higher than KES 500, or the cheap products are the ones that make money:
+  group lessons (the same minute, sold four times) and audio-plus-board.
+- **Dropping the camera is a real product option, not a compromise.** Audio plus
+  the board costs a quarter of the video, and for a maths lesson with a
+  whiteboard it is what most learners actually need.
+
 ## 6. Files
 
 ```

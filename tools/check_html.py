@@ -53,10 +53,13 @@ for page in pages:
             if target.startswith(("http", "data:", "#")): continue
             if not (base / target).exists(): bad(f"{attr} points at a missing file: {target}")
 
-    # --- local page links exist
+    # --- local page links exist. A 404 page is served at whatever path was asked
+    #     for, so its links are root-relative and are resolved against the root.
+    is404 = page.name == "404.html"
     for target in re.findall(r'href="([^"#][^"]*\.html)(?:#[^"]*)?"', html):
         if target.startswith(("http", "data:")): continue
-        if not (base / target).exists(): bad(f"link to a missing page: {target}")
+        here = ROOT if (is404 or target.startswith("/")) else base
+        if not (here / target.lstrip("/")).exists(): bad(f"link to a missing page: {target}")
 
     # --- unique ids
     ids = re.findall(r'\sid="([^"]+)"', html)
@@ -68,25 +71,29 @@ for page in pages:
     missing = sorted(u for u in used if u not in SPRITE_IDS)
     if missing: bad(f"undefined icons: {missing}")
 
-    # --- data-page + script order
-    standalone = bool(re.search(r'<body[^>]*data-standalone="1"', html))
-    m = re.search(r'<body[^>]*data-page="([^"]+)"', html)
-    if not m: bad("missing data-page on <body>")
-    elif m.group(1) not in KNOWN_PAGES: bad(f'data-page "{m.group(1)}" is not in shell.js URLS')
-    scripts = re.findall(r'assets/js/(?:pages/)?([a-z\-]+)\.js', html)
-    local_scripts = [t for t in re.findall(r'<script[^>]+src="([^"]+)"', html) if not t.startswith(("http", "data:", "#"))]
-
-    if standalone:
-        # Its own shell: the shared core is not loaded, but the page still has to
-        # bring its modules, and it still has to be in the service worker.
-        if len(local_scripts) < 3:
-            bad("a standalone page needs its own module scripts")
-        if not any("supabase-config.js" in t for t in local_scripts):
-            bad("a standalone page that talks to Supabase must load supabase-config.js first")
+    # --- data-page + script order (the 404 page is deliberately self-contained:
+    #     it is served at whatever path was asked for, so it carries no shell)
+    if is404:
+        if re.search(r'\son(click|load|error|change|submit|input)=', html): bad("inline event handler")
     else:
-        if scripts[:len(CORE_ORDER)] != CORE_ORDER:
-            bad(f"shared script order wrong: {scripts[:len(CORE_ORDER)]}")
-        if len(scripts) <= len(CORE_ORDER): bad("no page script")
+        standalone = bool(re.search(r'<body[^>]*data-standalone="1"', html))
+        m = re.search(r'<body[^>]*data-page="([^"]+)"', html)
+        if not m: bad("missing data-page on <body>")
+        elif m.group(1) not in KNOWN_PAGES: bad(f'data-page "{m.group(1)}" is not in shell.js URLS')
+        scripts = re.findall(r'assets/js/(?:pages/)?([a-z\-]+)\.js', html)
+        local_scripts = [t for t in re.findall(r'<script[^>]+src="([^"]+)"', html) if not t.startswith(("http", "data:", "#"))]
+
+        if standalone:
+            # Its own shell: the shared core is not loaded, but the page still has to
+            # bring its modules, and it still has to be in the service worker.
+            if len(local_scripts) < 3:
+                bad("a standalone page needs its own module scripts")
+            if not any("supabase-config.js" in t for t in local_scripts):
+                bad("a standalone page that talks to Supabase must load supabase-config.js first")
+        else:
+            if scripts[:len(CORE_ORDER)] != CORE_ORDER:
+                bad(f"shared script order wrong: {scripts[:len(CORE_ORDER)]}")
+            if len(scripts) <= len(CORE_ORDER): bad("no page script")
 
     # --- no inline handlers or inline scripts
     if re.search(r'\son(click|load|error|change|submit|input)=', html): bad("inline event handler")

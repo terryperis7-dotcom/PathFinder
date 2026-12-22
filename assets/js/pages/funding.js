@@ -193,12 +193,168 @@ function fundFaqHTML() {
   ).join("")}</div>`;
 }
 
+/* ---------- a cover for every fund ----------
+   Every scholarship and every HELB loan gets its own mark: a coloured band, an
+   emblem drawn from the fund's kind, and the fund's initials set large. Nothing
+   here is a logo — a charity's mark is theirs, not ours to copy — so the emblem
+   is a drawing, the initials are the fund's own letters, and the aria-label
+   says which it is. Colour and emblem are derived from the name, so the same
+   fund keeps the same cover on every visit and no two neighbours look alike. */
+const FUND_TONES = [
+  ["#0e7357", "#0a5a44"],
+  ["#1d4ed8", "#1739a8"],
+  ["#b45309", "#8a3f07"],
+  ["#9d174d", "#7a1039"],
+  ["#0e7490", "#0a5b73"],
+  ["#4d7c0f", "#3a5f0b"],
+  ["#6d28d9", "#5520ab"],
+  ["#b91c1c", "#8f1414"],
+  ["#0f766e", "#0b5a54"],
+  ["#7c2d12", "#5f2009"]
+];
+
+function fundKey(s) {
+  const src = String((s && (s.name || s.id)) || "fund");
+  let h = 0;
+  for (let k = 0; k < src.length; k++) h = (h * 31 + src.charCodeAt(k)) % 100000;
+  return { h, src };
+}
+function fundTone(s) {
+  const { h } = fundKey(s);
+  return FUND_TONES[h % FUND_TONES.length];
+}
+function fundInitials(s) {
+  const words = String(s.name || "")
+    .replace(/[—–-]/g, " ")
+    .split(/\s+/)
+    .filter((w) => w && !/^(of|the|for|and|&|to|a)$/i.test(w));
+  const initials = words
+    .filter((w) => /[A-Z]/.test(w[0]))
+    .slice(0, 3)
+    .map((w) => w[0].toUpperCase())
+    .join("");
+  return (initials || String(s.name || "").slice(0, 2)).slice(0, 3);
+}
+/* one emblem per kind of fund, and three variants inside the biggest kind:
+   twelve cards that all carried the same ribbon would be twelve grey tiles with
+   a colour wash, which is what this is meant to replace */
+function fundEmblem(kind, n, i) {
+  const a = "rgba(255,255,255,.92)",
+    b = "rgba(255,255,255,.5)";
+  const wrap = (inner) =>
+    `<g fill="none" stroke="${a}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">${inner}</g>`;
+  if (kind === "loan")
+    return wrap(`
+      <rect x="196" y="30" width="52" height="30" rx="5" stroke="${b}"/>
+      <rect x="208" y="42" width="52" height="30" rx="5"/>
+      <circle cx="234" cy="57" r="7"/>
+      <path d="M226 84h16M234 76v16" stroke="${b}"/>`);
+  if (kind === "tvet")
+    return wrap(`
+      <circle cx="232" cy="52" r="16"/>
+      <circle cx="232" cy="52" r="5" stroke="${b}"/>
+      ${[0, 1, 2, 3, 4, 5, 6, 7]
+        .map((k) => {
+          const a = (k * Math.PI) / 4;
+          return `<path d="M${(232 + Math.cos(a) * 16).toFixed(1)} ${(52 + Math.sin(a) * 16).toFixed(1)}L${(
+            232 +
+            Math.cos(a) * 23
+          ).toFixed(1)} ${(52 + Math.sin(a) * 23).toFixed(1)}"/>`;
+        })
+        .join("")}`);
+  if (kind === "county")
+    return wrap(`
+      <path d="M196 76 214 44l14 20 12-16 20 28Z" stroke="${b}"/>
+      <path d="M204 76V60h14v16"/>
+      <circle cx="252" cy="32" r="7" stroke="${b}"/>`);
+  const v = (Number.isFinite(i) ? i : n) % 3;
+  if (v === 1)
+    /* an open book */
+    return wrap(`
+      <path d="M194 40h30c6 0 10 4 10 10v28c-4-4-8-6-14-6h-26z"/>
+      <path d="M262 40h-28c-6 0-10 4-10 10v28c4-4 8-6 14-6h24z" stroke="${b}"/>
+      <path d="M214 58h-12M214 68h-12" stroke="${b}"/>`);
+  if (v === 2)
+    /* a graduation cap */
+    return wrap(`
+      <path d="M196 46l32-14 32 14-32 14z"/>
+      <path d="M212 54v16c0 5 8 9 16 9s16-4 16-9V54" stroke="${b}"/>
+      <path d="M260 46v22" stroke="${b}"/>`);
+  /* a ribbon over a star, the oldest way to say "award" */
+  return `<g stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="224" cy="44" r="18" fill="none" stroke="${a}" stroke-width="2.4"/>
+    <path d="M224 34l3.4 7 7.6 1.1-5.5 5.4 1.3 7.6-6.8-3.6-6.8 3.6 1.3-7.6-5.5-5.4 7.6-1.1z" fill="${a}"/>
+    <path d="M214 60l-7 22 17-8 17 8-7-22" fill="none" stroke="${b}" stroke-width="2.4"/>
+  </g>`;
+}
+
+function fundKind(s) {
+  const n = String(s.name || "").toLowerCase();
+  if (/loan/.test(n)) return "loan";
+  if (/tvet/.test(n)) return "tvet";
+  if (/cdf|county|bursar/.test(n)) return "county";
+  return "grant";
+}
+function fundCoverHTML(s, opts) {
+  const o = opts || {};
+  const { h } = fundKey(s);
+  const [c1, c2] = FUND_TONES[(Number.isFinite(o.i) ? o.i : h) % FUND_TONES.length];
+  const kind = o.kind || fundKind(s);
+  const initials = fundInitials(s);
+  const tag =
+    o.tag || (kind === "loan" ? "Loan" : kind === "tvet" ? "Loan" : kind === "county" ? "Bursary" : "Scholarship");
+  return `<div class="fund-cover" style="--c1:${c1};--c2:${c2}" role="img" aria-label="Illustration of a funding award for ${esc(
+    s.name
+  )} — a drawn emblem, not the fund's logo">
+    <svg class="fund-art" viewBox="0 0 320 110" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false">
+      <circle cx="272" cy="18" r="46" fill="rgba(255,255,255,.07)"/>
+      <circle cx="52" cy="104" r="58" fill="rgba(255,255,255,.06)"/>
+      <path d="M0 92 Q 80 74 160 92 T 320 86 V110 H0Z" fill="rgba(0,0,0,.18)"/>
+      ${fundEmblem(kind, h, o.i)}
+    </svg>
+    <span class="fund-mark">${esc(initials)}</span>
+    <span class="fund-tag">${esc(tag)}</span>
+  </div>`;
+}
+
+function schCardHTML(s, i) {
+  return `<div class="card sch-card">
+    ${fundCoverHTML(s, { i })}
+    <div class="sch-body">
+      <h3>${esc(s.name)}</h3>
+      <p class="small muted" style="margin-top:6px"><b style="color:var(--pine3)">Who:</b> ${esc(s.who)}</p>
+      <p class="small muted"><b style="color:var(--pine3)">Covers:</b> ${esc(s.covers)}</p>
+      <div class="sch-foot">
+        <span class="chip amber">${ic("i-clock", "sm")} ${esc(s.window)}</span>
+        <a class="btn btn-line btn-sm" href="${s.url}" target="_blank" rel="noopener">Apply ${ic("i-ext", "sm")}</a>
+      </div>
+    </div>
+  </div>`;
+}
+
+function loanCardHTML(l, i) {
+  return `<div class="card sch-card">
+    ${fundCoverHTML(l, { i: i + 4, kind: l.id === "helb-tvet" ? "tvet" : "loan", tag: l.tag })}
+    <div class="sch-body">
+      <h3>${esc(l.name)}</h3>
+      <p class="small muted" style="margin-top:6px">${esc(l.d)}</p>
+      <div class="sch-foot">
+        <span class="chip">${esc(l.who)}</span>
+        <a class="btn btn-line btn-sm" href="${l.url}" target="_blank" rel="noopener">${esc(l.cta)} ${ic("i-ext", "sm")}</a>
+      </div>
+    </div>
+  </div>`;
+}
+
 function initFunding() {
   $("#bandList").innerHTML = PF_FUNDS.map(bandCardHTML).join("");
-  $("#schList").innerHTML = PF_SCH.map(
-    (s) =>
-      `<div class="card sch-card"><div style="display:flex;gap:12px;align-items:flex-start"><span class="tile lav" style="width:42px;height:42px;flex-basis:42px">${ic("i-award")}</span><div class="grow" style="min-width:0"><h3>${esc(s.name)}</h3><p class="small muted" style="margin-top:4px"><b style="color:var(--pine3)">Who:</b> ${esc(s.who)}</p><p class="small muted"><b style="color:var(--pine3)">Covers:</b> ${esc(s.covers)}</p><span class="chip amber" style="margin-top:8px">${ic("i-clock", "sm")} ${esc(s.window)}</span></div></div><a class="btn btn-line btn-sm" href="${s.url}" target="_blank" rel="noopener">Apply on official site ${ic("i-ext", "sm")}</a></div>`
-  ).join("");
+  /* the two HELB products have their own section above: listing them twice
+     made the same card appear in both grids */
+  $("#schList").innerHTML = PF_SCH.filter((s) => !/^HELB\s/i.test(s.name))
+    .map(schCardHTML)
+    .join("");
+  const loans = $("#loanList");
+  if (loans && typeof PF_LOANS !== "undefined") loans.innerHTML = PF_LOANS.map(loanCardHTML).join("");
 
   const table = $("#fundTable");
   if (table) table.innerHTML = fundTableHTML();

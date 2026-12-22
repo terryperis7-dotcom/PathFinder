@@ -15,7 +15,10 @@ const pages = (function walk(dir, out) {
     if (e.name === "node_modules" || e.name.startsWith(".")) return;
     const full = path.join(dir, e.name);
     if (e.isDirectory()) walk(full, out);
-    else if (e.name.endsWith(".html")) out.push(path.relative(ROOT, full).split(path.sep).join("/"));
+    /* 404.html is served at any path and draws its own inline mark: it is not a
+       shell page, so the shell checks do not apply to it. */
+    else if (e.name.endsWith(".html") && e.name !== "404.html")
+      out.push(path.relative(ROOT, full).split(path.sep).join("/"));
   });
   return out.sort();
 })(ROOT, []);

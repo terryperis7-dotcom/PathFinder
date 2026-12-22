@@ -23,10 +23,7 @@ const AD_SECTION = {
   dash: ["Console overview", "What needs a human decision right now, counted from this device."],
   requests: ["Learning requests", "Reviewed before any contact detail reaches a tutor."],
   sessions: ["Scheduled sessions", "Every confirmed, requested and finished session across the pilot, in one diary."],
-  payments: [
-    "Payments",
-    "Every attempt, its receipt and how it settled. Read-only: money is reconciled in the M-Pesa portal."
-  ],
+  payments: ["Payments", "Money in from learners, money out to tutors."],
   messages: [
     "Messaging",
     "Moderated threads with learners and tutors. Contact details are blocked before they are saved."
@@ -1125,16 +1122,45 @@ function adSignals() {
    One panel that answers the only two questions worth asking: can this deployment
    take money, and where is the record of what it took? The answer comes from the
    mpesa-config function, so the console cannot claim a paybill it does not have. */
-/* ---------- payments ----------
-   The ledger. Read-only on purpose: a refund is done in the M-Pesa portal and
-   noted by hand, because a button here could not move money back. Rows come
-   from two places and look the same:
-     · this device — S.payments, written by the simulator (and by any payment
-       started in the app)
-     · the database — public.payments, read with the admin's own token
-   Every row carries the mode, so a DEMO receipt can never be mistaken for a
-   real one. */
-const AD_PAY_FILTER = { mode: "all", status: "all", q: "" };
+/* ---------- payments: money in from learners, money out to tutors ----------
+   Two directions, one page:
+     · in  — every settled lesson, with its M-Pesa code (read-only ledger)
+     · out — what each tutor is owed, when it is due, and a record of what was
+             already sent. A payout is RECORDED here; moving the money is done
+             by hand (or, later, by a B2C edge function), so the button never
+             claims to have sent anything.
+   Rows come from this device (S.payments, written by the simulator) and from
+   public.payments when the console is signed in. Every row carries its mode, so
+   a DEMO receipt can never be read as real money. */
+const AD_PAY_FILTER = { mode: "all", status: "all", range: "all", q: "" };
+/* the platform's cut is a setting, not a constant: see pfCommission() in core.js */
+const AD_PAY_FEE = 20; /* one B2C send per tutor per payout run */
+
+const adPayMoney = (n) => "KES " + Number(n || 0).toLocaleString("en-KE");
+function adPayWhen(ts) {
+  const d = new Date(ts || Date.now());
+  return (
+    d.toLocaleDateString("en-GB", { day: "numeric", month: "short" }) +
+    " · " +
+    d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })
+  );
+}
+function adPayDay(ts) {
+  return new Date(ts || Date.now()).toLocaleDateString("en-GB", {
+    weekday: "short",
+    day: "numeric",
+    month: "short"
+  });
+}
+/* the weekly run: the coming Friday, 6pm */
+function adPayRun(from) {
+  const now = from || Date.now();
+  const d = new Date(now);
+  d.setDate(d.getDate() + ((5 - d.getDay() + 7) % 7));
+  d.setHours(18, 0, 0, 0);
+  if (d.getTime() < now) d.setDate(d.getDate() + 7);
+  return d.getTime();
+}
 
 async function adPaymentsLoad() {
   if (!sb.live()) {
@@ -1199,7 +1225,10 @@ function adPayRows() {
 
 function adPayShown() {
   const q = String(AD_PAY_FILTER.q || "").toLowerCase();
+  const since =
+    AD_PAY_FILTER.range === "7" ? Date.now() - 7 * 864e5 : AD_PAY_FILTER.range === "30" ? Date.now() - 30 * 864e5 : 0;
   return adPayRows().filter((r) => {
+    if (since && (r.at || 0) < since) return false;
     if (AD_PAY_FILTER.mode !== "all" && r.mode !== AD_PAY_FILTER.mode) return false;
     if (AD_PAY_FILTER.status !== "all" && r.status !== AD_PAY_FILTER.status) return false;
     if (!q) return true;
@@ -1219,114 +1248,399 @@ function adPayTotals(rows) {
   };
 }
 
-function adPayFilterBar() {
-  const sel = (key, label, opts) =>
-    `<label class="flab" style="margin:0">${esc(label)}
-      <select class="input" data-payfilter="${key}" style="margin-top:4px">
-        ${opts.map(([v, t]) => `<option value="${esc(v)}"${AD_PAY_FILTER[key] === v ? " selected" : ""}>${esc(t)}</option>`).join("")}
-      </select></label>`;
-  return `<div class="ac-panel" style="margin-bottom:10px">
-    <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">
-      ${sel("mode", "How it was paid", [
-        ["all", "Any mode"],
-        ["mpesa", "M-Pesa"],
-        ["demo", "Demo"]
-      ])}
-      ${sel("status", "Status", [
+/* What is still owed, per tutor: money that came in and has not been recorded
+   as sent. A payout row stores the ids it covered, so paying twice is caught by
+   the reconciliation rather than by memory. */
+function adPayouts() {
+  const settled = {};
+  (Array.isArray(S.payouts) ? S.payouts : []).forEach((p) =>
+    (p.lessonIds || []).forEach((id) => {
+      settled[String(id)] = p;
+    })
+  );
+  const groups = new Map();
+  adPayRows()
+    .filter((r) => r.status === "success" && !settled[String(r.id)])
+    .forEach((r) => {
+      const name = r.tutor || "Unassigned";
+      const key = name.toLowerCase();
+      if (!groups.has(key)) groups.set(key, { tutor: name, ids: [], lessons: [], gross: 0, real: 0, demo: 0 });
+      const g = groups.get(key);
+      g.ids.push(String(r.id));
+      g.lessons.push(r);
+      g.gross += r.amount;
+      if (r.mode === "demo") g.demo += r.amount;
+      else g.real += r.amount;
+    });
+  return Array.from(groups.values())
+    .map((g) => {
+      const commission = Math.round(g.gross * pfCommission());
+      const fee = AD_PAY_FEE;
+      return {
+        tutor: g.tutor,
+        ids: g.ids,
+        lessons: g.lessons,
+        gross: g.gross,
+        commission: commission,
+        fee: fee,
+        send: Math.max(0, g.gross - commission),
+        net: Math.max(0, commission - fee),
+        allDemo: g.real === 0
+      };
+    })
+    .sort((a, b) => b.send - a.send);
+}
+const adPayoutFor = (name) => adPayouts().find((g) => g.tutor === name) || null;
+
+/* Lessons that ended with nothing collected: the owner's actual worry. */
+function adPayUnpaid() {
+  if (typeof pfPhase !== "function") return [];
+  return adBookings()
+    .filter((b) => pfPhase(b) === "Ended" && !b.paid)
+    .map((b) => {
+      const t = (PF_TUTORS || []).find((x) => x.id === b.tutorId) || {};
+      return {
+        id: b.id,
+        learner: b.learner || "Learner",
+        tutor: t.name || b.tutor || "Tutor",
+        subject: b.subject || "Session",
+        amount: typeof pfSessFee === "function" ? pfSessFee(b) : 0,
+        at: b.endedAt || b.ts || 0
+      };
+    })
+    .sort((a, b) => b.at - a.at);
+}
+
+function adPayTools() {
+  const sel = (key, opts, width) =>
+    `<select class="input" data-payfilter="${key}" style="max-width:${width || 150}px">
+      ${opts.map(([v, t]) => `<option value="${esc(v)}"${AD_PAY_FILTER[key] === v ? " selected" : ""}>${esc(t)}</option>`).join("")}
+    </select>`;
+  return `<div class="pay-tools">
+    <label class="pay-q">
+      <svg class="ic" style="color: var(--muted)"><use href="#i-search" /></svg>
+      <input id="paySearch" class="input" placeholder="Learner, tutor, code, phone" value="${esc(AD_PAY_FILTER.q)}" />
+    </label>
+    ${sel(
+      "range",
+      [
+        ["all", "All time"],
+        ["7", "Last 7 days"],
+        ["30", "Last 30 days"]
+      ],
+      132
+    )}
+    ${sel(
+      "status",
+      [
         ["all", "Any status"],
-        ["success", "Success"],
+        ["success", "Settled"],
         ["pending", "Pending"],
         ["failed", "Failed"],
         ["cancelled", "Cancelled"]
-      ])}
-      <label class="flab" style="margin:0;flex:1;min-width:160px">Search
-        <input class="input" id="paySearch" style="margin-top:4px" placeholder="Learner, tutor, receipt, phone" value="${esc(AD_PAY_FILTER.q)}" />
-      </label>
-    </div>
+      ],
+      132
+    )}
+    ${sel(
+      "mode",
+      [
+        ["all", "Any mode"],
+        ["mpesa", "M-Pesa"],
+        ["demo", "Demo"]
+      ],
+      120
+    )}
   </div>`;
 }
 
 function adPayments() {
+  const all = adPayRows();
   const rows = adPayShown();
-  const t = adPayTotals(rows);
-  const money = (n) => "KES " + Number(n || 0).toLocaleString("en-KE");
-  const d = window.__adPay;
-  const note = !sb.enabled()
-    ? "This device only: no Supabase, so the ledger below is what the simulator wrote here."
-    : !sb.live()
-      ? "This device only: you are signed in on the device, not to Supabase, so nothing has been read from public.payments."
-      : d && d.live
-        ? "Read from public.payments with your admin token, plus anything this device recorded."
-        : d && d.failed
-          ? "The database did not answer, so this is this device's ledger only."
-          : "Reading public.payments…";
+  const outs = adPayouts();
+  const unpaid = adPayUnpaid();
+  const run = adPayRun(Date.now());
+  const sum = (list, f) => list.reduce((a, x) => a + f(x), 0);
+  const settled = all.filter((r) => r.status === "success");
+  const real = sum(
+    settled.filter((r) => r.mode !== "demo"),
+    (r) => r.amount
+  );
+  const demo = sum(
+    settled.filter((r) => r.mode === "demo"),
+    (r) => r.amount
+  );
+  const owedAll = sum(outs, (g) => g.send);
+  const owedDemo = sum(
+    outs.filter((g) => g.allDemo),
+    (g) => g.send
+  );
+  const fees = sum(outs, (g) => g.fee);
+  const commission = Math.round((real + demo) * pfCommission());
 
-  const head = `${adSection("payments")}<div class="ac-panel" style="margin-bottom:10px">
-    <div class="ac-kpis">
-      ${adKpi(money(t.kes), "collected by M-Pesa", t.paid + " successful", "green")}
-      ${adKpi(money(t.demo), "demo receipts", "no money moved", "amber")}
-      ${adKpi(t.count, "attempts", t.failed ? t.failed + " did not settle" : "none failed")}
-    </div>
-    <p class="tiny muted" style="margin:8px 0 0">${esc(note)}</p>
-  </div>${adPayFilterBar()}`;
+  const head = `${adSection("payments")}
+  <div class="ac-kpis pay-kpis" style="margin-bottom:12px">
+    ${adKpi(
+      adPayMoney(real),
+      "collected by M-Pesa",
+      (settled.length - settled.filter((r) => r.mode === "demo").length || 0) +
+        " real payment" +
+        (settled.length - settled.filter((r) => r.mode === "demo").length === 1 ? "" : "s"),
+      "good"
+    )}
+    ${adKpi(adPayMoney(demo), "demo receipts", "no money moved", "amber")}
+    ${adKpi(adPayMoney(owedAll), "owed to tutors", outs.length + " tutors · due " + adPayDay(run))}
+    ${adKpi(adPayMoney(commission), "your commission", pfCommissionPct() + "%" + (fees ? " · less " + adPayMoney(fees) + " fees" : ""))}
+    ${adKpi(unpaid.length, "ended, unpaid", unpaid.length ? adPayMoney(sum(unpaid, (u) => u.amount)) + " owing" : "none", unpaid.length ? "warn" : "")}
+  </div>`;
 
-  if (!rows.length)
+  const hist = (Array.isArray(S.payouts) ? S.payouts : []).slice(0, 8);
+  const histBlock = hist.length
+    ? `<div class="ac-panel" style="margin-bottom:12px">
+        <div class="ac-sec" style="margin-top:0"><div><h2>Paid out</h2><p>${hist.length} recorded${(S.payouts || []).length > hist.length ? " · showing the last " + hist.length : ""}</p></div></div>
+        <div class="table-scroll"><table class="tbl pay-unpaid" style="min-width:560px">
+          <thead><tr><th>Date</th><th>Tutor</th><th class="num">Lessons</th><th class="num">Sent</th><th>M-Pesa code</th></tr></thead>
+          <tbody>${hist
+            .map(
+              (p) => `<tr data-payoutrec="${esc(String(p.id))}">
+                <td>${adPayDay(p.ts)}<span class="pay-sub">${adPayWhen(p.ts)}</span></td>
+                <td>${esc(p.tutor)}${p.mode === "demo" ? ` <span class="chip demo" style="font-size:9px">DEMO</span>` : ""}</td>
+                <td class="num">${(p.lessonIds || []).length}</td>
+                <td class="num pay-send">${adPayMoney(p.send)}</td>
+                <td class="mono">${p.receipt ? esc(p.receipt) : `<span class="muted">no code</span>`}</td>
+              </tr>`
+            )
+            .join("")}</tbody>
+        </table></div>
+      </div>`
+    : "";
+
+  const unpaidBlock = unpaid.length
+    ? `<div class="ac-panel" style="margin-bottom:12px">
+        <div class="ac-sec" style="margin-top:0">
+          <div><h2>Ended, not paid</h2><p>${unpaid.length} lesson${unpaid.length === 1 ? "" : "s"} · ${adPayMoney(sum(unpaid, (u) => u.amount))}</p></div>
+          <a class="btn btn-ghost btn-sm" href="${adHref("admin-sessions")}">Open sessions</a>
+        </div>
+        <div class="table-scroll"><table class="tbl pay-unpaid" style="min-width:620px">
+          <thead><tr><th>Ended</th><th>Learner</th><th class="pay-opt">Tutor</th><th class="pay-opt">Lesson</th><th class="num">Amount</th></tr></thead>
+          <tbody>${unpaid
+            .slice(0, 8)
+            .map(
+              (u) => `<tr data-payunpaid="${esc(String(u.id))}">
+                <td>${adPayDay(u.at)}<span class="pay-sub">${adPayWhen(u.at)}</span></td>
+                <td>${esc(u.learner)}</td><td class="pay-opt">${esc(u.tutor)}</td><td class="pay-opt">${esc(u.subject)}</td>
+                <td class="num">${adPayMoney(u.amount)}</td></tr>`
+            )
+            .join("")}</tbody>
+        </table></div>
+      </div>`
+    : "";
+
+  if (!all.length)
     return (
       head +
+      histBlock +
+      unpaidBlock +
       adEmpty(
         "No payments yet",
-        "A session appears here once it has ended and the learner has settled it — real M-Pesa, or the demo where Daraja is not configured."
+        "A settled lesson appears here with its M-Pesa code, and the tutor's balance is added up under it.",
+        `<button class="btn btn-ghost btn-sm" style="margin-top:10px" data-act="pay-export">${ic("i-download", "sm")} Export CSV</button>`
       )
     );
 
-  const body = rows
+  const payoutRows = outs.length
+    ? outs
+        .map((g) => {
+          const enc = esc(encodeURIComponent(g.tutor));
+          return `<tr data-payout="${esc(g.tutor)}">
+            <td class="pay-n"><b>${esc(g.tutor)}</b>${g.allDemo ? ` <span class="chip demo" style="font-size:9px">DEMO</span>` : ""}</td>
+            <td class="num" data-l="Lessons">${g.ids.length}</td>
+            <td class="num" data-l="Collected">${adPayMoney(g.gross)}</td>
+            <td class="num" data-l="Our ${pfCommissionPct()}%">${adPayMoney(g.commission)}</td>
+            <td class="num muted pay-fee" data-l="M-Pesa fee">${adPayMoney(g.fee)}</td>
+            <td class="num pay-send" data-l="Send">${adPayMoney(g.send)}</td>
+            <td class="pay-due" data-l="Due">${adPayDay(run)}</td>
+            <td class="num pay-act" style="white-space:nowrap">
+              <button class="btn btn-ghost btn-sm" data-adact="payout-statement:${enc}" type="button">Statement</button>
+              <button class="btn btn-dark btn-sm" data-adact="payout-tutor:${enc}" type="button">${ic("i-coins", "sm")} Pay</button>
+            </td>
+          </tr>`;
+        })
+        .join("")
+    : "";
+
+  const payouts = `<div class="ac-panel" style="margin-bottom:12px">
+    <div class="ac-sec" style="margin-top:0">
+      <div><h2>To pay tutors</h2><p>${outs.length} tutor${outs.length === 1 ? "" : "s"} · ${adPayMoney(owedAll)} · run ${adPayDay(run)}${owedDemo ? " · " + adPayMoney(owedDemo) + " demo" : ""}</p></div>
+      <div style="display:flex;gap:8px;align-items:center">
+        <button class="btn btn-ghost btn-sm" data-adact="commission-edit" type="button">${ic("i-percent", "sm")} Commission ${pfCommissionPct()}%</button>
+        <button class="btn btn-ghost btn-sm" data-act="payout-export" type="button">${ic("i-download", "sm")} Export</button>
+      </div>
+    </div>
+    ${
+      outs.length
+        ? `<div class="table-scroll"><table class="tbl pay-out" style="min-width:800px">
+            <thead><tr><th>Tutor</th><th class="num">Lessons</th><th class="num">Collected</th><th class="num">Our ${pfCommissionPct()}%</th><th class="num">M-Pesa fee</th><th class="num">Send</th><th>Due</th><th></th></tr></thead>
+            <tbody>${payoutRows}</tbody>
+            <tfoot><tr>
+              <td>Total</td><td class="num">${sum(outs, (g) => g.ids.length)}</td><td class="num">${adPayMoney(sum(outs, (g) => g.gross))}</td>
+              <td class="num">${adPayMoney(sum(outs, (g) => g.commission))}</td><td class="num muted">${adPayMoney(fees)}</td>
+              <td class="num pay-send">${adPayMoney(owedAll)}</td><td colspan="2"></td>
+            </tr></tfoot>
+          </table></div>`
+        : `<p class="tiny muted" style="margin:0">Nothing outstanding — every settled lesson has been recorded as paid.</p>`
+    }
+  </div>`;
+
+  const ledgerRows = rows
     .map((r) => {
       const tone = r.status === "success" ? "green" : r.status === "pending" ? "amber" : "red";
-      const when = new Date(r.at).toLocaleString("en-GB", {
-        day: "numeric",
-        month: "short",
-        hour: "2-digit",
-        minute: "2-digit"
-      });
-      return `<div class="ac-li" data-payrow="${esc(String(r.id))}">
-        <span class="ac-dot ${tone}">${ic(r.status === "success" ? "i-check" : r.status === "pending" ? "i-clock" : "i-x")}</span>
-        <div class="ac-mid">
-          <b>${esc(r.subject)} · ${esc(money(r.amount))}</b>
-          <span class="pay-tags">
-            <span class="chip ${tone}" style="font-size:9.5px">${esc(r.status)}</span>
-            <span class="chip${r.mode === "demo" ? " demo" : ""}" style="font-size:9.5px">${r.mode === "demo" ? "DEMO" : "M-Pesa"}</span>
-            ${r.source === "device" ? `<span class="chip" style="font-size:9.5px">this device</span>` : ""}
-          </span>
-          <span>${esc(r.learner)}${r.tutor ? " → " + esc(r.tutor) : ""} · session #${esc(String(r.bookingId))}${r.minutes ? " · " + esc(String(r.minutes)) + " min" : ""} · ${esc(when)}</span>
-          <span>${r.receipt ? "receipt " + esc(r.receipt) : "no receipt"}${r.masked ? " · " + esc(r.masked) : ""}</span>
-        </div>
-      </div>`;
+      return `<tr data-payrow="${esc(String(r.id))}">
+        <td class="amt"><b>${adPayMoney(r.amount)}</b><span class="pay-sub">${adPayWhen(r.at)}</span></td>
+        <td class="who">${esc(r.learner)}${r.masked ? `<span class="pay-sub">${esc(r.masked)}</span>` : ""}</td>
+        <td class="what">${esc(r.subject)}<span class="pay-sub">#${esc(String(r.bookingId))}${r.minutes ? " · " + esc(String(r.minutes)) + " min" : ""}</span></td>
+        <td class="tut">${esc(r.tutor || "—")}</td>
+        <td class="mono code">${r.receipt ? esc(r.receipt) : `<span class="muted">—</span>`}</td>
+        <td class="st"><span class="chip ${tone}" style="font-size:9.5px">${r.status === "success" ? "settled" : esc(r.status)}</span>${r.mode === "demo" ? ` <span class="chip demo" style="font-size:9.5px">DEMO</span>` : ""}</td>
+      </tr>`;
     })
     .join("");
 
-  const csv = () =>
-    adExport(
-      rows.map((r) => ({
-        when: new Date(r.at).toISOString(),
-        session: r.bookingId,
-        subject: r.subject,
-        learner: r.learner,
-        tutor: r.tutor,
-        amount_kes: r.amount,
-        status: r.status,
-        mode: r.mode,
-        receipt: r.receipt,
-        phone_masked: r.masked
-      })),
-      "pathfinder-payments.csv"
-    );
+  const ledger = `<div class="ac-panel">
+    <div class="ac-sec" style="margin-top:0">
+      <div><h2>From learners</h2><p>${rows.length} of ${all.length} ${all.length === 1 ? "payment" : "payments"} · newest first</p></div>
+      <button class="btn btn-ghost btn-sm" data-act="pay-export" type="button">${ic("i-download", "sm")} Export CSV</button>
+    </div>
+    ${adPayTools()}
+    ${
+      rows.length
+        ? `<div class="table-scroll"><table class="tbl pay-in" style="min-width:720px">
+            <thead><tr><th>Amount</th><th>Learner</th><th>Lesson</th><th>Tutor</th><th>M-Pesa code</th><th>Status</th></tr></thead>
+            <tbody>${ledgerRows}</tbody>
+          </table></div>`
+        : `<p class="tiny muted" style="margin:0">Nothing matches that filter.</p>`
+    }
+  </div>`;
 
-  return `${head}
-    <div class="ac-panel">
-      <div class="ac-sec" style="margin-bottom:0"><div><h2>Ledger</h2><p>${rows.length} row${rows.length === 1 ? "" : "s"} · newest first. Nothing here can be edited: a refund happens in the M-Pesa portal.</p></div>
-        <button class="btn btn-ghost btn-sm" data-act="pay-export" type="button">${ic("i-download", "sm")} Export CSV</button></div>
-      <div class="ac-list">${body}</div>
-    </div>`;
+  return head + payouts + histBlock + unpaidBlock + ledger;
+}
+
+/* The commission is the platform's own price, so the admin sets it in one place
+   and every quote on the site follows within the same render. */
+function adPayCommission() {
+  const pct = pfCommissionPct();
+  const gross = 500;
+  openModal(`<div style="display:flex;align-items:center;gap:10px;margin-bottom:10px">
+      <span class="ac-dot sky">${ic("i-percent")}</span>
+      <div class="ac-mid"><b>Platform commission</b><span style="display:block;font-size:12px;color:var(--muted)">What PathFinder keeps from every settled lesson</span></div>
+    </div>
+    <label class="flab" for="commissionPct">Percentage you keep</label>
+    <input class="input" id="commissionPct" type="number" step="0.5" min="${Math.round(PF_COMMISSION_MIN * 100)}" max="${Math.round(PF_COMMISSION_MAX * 100)}" value="${pct}">
+    <div class="pay-total" style="margin-top:10px">
+      <div><span>On a ${adPayMoney(gross)} lesson</span><b>${adPayMoney(Math.round(gross * pfCommission()))}</b></div>
+      <div class="strong"><span>The tutor receives</span><b>${adPayMoney(pfTutorNet(gross))}</b></div>
+    </div>
+    <p class="tiny muted" style="margin:0 0 4px">Allowed ${Math.round(PF_COMMISSION_MIN * 100)}–${Math.round(PF_COMMISSION_MAX * 100)}%. Payouts already recorded keep the rate they were paid at.</p>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px">
+      <button class="btn btn-ghost btn-sm" data-act="modal-close" type="button">Cancel</button>
+      <button class="btn btn-dark btn-sm" data-adact="commission-save" type="button">${ic("i-check", "sm")} Save</button>
+    </div>`);
+  const input = document.getElementById("commissionPct");
+  if (input) {
+    input.addEventListener("input", () => {
+      const p = Math.min(PF_COMMISSION_MAX * 100, Math.max(PF_COMMISSION_MIN * 100, Number(input.value) || 0));
+      const rows = document.querySelectorAll("#modalBox .pay-total div");
+      if (rows[0]) rows[0].lastElementChild.textContent = adPayMoney(Math.round(gross * (p / 100)));
+      if (rows[1]) rows[1].lastElementChild.textContent = adPayMoney(Math.round(gross * (1 - p / 100)));
+    });
+    input.focus();
+  }
+}
+function adPayCommissionSave() {
+  const el = document.getElementById("commissionPct");
+  const pct = Number(el && el.value);
+  if (!Number.isFinite(pct) || pct <= 0) return toast("Enter a percentage between 5 and 35.", "i-info");
+  const was = pfCommissionPct();
+  const now = Math.round(pfSetCommission(pct / 100) * 1000) / 10;
+  if (typeof adLog === "function") adLog("Commission changed", was + "% → " + now + "%", "sky");
+  closeModal();
+  renderAdmin();
+  toast("Commission is now " + now + "%" + (now > was ? " — tell tutors before the next payout run." : ""), "i-check");
+}
+
+/* the tutor's statement: what makes up the number they are about to be sent */
+function adPayStatement(name) {
+  const g = adPayoutFor(name);
+  if (!g) return;
+  const run = adPayRun(Date.now());
+  openModal(`<div style="display:flex;align-items:center;gap:10px;margin-bottom:8px">
+      <span class="ac-dot green">${ic("i-file")}</span>
+      <div class="ac-mid"><b>${esc(g.tutor)}</b><span style="display:block;font-size:12px;color:var(--muted)">${g.ids.length} lesson${g.ids.length === 1 ? "" : "s"} · due ${adPayDay(run)}</span></div>
+    </div>
+    <div class="table-scroll"><table class="tbl" style="min-width:460px">
+      <thead><tr><th>Date</th><th>Learner</th><th>Lesson</th><th class="num">Paid</th></tr></thead>
+      <tbody>${g.lessons
+        .map(
+          (r) => `<tr><td>${adPayDay(r.at)}</td><td>${esc(r.learner)}</td><td>${esc(r.subject)}</td>
+        <td class="num">${adPayMoney(r.amount)}</td></tr>`
+        )
+        .join("")}</tbody>
+      <tfoot>
+        <tr><td colspan="3">Collected</td><td class="num">${adPayMoney(g.gross)}</td></tr>
+        <tr><td colspan="3">Less our ${pfCommissionPct()}%</td><td class="num">−${adPayMoney(g.commission)}</td></tr>
+        <tr><td colspan="3"><b>Send by M-Pesa</b></td><td class="num pay-send">${adPayMoney(g.send)}</td></tr>
+      </tfoot>
+    </table></div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px">
+      <button class="btn btn-ghost btn-sm" data-act="modal-close" type="button">Close</button>
+      <button class="btn btn-dark btn-sm" data-adact="payout-tutor:${esc(encodeURIComponent(g.tutor))}" type="button">${ic("i-coins", "sm")} Record payout</button>
+    </div>`);
+}
+
+/* Recording a payout is bookkeeping, not a transfer: the screen says so once,
+   then takes the M-Pesa code you actually sent from. */
+function adPayTutor(name) {
+  const g = adPayoutFor(name);
+  if (!g) return toast("That tutor has nothing outstanding.", "i-info");
+  openModal(`<div style="display:flex;align-items:center;gap:10px;margin-bottom:10px">
+      <span class="ac-dot ${g.allDemo ? "amber" : "green"}">${ic("i-coins")}</span>
+      <div class="ac-mid"><b>Pay ${esc(g.tutor)}</b><span style="display:block;font-size:12px;color:var(--muted)">${g.ids.length} lesson${g.ids.length === 1 ? "" : "s"}${g.allDemo ? " · DEMO" : ""}</span></div>
+    </div>
+    <div class="pay-total">
+      <div><span>Collected</span><b>${adPayMoney(g.gross)}</b></div>
+      <div><span>Our ${pfCommissionPct()}%</span><b>−${adPayMoney(g.commission)}</b></div>
+      <div class="strong"><span>Send by M-Pesa</span><b>${adPayMoney(g.send)}</b></div>
+    </div>
+    <label class="flab">M-Pesa code you sent <input class="input" id="payoutCode" placeholder="${g.allDemo ? "left blank = DEMO code" : "e.g. NLJ7RT61SV"}" /></label>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px">
+      <button class="btn btn-ghost btn-sm" data-act="modal-close" type="button">Cancel</button>
+      <button class="btn btn-dark btn-sm" data-adact="payout-save:${esc(encodeURIComponent(g.tutor))}" type="button">${ic("i-check", "sm")} Record payout</button>
+    </div>`);
+}
+function adPaySave(name) {
+  const g = adPayoutFor(name);
+  if (!g) return closeModal();
+  const el = document.getElementById("payoutCode");
+  const typed = String((el && el.value) || "").trim();
+  const code = typed || (g.allDemo ? "DEMO-PO-" + String(Date.now()).slice(-6) : "");
+  S.payouts = Array.isArray(S.payouts) ? S.payouts : [];
+  S.payouts.unshift({
+    id: "po-" + Date.now(),
+    tutor: g.tutor,
+    ts: Date.now(),
+    due: adPayRun(Date.now()),
+    gross: g.gross,
+    commission: g.commission,
+    fee: g.fee,
+    send: g.send,
+    lessonIds: g.ids.slice(),
+    mode: g.allDemo ? "demo" : "mpesa",
+    receipt: code
+  });
+  save();
+  if (typeof adLog === "function") adLog("Recorded tutor payout", g.tutor + " · " + adPayMoney(g.send), "green");
+  closeModal();
+  renderAdmin();
+  toast("Payout recorded · " + adPayMoney(g.send) + (code ? " · " + code : ""), "i-check");
 }
 
 function adMoney() {
@@ -1588,7 +1902,7 @@ function adSessions() {
   <div class="ac-panel"><div class="ac-panel-head"><h3>All sessions</h3><span class="tiny muted">${rows.length} shown</span></div>
     ${
       rows.length
-        ? `<div class="table-scroll"><table class="tbl" style="min-width:720px"><thead><tr><th>Requested</th><th>Learner</th><th>Tutor</th><th>Subject</th><th>Slot</th><th>Status</th><th style="text-align:right">Actions</th></tr></thead><tbody>
+        ? `<div class="table-scroll"><table class="tbl pay-in" style="min-width:720px"><thead><tr><th>Requested</th><th>Learner</th><th>Tutor</th><th>Subject</th><th>Slot</th><th>Status</th><th style="text-align:right">Actions</th></tr></thead><tbody>
           ${rows
             .map((b) => {
               const st = pfPhase(b);
@@ -2400,6 +2714,29 @@ function adClick(e) {
     toast("Thread deleted", "i-x");
     return;
   }
+  if (e.target.closest("[data-act='modal-close']")) return closeModal();
+  const payoutCsv = e.target.closest("[data-act='payout-export']");
+  if (payoutCsv) {
+    const outs = adPayouts();
+    if (!outs.length) return toast("No tutor is owed anything.", "i-info");
+    const run = adPayDay(adPayRun(Date.now()));
+    return adExport(
+      outs.map((g) => ({
+        tutor: g.tutor,
+        lessons: g.ids.length,
+        collected_kes: g.gross,
+        commission_kes: g.commission,
+        mpesa_fee_kes: g.fee,
+        send_kes: g.send,
+        due: run,
+        lessons_detail: g.lessons
+          .map((r) => new Date(r.at).toISOString().slice(0, 10) + " " + r.subject + " " + r.amount)
+          .join(" | "),
+        mode: g.allDemo ? "demo" : "mpesa"
+      })),
+      "pathfinder-tutor-payouts.csv"
+    );
+  }
   const csv = e.target.closest("[data-act='pay-export']");
   if (csv) {
     const rows = adPayShown();
@@ -2423,6 +2760,14 @@ function adClick(e) {
   const el = e.target.closest("[data-adact]");
   if (!el) return;
   const [verb, a, b] = el.dataset.adact.split(":");
+  if (verb === "commission-edit") return adPayCommission();
+  if (verb === "commission-save") return adPayCommissionSave();
+  if (verb === "payout-tutor") return adPayTutor(decodeURIComponent(a));
+  if (verb === "payout-save") return adPaySave(decodeURIComponent(a));
+  if (verb === "payout-statement") {
+    closeModal();
+    return adPayStatement(decodeURIComponent(a));
+  }
   if (verb === "verify") return openVerifyPanel(a);
   if (verb === "complete") return adComplete(a);
   if (verb === "restrict") return adRestrict(a);

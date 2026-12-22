@@ -1853,6 +1853,28 @@ const PF_SCH = [
     url: "https://chandariafoundation.org"
   }
 ];
+/* The two loan products, kept beside the scholarships so the funding page can
+   draw both kinds of card from one shape. */
+const PF_LOANS = [
+  {
+    id: "helb-ug",
+    name: "HELB Undergraduate Loan",
+    who: "Degree students",
+    d: "Tuition and upkeep for degree students. Repayment starts one year after you finish.",
+    cta: "Apply on helb.co.ke",
+    url: "https://www.helb.co.ke",
+    tag: "Government loan"
+  },
+  {
+    id: "helb-tvet",
+    name: "HELB TVET Loan",
+    who: "Diploma & artisan students",
+    d: "For diploma and artisan students, alongside the KES 30,000/yr government capitation.",
+    cta: "TVET funding",
+    url: "https://www.helb.co.ke",
+    tag: "Government loan"
+  }
+];
 const PF_TUTORS = [
   {
     id: "t1",

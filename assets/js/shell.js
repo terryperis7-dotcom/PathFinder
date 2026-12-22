@@ -613,9 +613,11 @@ function mountThemeBtn() {
 function renderPubRight() {
   const el = document.getElementById("pubRight");
   if (!el) return;
+  /* Signed out, the public nav still needs one obvious door: a visitor who wants
+     their dashboard should not have to find it in a footer. */
   el.innerHTML = SESSION
     ? `<button class="pnav-user" id="pubUser"><span style="text-align:right"><b>${esc(SESSION.name.split(" ")[0])}</b><small>${esc(roleLabel())}</small></span><span style="width:38px;height:38px;border-radius:50%;overflow:hidden;display:grid">${genAvatar(SESSION.name, 38)}</span></button>`
-    : "";
+    : `<a class="btn btn-dark btn-sm pnav-signin" id="pubSignin" href="${urlFor("signin")}" data-nav="signin">${ic("i-lock", "sm")} Sign in</a>`;
   /* signed-in visitors get the same bell on the public pages */
   if (SESSION && typeof renderBell === "function") renderBell(el);
   mountThemeBtn();

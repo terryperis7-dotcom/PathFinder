@@ -636,7 +636,7 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     const { w, errs } = await load("admin/payments.html", ADMIN, PAY_SEED);
     const body = () => $(w, "#adBox").textContent;
     check("payments: its own console tab", Boolean($(w, ".ac-tab.on[data-adtab='payments']")));
-    check("payments: the section head renders", /Every attempt, its receipt/.test(body()));
+    check("payments: the section head renders", /Money in from learners/.test(body()));
     check("payments: one row per attempt", $$(w, "[data-payrow]").length === 3, String($$(w, "[data-payrow]").length));
     check("payments: the demo receipt is labelled", /DEMO2601ABCD/.test(body()));
     check("payments: a real receipt is shown as it is", /NLJ7RT61SV/.test(body()));
@@ -651,30 +651,147 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
       /collected by M-Pesa/.test(body()) && /demo receipts/.test(body())
     );
 
-    /* filters */
-    const modeSel = $(w, "[data-payfilter='mode']");
-    check("payments: there is a mode filter", Boolean(modeSel));
-    modeSel.value = "demo";
-    modeSel.dispatchEvent(new w.Event("change", { bubbles: true }));
-    await new Promise((r) => setTimeout(r, 60));
+    /* ---------- money out: what each tutor is owed ---------- */
     check(
-      "payments: filtering to demo leaves one row",
-      $$(w, "[data-payrow]").length === 1,
-      String($$(w, "[data-payrow]").length)
+      "payments: a payouts block lists tutors",
+      $$(w, "[data-payout]").length === 2,
+      String($$(w, "[data-payout]").length)
     );
+    check("payments: commission is 10% of the lesson", /Our 10%/.test(body()));
+    check(
+      "payments: the tutor is sent the rest — 450 and 225",
+      /KES 450/.test(body()) && /KES 225/.test(body()) && /KES 675/.test(body()),
+      body().slice(0, 0) || "expected 450 / 225 / 675"
+    );
+    check("payments: the run date is stated", /due \w{3} \d{1,2} \w{3}/.test(body()));
+    check(
+      "payments: each tutor can be paid or shown a statement",
+      $$(w, "[data-adact^='payout-tutor']").length === 2 && $$(w, "[data-adact^='payout-statement']").length === 2
+    );
+    check("payments: the payout run can be exported", Boolean($(w, "[data-act='payout-export']")));
 
-    $(w, "[data-payfilter='mode']").value = "all";
-    $(w, "[data-payfilter='mode']").dispatchEvent(new w.Event("change", { bubbles: true }));
-    const search = $(w, "#paySearch");
-    search.value = "NLJ7RT61SV";
-    search.dispatchEvent(new w.Event("input", { bubbles: true }));
-    await new Promise((r) => setTimeout(r, 320));
+    /* recording a payout clears that tutor's balance */
+    $(w, "[data-adact^='payout-tutor']").click();
+    const saveBtn = $(w, "[data-adact^='payout-save']");
     check(
-      "payments: search finds a receipt",
-      $$(w, "[data-payrow]").length === 1,
-      String($$(w, "[data-payrow]").length)
+      "payments: Pay opens a payout sheet with the net figure",
+      Boolean(saveBtn) && /Send by M-Pesa/.test($(w, "#modalBox").textContent)
     );
-    check("payments: export is offered", Boolean($(w, "[data-act='pay-export']")));
+    saveBtn.click();
+    check(
+      "payments: the payout is recorded",
+      w.eval("(S.payouts||[]).length") === 1,
+      String(w.eval("(S.payouts||[]).length"))
+    );
+    check(
+      "payments: the tutor leaves the list once paid",
+      $$(w, "[data-payout]").length === 1,
+      String($$(w, "[data-payout]").length)
+    );
+    check(
+      "payments: the payout is kept as a record",
+      $$(w, "[data-payoutrec]").length === 1,
+      String($$(w, "[data-payoutrec]").length)
+    );
+    check("payments: the record carries a code", /DEMO-PO-/.test(body()));
+
+    /* the statement explains the number the tutor will be sent */
+    $(w, "[data-adact^='payout-statement']").click();
+    const sheet = $(w, "#modalBox").textContent;
+    check("payments: a statement lists the lessons", /Send by M-Pesa/.test(sheet) && /Less our 10%/.test(sheet));
+  }
+
+  /* ---------- the commission is a setting, not a hard-coded 10 ---------- */
+  {
+    const { w } = await load(
+      "admin/payments.html",
+      ADMIN,
+      Object.assign({}, SEED, {
+        payments: [
+          {
+            id: "c-1",
+            bookingId: 1,
+            subject: "Chemistry",
+            learner: "Amina W.",
+            tutor: "Brian Otieno",
+            amount: 500,
+            masked: "2547•••678",
+            status: "success",
+            mode: "demo",
+            receipt: "DEMO1",
+            minutes: 60,
+            ts: 1700000600000
+          },
+          {
+            id: "c-2",
+            bookingId: 2,
+            subject: "Physics",
+            learner: "Otieno K.",
+            tutor: "Mercy Njeri",
+            amount: 250,
+            masked: "2541•••012",
+            status: "success",
+            mode: "mpesa",
+            receipt: "NLJ7RT61SV",
+            minutes: 30,
+            ts: 1700000700000
+          }
+        ]
+      })
+    );
+    const body = () => $(w, "#adBox").textContent;
+    check("commission: the control is offered", Boolean($(w, "[data-adact='commission-edit']")));
+    $(w, "[data-adact='commission-edit']").click();
+    const pctInput = $(w, "#commissionPct");
+    check(
+      "commission: the sheet opens on the current rate",
+      Boolean(pctInput) && pctInput.value === "10",
+      pctInput && pctInput.value
+    );
+    pctInput.value = "15";
+    pctInput.dispatchEvent(new w.Event("input", { bubbles: true }));
+    $(w, "[data-adact='commission-save']").click();
+    check(
+      "commission: the new rate is stored",
+      w.eval("pfCommissionPct()") === 15,
+      String(w.eval("pfCommissionPct()"))
+    );
+    check("commission: the table relabels itself", /Our 15%/.test(body()));
+    check(
+      "commission: the tutors' net follows — 425 and 212 sent, 637 in total",
+      /KES 425/.test(body()) && /KES 212/.test(body()) && /KES 637/.test(body())
+    );
+    check("commission: the tutor's own page reads the same number", w.eval("pfTutorNet(500)") === 425);
+    check("commission: it is clamped to a sane band", w.eval("(pfSetCommission(0.9), pfCommissionPct())") === 35);
+    check("commission: and it cannot go below the floor", w.eval("(pfSetCommission(0.01), pfCommissionPct())") === 5);
+  }
+
+  /* ---------- payments: a lesson that ended unpaid is called out ---------- */
+  {
+    const OWED = Object.assign({}, SEED, {
+      bookings: SEED.bookings.concat([
+        {
+          id: 1700000000009,
+          tutorId: "t1",
+          subject: "Chemistry",
+          slot: "Sat · 9:00–11:00 AM",
+          status: "Ended",
+          minutes: 60,
+          agreedFee: 500,
+          startedAt: 1700000500000,
+          endedAt: 1700000600000,
+          learner: "Amina W.",
+          ts: 1700000500000
+        }
+      ])
+    });
+    const { w } = await load("admin/payments.html", ADMIN, OWED);
+    check(
+      "payments: an ended unpaid lesson is listed",
+      $$(w, "[data-payunpaid]").length === 1,
+      String($$(w, "[data-payunpaid]").length)
+    );
+    check("payments: its amount is the signed fee", /KES 500/.test($(w, "#adBox").textContent));
   }
 
   /* ---------- payments: an empty ledger says so, and stays read-only ---------- */

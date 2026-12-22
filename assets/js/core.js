@@ -60,6 +60,16 @@ let S = Object.assign(
     notesSeeded: false,
     demoSeeded: false,
     adminLog: [],
+    /* Tutor payouts an admin recorded by hand: {id,tutor,ts,due,gross,commission,fee,send,lessonIds,mode,receipt}. */
+    payouts: [],
+    /* The platform's cut of every settled lesson, as a fraction (0.1 = 10%).
+       One number, read through pfCommission(), so the tutor's page, the
+       learner's quote, the M-Pesa amount and the admin's payouts agree. */
+    commission: 0.1,
+    /* A tutor's own hourly rate, by tutor id: { t1: 600 }. Their edit wins over
+       the shipped number, and pfApplyRates() writes it back into PF_TUTORS so
+       every reader — list, profile, checkout, fee, M-Pesa amount — is the same. */
+    rates: {},
     verifySub: {},
     /* Documents a tutor uploads for a verification check.
        { [tutorId]: { tsc|id|conduct|safe: {name,mime,size,data?,ts,status} } }
@@ -887,4 +897,80 @@ function toCSV(rows) {
   return rows
     .map((r) => r.map((c) => '"' + String(c == null ? "" : c).replace(/"/g, '""') + '"').join(","))
     .join("\r\n");
+}
+
+/* ============================================================
+   Money settings — the two numbers the whole site has to agree on.
+
+   The platform's commission is one fraction, and a tutor's hourly rate is one
+   number per tutor. Both are read through the helpers below and never typed in
+   twice, because four screens quote the same figure: the tutor's earnings, the
+   learner's quote, the M-Pesa request, and the admin's payout ledger.
+
+   Stored in this device's state today; the same two helpers are the only place
+   that has to change when they move to a `settings` row in Postgres.
+   ============================================================ */
+const PF_COMMISSION_DEFAULT = 0.1;
+const PF_COMMISSION_MIN = 0.05;
+const PF_COMMISSION_MAX = 0.35;
+const PF_RATE_MIN = 300;
+const PF_RATE_MAX = 2500;
+
+function pfCommission() {
+  const n = Number(S && S.commission);
+  if (!Number.isFinite(n) || n <= 0) return PF_COMMISSION_DEFAULT;
+  return Math.min(PF_COMMISSION_MAX, Math.max(PF_COMMISSION_MIN, n));
+}
+/* 10, 12.5 … for a human to read */
+function pfCommissionPct() {
+  return Math.round(pfCommission() * 1000) / 10;
+}
+function pfSetCommission(fraction) {
+  const n = Number(fraction);
+  if (!Number.isFinite(n) || n <= 0) return pfCommission();
+  S.commission = Math.min(PF_COMMISSION_MAX, Math.max(PF_COMMISSION_MIN, n));
+  save();
+  return S.commission;
+}
+/* What a tutor keeps out of a given gross figure. */
+function pfTutorNet(gross) {
+  return Math.max(0, Math.round(Number(gross) || 0) * (1 - pfCommission()));
+}
+
+/* A tutor's published hourly rate. Their own edit wins; otherwise the rate they
+   were onboarded with. */
+function pfRateOf(tutorId) {
+  const own = Number((S.rates || {})[tutorId]);
+  if (Number.isFinite(own) && own > 0) return Math.round(own);
+  const t = (PF_TUTORS || []).find((x) => x.id === tutorId);
+  const shipped = Math.round(Number(t && t.rate));
+  return Number.isFinite(shipped) && shipped > 0 ? shipped : 0;
+}
+/* Write the stored rates back into PF_TUTORS, so every page that already reads
+   t.rate (list, profile, checkout, fee, M-Pesa amount) is correct without being
+   touched. Called once at boot, and again after every edit. */
+function pfApplyRates() {
+  const rates = S && S.rates && typeof S.rates === "object" ? S.rates : {};
+  Object.keys(rates).forEach((id) => {
+    const t = (PF_TUTORS || []).find((x) => x.id === id);
+    const kes = Number(rates[id]);
+    if (t && Number.isFinite(kes) && kes > 0) t.rate = Math.round(kes);
+  });
+}
+function pfSetRate(tutorId, kes) {
+  const id = String(tutorId || "");
+  const n = Math.round(Number(kes));
+  if (!id || !Number.isFinite(n) || n <= 0) return 0;
+  const rate = Math.min(PF_RATE_MAX, Math.max(PF_RATE_MIN, n));
+  S.rates = S.rates && typeof S.rates === "object" ? S.rates : {};
+  S.rates[id] = rate;
+  pfApplyRates();
+  save();
+  return rate;
+}
+/* run as soon as the data and the state are both here */
+if (typeof pfApplyRates === "function") {
+  try {
+    pfApplyRates();
+  } catch (e) {}
 }

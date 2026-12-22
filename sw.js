@@ -18,6 +18,7 @@ const OFFLINE_PAGE = "index.html";
 
 const PRECACHE = [
   "index.html",
+  "404.html",
   "signin.html",
   "signup.html",
   "forgot.html",

@@ -17,10 +17,14 @@ assessments, and a shared admin safety queue.
 
 ## 2. Create the schema
 
+The six files in `supabase/migrations/` follow it, in filename order — they add
+moderation, payments, the session clock, the session lifecycle, **the lesson room**
+and lesson settlement. `START-HERE.md` (in the bundle) lists them with what each does.
+
 Open _SQL editor_ and run, in order:
 
 ```
-supabase/schema.sql     -- 30 tables, enums, triggers, 54 RLS policies, indexes
+supabase/schema.sql     -- 36 tables, enums, triggers, 61 RLS policies, indexes
 supabase/seed.sql       -- a sample of the institution register, 12 scholarships, 47 counties, 14 clusters
 ```
 

@@ -28,11 +28,11 @@ the end, rather than being dressed up.
 
 ```
 173 unit checks            ·  all passed
-40 pages, static audit     ·  all checks passed
+41 pages, static audit     ·  all checks passed  (40 shell pages + 404)
 36 tables · 61 policies    ·  all SQL checks passed  (36 RLS switches)
 render                     ·  ALL 40 PAGES CLEAN
-click sweep                ·  31/31 pages, 318 controls exercised
-admin 271 · UI 492 · roles 88 · onboarding 56 · password 34 · signals 22
+click sweep                ·  31/31 pages, 319 controls exercised
+admin 289 · UI 510 · roles 88 · onboarding 56 · password 34 · signals 22
 M-Pesa                     ·  56 page checks, plus the function checks
 session & lifecycle        ·  70 page checks (incl. the fee table, the phase table,
                               accept and decline landing on the queue)
@@ -178,6 +178,15 @@ These are not secrets kept in a document — the interface says each one:
 - **Fourteen of 86 listings carry a real photograph of that campus** (Commons,
   credits in `assets/img/inst/CREDITS.md`). The rest draw an illustration and say
   so in the card's own label; an unrelated campus photo was not an option.
+- **The payments console pays nobody by itself.** `admin/payments.html` is two
+  directions in one page: what learners have settled, and what each tutor is owed
+  (gross, the platform's 10%, one M-Pesa fee, the net to send, the run date). *Pay*
+  records a payout against the lessons it covers and keeps the record under **Paid
+  out**; the transfer itself is still made by hand. Nothing is held, nothing is
+  automated, and every demo row is labelled `DEMO`.
+- **Escrow is designed, not built.** `docs/ESCROW.md` and `docs/PAYMENTS.md` set out the
+  money model: fixed price at booking, paid at the end of the lesson, tutors paid
+  weekly by the platform. No money is held by this build.
 - **Institution edits are an overlay, not a rewrite.** `admin/institutions.html`
   writes `S.instEdit`, `pfInstRows()` applies it on read, and *Reset* deletes the
   key — the shipped dataset cannot be corrupted from the console.

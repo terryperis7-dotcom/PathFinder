@@ -747,6 +747,7 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
         !rel.startsWith("supabase/") &&
         rel !== "docs/LESSON.md" &&
         rel !== "docs/SECURITY.md" &&
+        rel !== "docs/GO-LIVE.md" &&
         rel !== "tests/lesson.test.js"
       )
         leaks.push(rel + " reads AGORA_APP_CERTIFICATE");
