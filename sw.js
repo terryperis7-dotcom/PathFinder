@@ -9,11 +9,11 @@
    • same-origin GETs: cache first, no revalidation. Every asset is versioned
      by CACHE_VERSION, so re-fetching all twenty-two of them on each page load
      is radio time and battery for nothing
-   • cross-origin (fonts): stale-while-revalidate, and never fatal
+   • cross-origin: not intercepted
 
    Bump CACHE_VERSION whenever you ship changed assets. */
 
-const CACHE_VERSION = "pf-v1.28.0";
+const CACHE_VERSION = "pf-v1.28.1";
 const OFFLINE_PAGE = "index.html";
 
 const PRECACHE = [
@@ -166,6 +166,9 @@ self.addEventListener("fetch", (event) => {
 
   const url = new URL(req.url);
 
+  /* leave other origins (fonts, Supabase) to the browser */
+  if (url.origin !== location.origin) return;
+
   /* navigations — the cached page first, so a tap is instant; the network
      refreshes that copy quietly for the next visit */
   if (req.mode === "navigate") {
@@ -195,41 +198,19 @@ self.addEventListener("fetch", (event) => {
 
   /* same-origin assets — the cache answers alone; a new CACHE_VERSION is what
      brings a new copy, so a hit never costs a request */
-  if (url.origin === location.origin) {
-    event.respondWith(
-      caches.match(req).then((hit) => {
-        if (hit) return hit;
-        return fetch(req).then((res) => {
-          if (res && res.ok) {
-            const copy = res.clone();
-            caches
-              .open(CACHE_VERSION)
-              .then((c) => c.put(req, copy))
-              .catch(() => {});
-          }
-          return res;
-        });
-      })
-    );
-    return;
-  }
-
-  /* cross-origin (Google Fonts) — stale-while-revalidate, never fatal */
   event.respondWith(
     caches.match(req).then((hit) => {
-      const network = fetch(req)
-        .then((res) => {
-          if (res && (res.ok || res.type === "opaque")) {
-            const copy = res.clone();
-            caches
-              .open(CACHE_VERSION)
-              .then((c) => c.put(req, copy))
-              .catch(() => {});
-          }
-          return res;
-        })
-        .catch(() => hit);
-      return hit || network;
+      if (hit) return hit;
+      return fetch(req).then((res) => {
+        if (res && res.ok) {
+          const copy = res.clone();
+          caches
+            .open(CACHE_VERSION)
+            .then((c) => c.put(req, copy))
+            .catch(() => {});
+        }
+        return res;
+      });
     })
   );
 });
