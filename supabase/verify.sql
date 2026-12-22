@@ -52,10 +52,10 @@ with checks as (
     'run supabase/migrations/20261119090100_mpesa_payments.sql'
   union all
   select
-    'payments · a browser cannot insert or update a payment',
+    'payments · a browser cannot update or delete a payment',
     case when to_regclass('public.payments') is null then false
-         else not has_table_privilege('authenticated', 'public.payments', 'INSERT')
-          and not has_table_privilege('authenticated', 'public.payments', 'UPDATE')
+         else not has_table_privilege('authenticated', 'public.payments', 'UPDATE')
+          and not has_table_privilege('authenticated', 'public.payments', 'DELETE')
           and not has_table_privilege('anon', 'public.payments', 'INSERT') end,
     'same migration (it revokes the grants)'
   union all
@@ -80,6 +80,154 @@ with checks as (
     'payments · a phone number is stored masked',
     exists (select 1 from information_schema.columns
             where table_schema = 'public' and table_name = 'payments' and column_name = 'msisdn_masked'),
+    'same migration'
+  union all
+  select
+    'timer · bookings carry the agreed length and the clock',
+    (select count(*) from information_schema.columns
+      where table_schema = 'public' and table_name = 'bookings'
+        and column_name in ('minutes', 'extra_minutes', 'started_at', 'ended_at')) = 4,
+    'run supabase/migrations/20261119090200_session_timer.sql'
+  union all
+  select
+    'timer · a session cannot end before it started',
+    exists (select 1 from pg_constraint where conname = 'bookings_timer_order'),
+    'same migration'
+  union all
+  select
+    'lifecycle · status is text with a check, not an enum',
+    (select count(*) from information_schema.columns
+      where table_schema = 'public' and table_name = 'bookings'
+        and column_name = 'status' and data_type = 'text') = 1
+    and exists (select 1 from pg_constraint where conname = 'bookings_status_check'),
+    'run supabase/migrations/20261119090300_session_lifecycle.sql'
+  union all
+  select
+    'lifecycle · the phase timestamps are on the booking',
+    (select count(*) from information_schema.columns
+      where table_schema = 'public' and table_name = 'bookings'
+        and column_name in ('paid_at', 'completed_at', 'cancelled_at', 'cancel_reason', 'fee_kes')) = 5,
+    'same migration'
+  union all
+  select
+    'lifecycle · session_events exists, with RLS',
+    exists (select 1 from pg_tables where schemaname = 'public' and tablename = 'session_events')
+    and exists (select 1 from pg_class c join pg_namespace n on n.oid = c.relnamespace
+                where n.nspname = 'public' and c.relname = 'session_events' and c.relrowsecurity),
+    'same migration'
+  union all
+  select
+    'lifecycle · one trigger moves a session and records it',
+    exists (select 1 from pg_trigger where tgname = 'bookings_lifecycle' and not tgisinternal),
+    'same migration'
+  union all
+  select
+    'lifecycle · the move table is on the server',
+    exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+            where n.nspname = 'public' and p.proname in ('pf_transition_ok', 'pf_transition_actor', 'pf_actor_role')
+            group by n.nspname having count(*) = 3),
+    'same migration'
+  union all
+  select
+    'lifecycle · one function prices a session',
+    exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+            where n.nspname = 'public' and p.proname = 'pf_session_fee'),
+    'same migration'
+  union all
+  select
+    'payments · a row records how it was paid',
+    exists (select 1 from information_schema.columns
+            where table_schema = 'public' and table_name = 'payments' and column_name = 'mode')
+    and exists (select 1 from pg_constraint where conname = 'payments_mode_check'),
+    'same migration'
+  union all
+  select
+    'payments · the browser can only write a demo row',
+    exists (select 1 from pg_policies where tablename = 'payments' and policyname = 'payment demo insert')
+    and exists (select 1 from pg_trigger where tgname = 'payments_guard' and not tgisinternal),
+    'same migration'
+  union all
+  select
+    'payments · a success settles its session once',
+    exists (select 1 from pg_trigger where tgname = 'payments_settle' and not tgisinternal)
+    and exists (select 1 from pg_indexes where schemaname = 'public' and indexname = 'payments_paid_once'),
+    'same migration'
+  union all
+  select
+    'payments · the receipt is announced once, on insert as well as update',
+    exists (select 1 from pg_trigger where tgname = 'payment_notify' and not tgisinternal
+              and (tgtype & 4) = 4 and (tgtype & 16) = 16),
+    'same migration'
+  union all
+  select
+    'lesson · the four room tables exist with RLS on',
+    (select count(*) from pg_tables where schemaname = 'public'
+       and tablename in ('lesson_messages','lesson_notes','lesson_boards','lesson_hands')) = 4
+    and (select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace
+          where n.nspname = 'public'
+            and c.relname in ('lesson_messages','lesson_notes','lesson_boards','lesson_hands')
+            and c.relrowsecurity) = 4,
+    'run supabase/migrations/20261119090400_lesson_room.sql'
+  union all
+  select
+    'lesson · role comes from the database, and a stranger gets nothing',
+    exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+            where n.nspname = 'public' and p.proname = 'lesson_role' and p.prosecdef)
+    and exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+                where n.nspname = 'public' and p.proname = 'lesson_brief' and p.prosecdef),
+    'same migration'
+  union all
+  select
+    'lesson · a browser cannot insert a room row directly',
+    case when to_regclass('public.lesson_messages') is null then false
+         else not has_table_privilege('authenticated', 'public.lesson_messages', 'INSERT')
+              and not has_table_privilege('authenticated', 'public.lesson_boards', 'INSERT')
+              and not has_table_privilege('authenticated', 'public.lesson_notes', 'INSERT')
+              and not has_table_privilege('authenticated', 'public.lesson_hands', 'INSERT') end,
+    'same migration (it revokes the grants)'
+  union all
+  select
+    'lesson · clearing the board is tutor-only on the server',
+    exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+            where n.nspname = 'public' and p.proname = 'lesson_board_clear')
+    and exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+                where n.nspname = 'public' and p.proname = 'lesson_board_save'),
+    'same migration'
+  union all
+  select
+    'lesson · the room reads are granted, and only for the two people on it',
+    has_function_privilege('authenticated', 'public.lesson_state(bigint)', 'execute')
+    and has_function_privilege('authenticated', 'public.lesson_chat(bigint,text)', 'execute')
+    and exists (select 1 from pg_policies where tablename = 'lesson_messages' and policyname = 'lesson messages read'),
+    'same migration'
+  union all
+  select
+    'lesson · the settlement table exists, is guarded, and only the two of them can read it',
+    case when to_regclass('public.lesson_settlements') is null then false
+         else (select c.relrowsecurity from pg_class c
+                join pg_namespace n on n.oid = c.relnamespace
+               where n.nspname = 'public' and c.relname = 'lesson_settlements')
+              and exists (select 1 from pg_policies
+                          where tablename = 'lesson_settlements' and policyname = 'lesson settlement read')
+              and not has_table_privilege('authenticated', 'public.lesson_settlements', 'INSERT')
+    end,
+    'run supabase/migrations/20261119090500_lesson_settlement.sql'
+  union all
+  select
+    'lesson · extending, finishing and signing are functions, not table writes',
+    has_function_privilege('authenticated', 'public.lesson_extend(bigint,integer)', 'execute')
+    and has_function_privilege('authenticated', 'public.lesson_start(bigint)', 'execute')
+    and has_function_privilege('authenticated', 'public.lesson_finish(bigint,timestamptz)', 'execute')
+    and has_function_privilege('authenticated', 'public.lesson_settle_open(bigint)', 'execute')
+    and has_function_privilege('authenticated', 'public.lesson_sign(bigint,jsonb,text)', 'execute'),
+    'same migration'
+  union all
+  select
+    'lesson · the settlement is priced by the database, never by the browser',
+    exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+            where n.nspname = 'public' and p.proname = 'lesson_settle_open' and p.prosecdef)
+    and exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+                where n.nspname = 'public' and p.proname = 'lesson_sign' and p.prosecdef),
     'same migration'
 )
 select

@@ -639,6 +639,28 @@ ok("grade map starts empty", Object.keys(T.S.grades).length === 0);
 ok("no shortlist by default", Array.isArray(T.S.shortlist) && T.S.shortlist.length === 0);
 eq("default language is English", T.S.lang, "en");
 
+/* ---------- institutions: a real campus where we have one ----------
+   The rule the cards follow: a photograph only ever appears on the institution
+   it belongs to, and every photograph named in the data is actually on disk. */
+group("institution photographs");
+{
+  const data = fs.readFileSync(path.join(ROOT, "assets/js/data.js"), "utf8");
+  const photos = Array.from(data.matchAll(/photo: "(assets\/img\/inst\/[^"]+)"/g)).map((m) => m[1]);
+  ok("some institutions carry a photograph", photos.length >= 8, String(photos.length));
+  ok(
+    "every photograph named in the data is on disk",
+    photos.every((rel) => fs.existsSync(path.join(ROOT, rel))),
+    photos.filter((rel) => !fs.existsSync(path.join(ROOT, rel))).join(", ")
+  );
+  ok(
+    "and each one is only a few hundred KB",
+    photos.every((rel) => fs.statSync(path.join(ROOT, rel)).size < 400 * 1024)
+  );
+  const code = fs.readFileSync(path.join(ROOT, "assets/js/pages/institutions.js"), "utf8");
+  ok("the card uses the photograph when there is one", /i\.photo/.test(code) && /has-photo/.test(code));
+  ok("no photograph is invented for an institution that has none", !/placeholder|stockPhoto|randomPhoto/i.test(code));
+}
+
 /* ============================================================ */
 console.log("\n" + (failed ? "✗ " + failed + " failed, " + passed + " passed" : "✓ all " + passed + " checks passed"));
 if (failed) {

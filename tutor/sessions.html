@@ -3,7 +3,8 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#7c5cff" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#0e7357" />
     <title>Session log &amp; earnings — PathFinder Kenya</title>
     <meta
       name="description"
@@ -26,6 +27,9 @@
     />
     <link rel="stylesheet" href="../assets/css/style.css" />
     <link rel="stylesheet" href="../assets/css/app.css" />
+    <link rel="stylesheet" href="../assets/css/theme.css" />
+    <!-- light or dark, decided before the first paint — see the theme script -->
+    <script src="../assets/js/theme.js"></script>
   </head>
   <body data-page="tutor-sessions" data-root="../" data-tstab="sessions">
     <div class="app" id="appShell">
@@ -68,11 +72,13 @@
           <button class="userchip" id="userChip" aria-label="Your account"></button>
         </header>
         <main class="view active" id="viewBody">
-          <div class="page-head"><div>
-          <span class="eyebrow">Tutor workspace</span>
-          <h2 class="page-title" id="tsTitle">Session log &amp; earnings</h2>
-          <p class="page-sub" id="tsSub"></p>
-        </div></div>
+          <div class="page-head">
+            <div>
+              <span class="eyebrow">Tutor workspace</span>
+              <h2 class="page-title" id="tsTitle">Session log &amp; earnings</h2>
+              <p class="page-sub" id="tsSub"></p>
+            </div>
+          </div>
           <div class="ts-tabs" id="tsTabs"></div>
           <div id="tsBox" style="margin-top: 10px"></div>
         </main>
@@ -107,6 +113,8 @@
     <script src="../assets/js/supabase.js"></script>
     <script src="../assets/js/safety.js"></script>
     <script src="../assets/js/chat.js"></script>
+
+    <script src="../assets/js/session.js"></script>
     <script src="../assets/js/inbox.js"></script>
     <script src="../assets/js/onboarding.js"></script>
     <script src="../assets/js/cluster.js"></script>

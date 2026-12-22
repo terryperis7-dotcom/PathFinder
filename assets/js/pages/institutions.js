@@ -2,7 +2,7 @@
 /* ---------- Institutions ---------- */
 let instType = "";
 /* How the tabs and the header talk about the dataset. Every number below is
-   counted from PF_INST itself, so the page can never claim a total the list does
+   counted from the directory itself, so the page can never claim a total the list does
    not hold. */
 function instKind(i) {
   if (i.type === "Public University") return "public";
@@ -11,8 +11,8 @@ function instKind(i) {
   return "TVET";
 }
 function instCounts() {
-  const c = { all: PF_INST.length, public: 0, private: 0, college: 0, TVET: 0, detail: 0 };
-  PF_INST.forEach((i) => {
+  const c = { all: pfInstRows().length, public: 0, private: 0, college: 0, TVET: 0, detail: 0 };
+  pfInstRows().forEach((i) => {
     c[instKind(i)]++;
     if (Number(i.minPts) > 0) c.detail++;
   });
@@ -23,7 +23,13 @@ function instCounts() {
 function fillInstCounties() {
   const sel = $("#instCounty");
   if (!sel || sel.dataset.filled) return;
-  const list = [...new Set(PF_INST.map((i) => i.region).filter(Boolean))].sort();
+  const list = [
+    ...new Set(
+      pfInstRows()
+        .map((i) => i.region)
+        .filter(Boolean)
+    )
+  ].sort();
   sel.innerHTML =
     `<option value="">All counties (${list.length})</option>` + list.map((c) => `<option>${esc(c)}</option>`).join("");
   sel.dataset.filled = "1";
@@ -50,7 +56,7 @@ function renderInst() {
     f = $("#instField").value,
     cty = ($("#instCounty") && $("#instCounty").value) || "";
   const maxPts = Number(($("#instMax") && $("#instMax").value) || 48);
-  let list = PF_INST.filter((i) => {
+  let list = pfInstRows().filter((i) => {
     if (inShort && !S.shortlist.includes(i.id)) return false;
     /* the ceiling only hides institutions with a published cut-off above it —
        a TVET entry rule is not a cluster point and is never filtered out */
@@ -100,9 +106,9 @@ function renderInst() {
     shown.innerHTML =
       `Showing <b>${list.length}</b> of ${c.all} institutions` +
       (mine
-        ? ` · your strongest cluster is <b>${mine.toFixed(2)}/48</b>, which clears <b>${PF_INST.filter(
-            (i) => Number(i.minPts) && Number(i.minPts) <= mine
-          ).length}</b> of the published cut-offs`
+        ? ` · your strongest cluster is <b>${mine.toFixed(2)}/48</b>, which clears <b>${
+            pfInstRows().filter((i) => Number(i.minPts) && Number(i.minPts) <= mine).length
+          }</b> of the published cut-offs`
         : "");
   }
   renderCompareBar();
@@ -118,6 +124,111 @@ function instPtsPct(pts) {
   if (!pts) return 0;
   return Math.max(0, Math.min(100, Math.round(((Number(pts) - 24) / 24) * 100)));
 }
+/* the crest has to survive a two-letter code and an eight-letter one: the box
+   is fixed and the type is chosen from the length, so "KU" and "KAG EAST" both
+   sit inside it without spilling or shrinking to nothing */
+function instCrestSize(code) {
+  const n = String(code || "").length;
+  if (n <= 2) return "xl";
+  if (n <= 3) return "l";
+  if (n <= 5) return "m";
+  return "s";
+}
+
+/* The cover band. Where there is a real photograph of that campus it is used —
+   a picture of a different university would be a small lie on every card, so a
+   photo only ever appears on the institution it belongs to. The rest keep the
+   drawn band: the institution's own colour, a low sun and two ridges, varied by
+   a hash of the id so a grid of them is not one wallpaper repeated. */
+function instPhotoRoot() {
+  try {
+    return (document.body && document.body.dataset.root) || "";
+  } catch (e) {
+    return "";
+  }
+}
+function instCoverHTML(i) {
+  if (i && i.photo) {
+    return `<div class="inst-cover has-photo" style="--c:${esc(i.color)}">
+      <img src="${instPhotoRoot()}${esc(i.photo)}" alt="${esc(i.name)} campus" loading="lazy" decoding="async">
+      <span class="inst-crest is-${instCrestSize(i.code)}">${esc(i.code)}</span>
+      <span class="inst-cover-tag">${esc(i.type)}</span>
+    </div>`;
+  }
+  return `<div class="inst-cover is-art" style="--c:${esc(i.color)}" role="img" aria-label="Illustration of a campus for ${esc(
+    i.name
+  )} — no photograph of this campus is held">
+    ${instSceneSVG(i)}
+    <span class="inst-crest is-${instCrestSize(i.code)}">${esc(i.code)}</span>
+    <span class="inst-cover-tag">${esc(i.type)}</span>
+  </div>`;
+}
+
+/* The drawn cover, in place of a photograph nobody has released. It is a scene
+   per listing, not a tint: sky, sun, two hills, three blocks with windows and a
+   few trees, deterministic from the id so a card never changes between visits.
+   It says "campus" without pretending to be one — the aria-label says so, and
+   the model does not title it as this campus. */
+function instSceneSVG(i) {
+  const key = String(i.id || i.code || "x");
+  let seed = 0;
+  for (let k = 0; k < key.length; k++) seed = (seed * 31 + key.charCodeAt(k)) % 100000;
+  const rnd = (n) => {
+    const x = Math.sin(seed * 0.017 + n * 12.9898) * 43758.5453;
+    return x - Math.floor(x);
+  };
+  const W = 320,
+    H = 132,
+    ground = 132;
+  const sunX = 34 + rnd(1) * 250,
+    sunY = 20 + rnd(2) * 22,
+    sunR = 9 + rnd(3) * 8;
+  const backH = 62 + rnd(4) * 16,
+    frontH = 84 + rnd(5) * 14;
+  /* three blocks, tallest in the middle: reads as a campus from across a quad */
+  const blocks = [0, 1, 2].map((n) => {
+    const w = 34 + rnd(10 + n) * 26;
+    const h = 34 + rnd(20 + n) * 40;
+    const x = 22 + n * 92 + rnd(30 + n) * 16;
+    const y = ground - 14 - h;
+    const cols = Math.max(2, Math.round(w / 13));
+    const rows = Math.max(2, Math.round(h / 15));
+    let win = "";
+    for (let c = 0; c < cols; c++)
+      for (let r = 0; r < rows; r++)
+        win += `<rect x="${(x + 5 + c * ((w - 10) / cols)).toFixed(1)}" y="${(y + 6 + r * ((h - 12) / rows)).toFixed(1)}" width="${Math.max(
+          2,
+          ((w - 10) / cols) * 0.52
+        ).toFixed(1)}" height="${Math.max(2, ((h - 12) / rows) * 0.44).toFixed(1)}" rx="0.8"/>`;
+    return `<g fill="rgba(255,255,255,.42)"><rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(
+      1
+    )}" rx="2"/></g>
+      <g fill="rgba(10,22,17,.34)">${win}</g>`;
+  });
+  const trees = [0, 1, 2, 3].map((n) => {
+    const x = 12 + rnd(40 + n) * 296;
+    const r = 6 + rnd(50 + n) * 7;
+    const y = ground - 16 - rnd(60 + n) * 10;
+    return `<g><rect x="${(x - 1).toFixed(1)}" y="${(y + r * 0.6).toFixed(1)}" width="2" height="${
+      10 + r.toFixed(1)
+    }" fill="rgba(6,16,12,.34)"/><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${r.toFixed(
+      1
+    )}" fill="rgba(255,255,255,.26)"/></g>`;
+  });
+  return `<svg class="inst-art" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false">
+    <circle cx="${sunX.toFixed(1)}" cy="${sunY.toFixed(1)}" r="${sunR.toFixed(1)}" fill="rgba(255,255,255,.22)"/>
+    <path d="M0 ${backH.toFixed(1)} Q 80 ${(backH - 22).toFixed(1)} 168 ${backH.toFixed(1)} T 320 ${(backH - 8).toFixed(
+      1
+    )} V${H} H0Z" fill="rgba(255,255,255,.1)"/>
+    ${blocks.join("")}
+    ${trees.join("")}
+    <path d="M0 ${frontH.toFixed(1)} Q 96 ${(frontH - 16).toFixed(1)} 190 ${frontH.toFixed(1)} T 320 ${(
+      frontH - 6
+    ).toFixed(1)} V${H} H0Z" fill="rgba(4,14,10,.34)"/>
+    <rect x="0" y="${(H - 16).toFixed(1)}" width="${W}" height="16" fill="rgba(3,12,8,.42)"/>
+  </svg>`;
+}
+
 function instCardHTML(i) {
   const star = S.shortlist.includes(i.id),
     cmp = S.compare.includes(i.id),
@@ -126,13 +237,17 @@ function instCardHTML(i) {
   const pts = Number(i.minPts) || 0;
   const progs = (i.progs || []).slice(0, 4);
   const where = [i.region, i.town && i.town !== i.region ? i.town : ""].filter(Boolean).join(" · ");
-  return `<div class="card inst-card inst-card-3">
+  /* the card is one hit area: the whole thing opens the details, except for the
+     controls inside it, which keep doing their own job */
+  return `<div class="card inst-card inst-card-3" data-detail="${esc(i.id)}" tabindex="0" role="group" aria-label="${esc(
+    i.name
+  )} — press Enter for details">
+    ${instCoverHTML(i)}
     <div class="inst-top">
-      <div class="inst-logo" style="background:linear-gradient(135deg,${i.color},${i.color}cc)">${esc(i.code)}</div>
       <div class="inst-id"><h3>${esc(i.name)}</h3>
-        <div class="inst-meta"><span class="chip ${tc}">${esc(i.type)}</span><span class="chip">${ic("i-pin", "sm")} ${esc(where || "Kenya")}</span>${i.field ? `<span class="chip">${esc(i.field)}</span>` : ""}${i.chartered ? `<span class="chip">${ic("i-award", "sm")} ${i.chartered}</span>` : ""}</div>
+        <div class="inst-meta"><span class="chip">${ic("i-pin", "sm")} ${esc(where || "Kenya")}</span>${i.field ? `<span class="chip">${esc(i.field)}</span>` : ""}${i.chartered ? `<span class="chip">${ic("i-award", "sm")} ${esc(i.chartered)}</span>` : ""}</div>
       </div>
-      <button class="star-btn${star ? " on" : ""}" data-star="${i.id}" aria-label="Shortlist ${esc(i.name)}">${ic("i-star")}</button>
+      <button class="star-btn${star ? " on" : ""}" data-star="${i.id}" aria-label="Shortlist ${esc(i.name)}" aria-pressed="${star ? "true" : "false"}">${ic("i-star")}</button>
     </div>
     ${
       pts
@@ -160,6 +275,7 @@ function instCardHTML(i) {
     </div>
   </div>`;
 }
+
 function renderCompareBar() {
   const bar = $("#compareBar");
   /* the explorer is a page of its own now, so the view host is #viewBody */
@@ -172,19 +288,19 @@ function renderCompareBar() {
   $("#cmpCount").textContent = S.compare.length + " selected";
   $("#cmpNames").textContent = S.compare
     .map((id) => {
-      const i = PF_INST.find((x) => x.id === id);
+      const i = pfInstOne(id);
       return i ? i.code : "";
     })
     .join(" · ");
   $("#cmpGo").disabled = S.compare.length < 2;
 }
 function instDetail(id) {
-  const i = PF_INST.find((x) => x.id === id);
+  const i = pfInstOne(id);
   if (!i) return;
   const pts = Number(i.minPts) || 0;
   const star = S.shortlist.includes(i.id);
   openModal(
-    `<div class="inst-detail-head"><div class="inst-logo" style="background:linear-gradient(135deg,${i.color},${i.color}cc)">${esc(i.code)}</div>
+    `<div class="inst-detail-head"><div class="inst-logo is-${instCrestSize(i.code)}" style="background:linear-gradient(135deg,${i.color},${i.color}cc)">${esc(i.code)}</div>
       <div style="flex:1;min-width:0"><h3 style="font-size:20px">${esc(i.name)}</h3>
         <div class="inst-meta"><span class="chip lime">${esc(i.type)}</span><span class="chip">${ic("i-pin", "sm")} ${esc(
           [i.region, i.town && i.town !== i.region ? i.town : ""].filter(Boolean).join(" · ") || "Kenya"
@@ -230,7 +346,7 @@ function instDetail(id) {
     });
 }
 function openCompare() {
-  const list = S.compare.map((id) => PF_INST.find((x) => x.id === id)).filter(Boolean);
+  const list = S.compare.map((id) => pfInstOne(id)).filter(Boolean);
   const rows = [
     ["Type", "type"],
     ["Region", "region"],
@@ -240,7 +356,7 @@ function openCompare() {
     ["Funding", "funding"]
   ];
   openModal(
-    `<div style="display:flex;align-items:center;gap:10px;margin-bottom:14px"><h3 style="font-size:20px">Compare</h3><button class="modal-x" data-close style="margin-left:auto">${ic("i-x")}</button></div><div style="display:grid;grid-template-columns:repeat(${list.length},1fr);gap:12px" class="cmp-grid">${list.map((i) => `<div style="border:1px solid var(--line);border-radius:16px;padding:14px;min-width:0"><div style="display:flex;gap:10px;align-items:center;margin-bottom:10px"><div class="inst-logo" style="width:40px;height:40px;flex-basis:40px;font-size:11px;border-radius:11px;background:linear-gradient(135deg,${i.color},${i.color}cc)">${esc(i.code)}</div><b style="font-family:var(--font-d);font-size:13.5px;line-height:1.2">${esc(i.name)}</b></div>${rows.map((r) => `<div class="cmp-cell"><span>${r[0]}</span><b>${esc(i[r[1]])}</b></div>`).join("")}</div>`).join("")}</div><style>@media(max-width:760px){.cmp-grid{grid-template-columns:1fr !important}}</style>`
+    `<div style="display:flex;align-items:center;gap:10px;margin-bottom:14px"><h3 style="font-size:20px">Compare</h3><button class="modal-x" data-close style="margin-left:auto">${ic("i-x")}</button></div><div style="display:grid;grid-template-columns:repeat(${list.length},1fr);gap:12px" class="cmp-grid">${list.map((i) => `<div style="border:1px solid var(--line);border-radius:16px;padding:14px;min-width:0"><div style="display:flex;gap:10px;align-items:center;margin-bottom:10px"><div class="inst-logo is-${instCrestSize(i.code)}" style="width:40px;height:40px;flex-basis:40px;border-radius:11px;background:linear-gradient(135deg,${i.color},${i.color}cc)">${esc(i.code)}</div><b style="font-family:var(--font-d);font-size:13.5px;line-height:1.2">${esc(i.name)}</b></div>${rows.map((r) => `<div class="cmp-cell"><span>${r[0]}</span><b>${esc(i[r[1]])}</b></div>`).join("")}</div>`).join("")}</div><style>@media(max-width:760px){.cmp-grid{grid-template-columns:1fr !important}}</style>`
   );
 }
 /* The list can be eighty-odd cards: wait for the typist to pause, and let the
@@ -272,8 +388,19 @@ $("#instList").addEventListener("click", (e) => {
     toast(S.shortlist.includes(id) ? "Added to shortlist" : "Removed", "i-star");
     return;
   }
+  /* anything inside the card except its own controls opens the details — the
+     Details button is a control that means the same thing */
+  const ctrl = e.target.closest("button, a, input, label, select");
+  if (ctrl && !ctrl.hasAttribute("data-detail")) return;
   const d = e.target.closest("[data-detail]");
   if (d) instDetail(d.dataset.detail);
+});
+$("#instList").addEventListener("keydown", (e) => {
+  if (e.key !== "Enter" && e.key !== " ") return;
+  const card = e.target.closest(".inst-card[data-detail]");
+  if (!card || e.target !== card) return;
+  e.preventDefault();
+  instDetail(card.dataset.detail);
 });
 $("#instList").addEventListener("change", (e) => {
   const c = e.target.closest("[data-cmp]");

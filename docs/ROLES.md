@@ -39,24 +39,24 @@ reason.
 
 ## Tutor (`tutor/…`)
 
-| Capability                                                                                         | Where                             | Persists to                        |
-| -------------------------------------------------------------------------------------------------- | --------------------------------- | ---------------------------------- |
-| Accept / decline a request (messages the learner)                                                  | Overview · Requests               | `bookings`, `messages`             |
-| See every learner and their next session                                                           | My students                       | `bookings`                         |
-| Open / close the 35 weekly slots learners can request                                              | Availability                      | `availability`                     |
-| **Mark a session complete** → timestamp + ledger row                                               | Session log                       | `bookings`, `session_log`          |
-| **Earnings ledger**: value at the published rate, last 7 days, CSV                                 | Session log                       | `session_log`                      |
-| **Submit verification evidence** for a missing check                                               | Verification                      | `verify_submissions`               |
-| Read the four-check state learners see                                                             | Verification                      | `verify_checks`                    |
-| Rate estimator (rate × hours × 4)                                                                  | Overview                          | `S.tutorRate`                      |
-| **Your inbox** — each learner who booked you + PathFinder team threads                             | Messages                          | `messages`, `threads`              |
-| **Report a learner** — from the request card, student list or inbox                                | Overview · My students · Messages | `reports`                          |
-| Read a thread while restricted; the composer explains why it refuses                               | Messages                          | `restricted`                       |
-| **Tutor safety check** — identity, phone, the four papers (skippable), conduct document, signature | Safety check                      | `onboarding`, `verify_submissions` |
-| Camera or file avatar, separate from every other account                                           | Verification · My profile         | `profiles`                         |
-| Bell: new requests, slot changes, reviews, suspensions                                             | Every page                        | `notifications`                    |
+| Capability                                                                                                                     | Where                             | Persists to                        |
+| ------------------------------------------------------------------------------------------------------------------------------ | --------------------------------- | ---------------------------------- |
+| Accept / decline a request (messages the learner)                                                                              | Overview · Requests               | `bookings`, `messages`             |
+| See every learner and their next session                                                                                       | My students                       | `bookings`                         |
+| Open / close the 35 weekly slots learners can request                                                                          | Availability                      | `availability`                     |
+| **Take the session call** — the clock starts on the first join, nowhere else                                                   | The call (`lesson/?b=`)           | `bookings.started_at`              |
+| **Earnings ledger**: value at the published rate, the minutes the call used, last 7 days, CSV — and one door into each session | Session log                       | `bookings`, `session_log`          |
+| **Submit verification evidence** for a missing check                                                                           | Verification                      | `verify_submissions`               |
+| Read the four-check state learners see                                                                                         | Verification                      | `verify_checks`                    |
+| Rate estimator (rate × hours × 4)                                                                                              | Overview                          | `S.tutorRate`                      |
+| **Your inbox** — each learner who booked you + PathFinder team threads                                                         | Messages                          | `messages`, `threads`              |
+| **Report a learner** — from the request card, student list or inbox                                                            | Overview · My students · Messages | `reports`                          |
+| Read a thread while restricted; the composer explains why it refuses                                                           | Messages                          | `restricted`                       |
+| **Tutor safety check** — identity, phone, the four papers (skippable), conduct document, signature                             | Safety check                      | `onboarding`, `verify_submissions` |
+| Camera or file avatar, separate from every other account                                                                       | Verification · My profile         | `profiles`                         |
+| Bell: new requests, slot changes, reviews, suspensions                                                                         | Every page                        | `notifications`                    |
 
-## Admin (`admin/…`, nine tabs)
+## Admin (`admin/…`, ten tabs)
 
 | Capability                                                              | Where                     | Persists to                           |
 | ----------------------------------------------------------------------- | ------------------------- | ------------------------------------- |
@@ -64,7 +64,7 @@ reason.
 | Approve / decline / hold / reopen a learning request                    | Requests                  | `bookings`                            |
 | Masked contact, reveal per row (logged)                                 | Requests                  | `admin_actions`                       |
 | Search + status filters (survive navigation)                            | Requests · Users · Safety | `S.adQ` / `S.adFilter`                |
-| Role change per account, remove account (two-tap), CSV export           | Users & roles             | `profiles`                            |
+| **Ban / unban** an account (one tap, logged), remove a device-only account (two taps), CSV export | Users & roles | `profiles.suspended`, `admin_actions` |
 | Record / revoke each verification check, with submitted evidence inline | Users & roles → Verify    | `verify_checks`                       |
 | Approve / reject a tutor application with a stored decision             | Users & roles             | `tutor_applications`                  |
 | **Resolve a report with a written outcome** the learner receives        | Safety                    | `reports.resolution`, `notifications` |
@@ -78,16 +78,47 @@ reason.
 
 ---
 
+## The session lifecycle, and who moves it
+
+A session is one row in `bookings`, and its `status` **is** its phase. Nothing
+compares a status string anywhere else: the browser reads `pfPhase(booking)`, the
+database validates every change with `pf_transition_ok` / `bookings_lifecycle`, and
+the edge functions ask `canTransition()`.
+
+```
+Requested ──tutor──▶ Confirmed ──either──▶ Running ──either──▶ Ended ──payment──▶ Paid ──tutor──▶ Completed
+    │                    │                     │
+    ├─learner─▶ Cancelled ├─either─▶ Cancelled  ├─either─▶ Cancelled
+    └─tutor──▶ Declined   └─either─▶ Ended (the session happened, billed at the agreed length)
+```
+
+| Move                            | Who                  | What it means                                         |
+| ------------------------------- | -------------------- | ----------------------------------------------------- |
+| `Requested → Confirmed`         | tutor                | accepted, and the length is agreed                    |
+| `Requested → Declined`          | tutor                | declined, nothing is charged                          |
+| `Requested → Cancelled`         | learner              | withdrawn before the tutor answered                   |
+| `Confirmed → Running`           | either               | the clock starts, on both screens                     |
+| `Confirmed → Ended`             | either               | finished without a clock: billed at the agreed length |
+| `Running → Ended`               | either               | the clock stops; the fee follows the minutes used     |
+| `Ended → Paid`                  | the payments trigger | a success settles the session, once                   |
+| `Ended/Paid → Completed`        | tutor                | the lesson is closed and reviewable                   |
+| `Confirmed/Running → Cancelled` | either               | nothing is charged                                    |
+
+Every change writes a row to `session_events` (who, from, to, fee) and a
+notification for the other person. A request the admin console puts "in review" is
+still `Requested` — review is a flag, not a phase.
+
 ## Deliberately not built (and why)
 
-| Not built                         | Why                                                                                                                                                                                                                            |
-| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Payments, payouts, commissions    | A learner pays a confirmed session by M-Pesa (Daraja). The money reaches one paybill: tutors are not paid out by the app, nothing is held in escrow, and PathFinder takes no commission. Refunds are a manual M-Pesa reversal. |
-| Email or SMS notifications        | A static build has no mail server. The composer says delivery is device-local. Connecting an edge function + provider is documented in `supabase/README.md`.                                                                   |
-| File uploads for certificates     | Evidence is a **reference** the reviewer checks; uploading ID documents without a storage bucket, retention policy and consent flow would be worse than not collecting them.                                                   |
-| Impersonation / "view as learner" | An admin must never read learner marks; the console head says so and no route exists.                                                                                                                                          |
-| Automatic bans                    | Suspension is a decision a named admin records, and it is logged.                                                                                                                                                              |
-| Bulk role changes                 | A one-tap bulk promote is how a pilot leaks admin rights.                                                                                                                                                                      |
+| Not built                         | Why                                                                                                                                                                                                                                                                                  |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Payments, payouts, commissions    | A learner pays an ended session by M-Pesa (Daraja), or in the demo simulator where Daraja is not configured. The money reaches one paybill: tutors are not paid out by the app, nothing is held in escrow, and PathFinder takes no commission. Refunds are a manual M-Pesa reversal. |
+| Email or SMS notifications        | A static build has no mail server. The composer says delivery is device-local. Connecting an edge function + provider is documented in `supabase/README.md`.                                                                                                                         |
+| File uploads for certificates     | Evidence is a **reference** the reviewer checks; uploading ID documents without a storage bucket, retention policy and consent flow would be worse than not collecting them.                                                                                                         |
+| Impersonation / "view as learner" | An admin must never read learner marks; the console head says so and no route exists.                                                                                                                                                                                                |
+| Automatic bans                    | Suspension is a decision a named admin records, and it is logged.                                                                                                                                                                                                                    |
+| Changing a role at all            | A role is set at registration and is permanent. The console shows it as a chip and says why: a role is what unlocks the data behind it, so promotion is not a button an admin can press by mistake — a tutor registers again as a tutor.                                                   |
+| Bulk role changes                 | A one-tap bulk promote is how a pilot leaks admin rights.                                                                                                                                                                                                                            |
 
 ## Where the capabilities live in code
 

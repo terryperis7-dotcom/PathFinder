@@ -117,10 +117,22 @@ function fundWireCalc() {
 const FUND_CHECK = [
   { k: "index", t: "KCSE index number and year", d: "Printed on your result slip — the number KUCCPS matches you by." },
   { k: "id", t: "National ID or birth certificate", d: "The name must match the one on your KCSE registration." },
-  { k: "bank", t: "Bank account or mobile money in your name", d: "HELB pays into an account held by the student, not a parent." },
-  { k: "household", t: "Household income evidence", d: "Payslips, a letter from the chief, or a death certificate where it applies." },
+  {
+    k: "bank",
+    t: "Bank account or mobile money in your name",
+    d: "HELB pays into an account held by the student, not a parent."
+  },
+  {
+    k: "household",
+    t: "Household income evidence",
+    d: "Payslips, a letter from the chief, or a death certificate where it applies."
+  },
   { k: "admission", t: "Admission letter or KUCCPS placement", d: "The programme and the year both have to be on it." },
-  { k: "portal", t: "Account on the HEF and HELB portals", d: "Two separate portals, one for the band and one for the loan." }
+  {
+    k: "portal",
+    t: "Account on the HEF and HELB portals",
+    d: "Two separate portals, one for the band and one for the loan."
+  }
 ];
 function fundCheckHTML() {
   S.hefCheck = S.hefCheck || {};

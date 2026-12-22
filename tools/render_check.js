@@ -40,7 +40,13 @@ function run(page) {
       const m = e.message || String(e);
       if (!/Not implemented/.test(m)) errs.push("jsdomError: " + m.slice(0, 400));
     });
-    vc.on("error", (...a) => errs.push("console.error: " + a.map(String).join(" ").slice(0, 400)));
+    vc.on("error", (...a) => {
+      const line = a.map(String).join(" ");
+      /* jsdom has no camera or microphone stack. The Agora SDK says so loudly on
+         load; that is the environment talking, not the page. */
+      if (/Agora-SDK/.test(line) && /(enumerateDevices|mediaDevices|getUserMedia|NOT_SUPPORTED)/.test(line)) return;
+      errs.push("console.error: " + line.slice(0, 400));
+    });
     let dom;
     try {
       dom = new JSDOM(build(page), {
@@ -61,7 +67,10 @@ function run(page) {
         const el = d.querySelector(sel);
         if (el && !el.innerHTML.trim()) notes.push(label + " empty");
       };
-      if (!d.getElementById("pf-icons")) notes.push("icon sprite missing");
+      /* a standalone page (data-standalone on <body>) draws its own sprite */
+      const standalone = Boolean(d.querySelector('body[data-standalone="1"]'));
+      if (!d.getElementById("pf-icons") && !(standalone && d.querySelector("svg symbol")))
+        notes.push("icon sprite missing");
       if (d.querySelector("#snav")) need("#snav", "sidebar nav");
       if (d.querySelector("#userChip")) need("#userChip", "user chip");
       if (d.querySelector("#crumb")) need("#crumb", "crumb");

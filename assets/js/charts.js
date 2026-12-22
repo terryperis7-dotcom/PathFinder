@@ -85,9 +85,9 @@ function pfLineChart(pts, opt) {
   return `<div class="gchart">
     <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(opt.alt || "Progress chart")}" preserveAspectRatio="xMidYMid meet">
       <defs><linearGradient id="${uid}" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0%" stop-color="${opt.colour || "#7c5cff"}" stop-opacity=".42"/>
-        <stop offset="70%" stop-color="${opt.colour || "#7c5cff"}" stop-opacity=".08"/>
-        <stop offset="100%" stop-color="${opt.colour || "#7c5cff"}" stop-opacity="0"/>
+        <stop offset="0%" stop-color="${opt.colour || "#0e7357"}" stop-opacity=".42"/>
+        <stop offset="70%" stop-color="${opt.colour || "#0e7357"}" stop-opacity=".08"/>
+        <stop offset="100%" stop-color="${opt.colour || "#0e7357"}" stop-opacity="0"/>
       </linearGradient></defs>
       ${grid}${tgt}
       ${area ? `<path class="gc-area" d="${area}" fill="url(#${uid})"/>` : ""}
@@ -112,7 +112,7 @@ function pfDonut(segments, opt) {
   const total = rows.reduce((a, s) => a + s.value, 0);
   const R = 62,
     C = 2 * Math.PI * R;
-  const palette = ["#7c5cff", "#22c58b", "#ffb020", "#5aa9ff", "#f472b6", "#a78bfa"];
+  const palette = ["#0e7357", "#22c58b", "#ffb020", "#5aa9ff", "#f472b6", "#7c5cff"];
   let offset = 0;
   const arcs = rows
     .map((s, i) => {
@@ -145,4 +145,3 @@ function pfDonut(segments, opt) {
       .join("")}</div>
   </div>`;
 }
-

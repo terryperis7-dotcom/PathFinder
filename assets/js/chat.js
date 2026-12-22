@@ -79,7 +79,13 @@ function pfChatMsgs() {
   }
   S.msgs = S.msgs || {};
   if (!S.msgs[PF_CHAT.bid]) S.msgs[PF_CHAT.bid] = [];
-  return S.msgs[PF_CHAT.bid];
+  /* a conversation is a person: read every session's rows with them, oldest
+     first. Only the write target is the booking in hand. */
+  const ids = PF_CHAT.bids && PF_CHAT.bids.length ? PF_CHAT.bids : [PF_CHAT.bid];
+  if (ids.length === 1) return S.msgs[PF_CHAT.bid];
+  const all = [];
+  ids.forEach((id) => (S.msgs[id] || []).forEach((m) => all.push(m)));
+  return all.sort((a, b) => (a.ts || 0) - (b.ts || 0));
 }
 function pfChatMine(m) {
   if (!PF_CHAT || !m) return false;
@@ -116,12 +122,21 @@ function pfChatLinkHTML(m) {
   if (!web) return `<span class="msg-link">${inner}<span class="ml-a">Sent</span></span>`;
   return `<a class="msg-link" href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">${inner}<span class="ml-a">${ic("i-ext", "sm")}</span></a>`;
 }
+/* The bubble carries the hour only: the day divider above it says which day, so
+   repeating the date under every bubble would say it eleven times. */
+function pfChatWhen(ts) {
+  return new Date(ts || Date.now()).toLocaleTimeString([], {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false
+  });
+}
 function pfChatMsgHTML(m) {
   if (!m) return "";
   if (m.from === "sys") return `<div class="msg sys">${ic("i-shield", "sm")} ${esc(m.text || "")}</div>`;
   const mine = pfChatMine(m);
   const who = mine ? "You" : PF_CHAT.kind === "team" ? "PathFinder team" : PF_CHAT.otherName;
-  const time = new Date(m.ts || Date.now()).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const time = pfChatWhen(m.ts);
   const body = [
     m.doc ? pfChatDocHTML(m) : "",
     m.link ? pfChatLinkHTML(m) : "",
@@ -138,11 +153,32 @@ function pfChatPreview(m) {
   if (m.link) return (m.text ? m.text + " · " : "") + "Link · " + (m.link.host || m.link.label || m.link.url || "");
   return m.text || "";
 }
+/* A day divider, so a thread that reaches back a month reads as a diary rather
+   than one long afternoon. */
+function pfChatDayLabel(ts) {
+  const d = new Date(ts || Date.now());
+  const now = new Date();
+  if (d.toDateString() === now.toDateString()) return "Today";
+  const yest = new Date(now.getTime() - 864e5);
+  if (d.toDateString() === yest.toDateString()) return "Yesterday";
+  const day = d.getDate() + " " + d.toLocaleDateString([], { month: "short" });
+  return d.getFullYear() === now.getFullYear() ? day : day + " " + d.getFullYear();
+}
 function pfChatStreamHTML() {
   const msgs = pfChatMsgs();
   if (!msgs.length)
     return `<p class="ms-hint">${ic("i-chat", "sm")} No messages yet — say hello, or send the first document.</p>`;
-  return msgs.map(pfChatMsgHTML).join("");
+  let out = "";
+  let day = "";
+  msgs.forEach((m) => {
+    const d = new Date(m.ts || Date.now()).toDateString();
+    if (d !== day) {
+      day = d;
+      out += `<div class="ms-day"><span>${esc(pfChatDayLabel(m.ts))}</span></div>`;
+    }
+    out += pfChatMsgHTML(m);
+  });
+  return out;
 }
 function pfChatPaint() {
   const box = $("#chatMsgs");
@@ -190,12 +226,17 @@ function pfChatComposerHTML() {
 }
 function pfChatPanelHTML() {
   const restricted = pfRestrictedNow();
-  return `<div class="ms-safety">${ic("i-shield", "sm")} Filtered before sending — phone numbers, social handles, links to chat apps and abusive language are blocked, and the attempt is logged.</div>
+  return `<div class="ms-safety">${ic("i-shield", "sm")} Filtered before sending: no phone numbers, chat-app links or abuse — every attempt is logged.</div>
     <div class="chat-msgs ms-stream" id="chatMsgs" role="log" aria-label="Conversation"></div>
     ${
       restricted
         ? `<div class="ms-readonly">${typeof restrictedNotice === "function" ? restrictedNotice() : ""}</div>`
-        : `<div class="quick-chips" id="chatQuick">${pfChatQuickHTML()}</div>${pfChatComposerHTML()}`
+        : `${
+            /* Starters are for an empty conversation. Once somebody has written,
+               they are just clutter above the box — and they push the newest
+               bubble out of view. */
+            pfChatMsgs().length ? "" : `<div class="quick-chips" id="chatQuick">${pfChatQuickHTML()}</div>`
+          }${pfChatComposerHTML()}`
     }`;
 }
 
@@ -244,6 +285,9 @@ function pfChatPush(extra) {
   else entry.from = PF_CHAT.side === "tutor" ? "tutor" : "me";
   msgs.push(entry);
   save();
+  /* the conversation is no longer empty, so the starters go */
+  const quick = $("#chatQuick");
+  if (quick) quick.remove();
   pfChatPaint();
   return entry;
 }
@@ -379,19 +423,62 @@ function pfChatPageUrl(params) {
   const view = typeof meRole === "function" && meRole() === "tutor" ? "tutor-messages" : "messages";
   return typeof urlFor === "function" ? urlFor(view, params) : "../student/messages.html";
 }
+/* The strip across the top of a conversation: who you are talking to, what the
+   session is, and the single door that does something about it. The verbs are
+   the call's — join it, return to it, or settle the fee it produced. */
 function pfChatHeadHTML(o) {
   const o2 = o || {};
+  const act = o2.call
+    ? `<a class="btn btn-lime btn-sm ms-room" href="${esc(o2.call)}">${ic("i-video", "sm")} <span>${esc(o2.callLabel || "Join the call")}</span></a>`
+    : "";
   return `<div class="ms-head">
       ${o2.host ? `<button class="ms-back" id="msBack" type="button" aria-label="Back to messages">${ic("i-back", "sm")}</button>` : ""}
       <span class="ms-av">${o2.avatar || esc(initials(o2.name || "?"))}</span>
       <div class="ms-who"><b>${esc(o2.name || "Conversation")}</b>
-        <span>${esc(o2.sub || "")}${o2.status ? ` <span class="status-pill ${o2.status === "Confirmed" ? "conf" : o2.status === "Declined" ? "dec" : "req"}">${esc(o2.status)}</span>` : ""}</span>
+        <span>${esc(o2.sub || "")}${
+          o2.status
+            ? ` <span class="status-pill ${pfIs(o2, "Confirmed") ? "conf" : pfIsClosed(o2) ? "dec" : "req"}">${esc(
+                pfPhaseWord(pfPhase(o2))
+              )}</span>`
+            : ""
+        }</span>
       </div>
       <div class="ms-head-acts">
+        ${act}
         ${o2.report ? `<button class="btn btn-ghost btn-sm" data-chat-report type="button" title="${esc(o2.report)}" aria-label="${esc(o2.report)}">${ic("i-flag", "sm")}</button>` : ""}
         ${o2.host ? "" : `<button class="modal-x" data-close type="button" aria-label="Close">${ic("i-x")}</button>`}
       </div>
     </div>`;
+}
+
+/* Older sessions with the same person, folded into one line. A conversation
+   should not fill up with the paperwork of last month's lesson, but nothing is
+   deleted either: open the line and the history is there. */
+function pfChatHistoryHTML(bookings, current, side) {
+  const past = (bookings || []).filter((b) => !current || String(b.id) !== String(current.id));
+  if (!past.length) return "";
+  const row = (b) =>
+    `<li><span class="hist-when">${esc(
+      new Date(b.endedAt || b.startedAt || b.ts || Date.now()).toLocaleDateString("en-KE", {
+        day: "numeric",
+        month: "short"
+      })
+    )}</span>
+      <span class="hist-what">${esc(b.subject || "Session")}${
+        b.endedAt
+          ? ` · ${esc(String(Math.max(1, Math.round(((b.endedAt || 0) - (b.startedAt || b.endedAt || 0)) / 60000))))} min`
+          : ""
+      }</span>
+      <span class="chip ${pfIsPaid(b) ? "green" : pfIsClosed(b) ? "red" : "lav"}">${esc(
+        pfIsPaid(b) ? "Settled" : pfIsClosed(b) ? pfPhaseWord(pfPhase(b)) : pfPhaseWord(pfPhase(b))
+      )}</span></li>`;
+  return `<details class="ms-history">
+      <summary>${ic("i-clock", "sm")} ${past.length} earlier session${past.length === 1 ? "" : "s"} with this ${
+        side === "tutor" ? "learner" : "tutor"
+      }</summary>
+      <ul>${past.slice().reverse().map(row).join("")}</ul>
+      <a class="ms-history-all" href="${typeof urlFor === "function" ? urlFor("sessions") : "../student/sessions.html"}">See every session</a>
+    </details>`;
 }
 
 function openChat(bid, side, host) {
@@ -399,10 +486,22 @@ function openChat(bid, side, host) {
   const t = b && (PF_TUTORS || []).find((x) => x.id === b.tutorId);
   if (!b || !t) return;
   const tutorSide = side === "tutor";
+  /* every session with this one person, so the thread reads as one conversation
+     and the older sessions can be folded away underneath it */
+  /* the pair, and only the pair: a tutor never sees the sessions the learner
+     had with somebody else, and a learner never sees another learner's */
+  const withPerson = (S.bookings || [])
+    .filter((x) =>
+      tutorSide
+        ? x.tutorId === b.tutorId && (x.learner || "Learner") === (b.learner || "Learner")
+        : x.tutorId === b.tutorId && (!x.learner || !b.learner || x.learner === b.learner)
+    )
+    .sort((x, y) => (x.ts || 0) - (y.ts || 0));
   PF_CHAT = {
     kind: "booking",
     side: tutorSide ? "tutor" : "learner",
     bid: b.id,
+    bids: withPerson.map((x) => x.id),
     otherName: tutorSide ? b.learner || "Learner" : t.name,
     subject: b.subject || "Session",
     status: b.status || "Requested",
@@ -414,15 +513,30 @@ function openChat(bid, side, host) {
   });
   save();
   const pane = typeof host === "string" && !!host;
+  const call = typeof urlFor === "function" ? urlFor("lesson", { b: b.id }) : "";
+  const st = typeof pfSessState === "function" ? pfSessState(b) : "idle";
+  const callLabel =
+    st === "running" || st === "overtime" ? "Return to the call" : st === "ended" ? "Agree the fee" : "Join the call";
   const head = pfChatHeadHTML({
     host: pane,
     name: PF_CHAT.otherName,
-    sub: [PF_CHAT.subject, PF_CHAT.slot].filter(Boolean).join(" · "),
+    /* how many sessions sit behind this conversation is a fact worth keeping —
+       it lives in the header, where a messaging app puts what it knows about the
+       person, rather than in a chip on every row of the list */
+    sub: [PF_CHAT.subject, PF_CHAT.slot, withPerson.length > 1 ? withPerson.length + " sessions" : ""]
+      .filter(Boolean)
+      .join(" · "),
     status: PF_CHAT.status,
     avatar: tutorSide ? esc(initials(b.learner || "L")) : tutorAvatar(t, 40),
-    report: tutorSide ? "Report learner" : "Report tutor"
+    report: tutorSide ? "Report learner" : "Report tutor",
+    call: typeof pfIsClosed === "function" && pfIsClosed(b) ? "" : call,
+    callLabel
   });
-  const inner = `${head}${pfChatPanelHTML()}`;
+  /* what the session is doing, and the one door: the call owns the clock, so
+     nothing here offers to start or end it */
+  const strip = typeof pfSessStripHTML === "function" ? pfSessStripHTML(b, { door: false }) : "";
+  const history = pfChatHistoryHTML(withPerson, b, tutorSide ? "tutor" : "learner");
+  const inner = `${head}${strip}${history}${pfChatPanelHTML()}`;
   if (pane) {
     const el = $(host);
     if (!el) return;

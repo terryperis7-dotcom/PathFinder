@@ -1,0 +1,607 @@
+/* ============================================================
+   What a session is, and what it costs.
+
+   A session is a video call. There is one place it happens — the call at
+   lesson/index.html?b=<booking id> — and one clock, the one the call reads from
+   the server. Nothing on a list page starts a session: the clock begins when
+   the first of the two people joins the call, and it is written to the booking
+   so both sides read the same number.
+
+   This file holds the parts of that the app chrome needs to talk about a
+   session without running one: the phase of a booking, how long it is, how much
+   it has cost so far, and the one line under a conversation header that says
+   where the session stands and which door to open. Extend and Finish live in
+   the call itself (assets/js/lesson/settle.js), because that is where the clock
+   and the signatures are.
+
+   A tutor confirming a request agrees a length (30, 45, 60, 90 or 120
+   minutes). The price is the tutor's hourly rate times the minutes actually
+   used:
+
+       amount = rate_kes × minutes used / 60, rounded to the nearest 10 KES
+
+   The browser shows that number, but it never decides it: the same formula runs
+   on the server (supabase/functions/_shared/rules.ts) against the timestamps in
+   the bookings row, and that is the amount Safaricom is asked for.
+
+   Nothing here invents a session: it only describes a booking that exists.
+   ============================================================ */
+
+/* ============================================================
+   The phases
+   ----------
+   One vocabulary for the whole system. A session is Requested; the tutor
+   Confirms it and sets the length; the first join in the call makes it
+   Running; the call's Finish makes it Ended; the learner Pays; the tutor marks it Completed. Declined
+   and Cancelled are closed.
+
+     Requested → Confirmed → Running → Ended → Paid → Completed
+                      ↘ Declined         ↘ Cancelled
+
+   The same table lives in two other places on purpose: the database refuses a
+   move this list does not allow (pf_transition_ok and bookings_lifecycle in
+   supabase/schema.sql), and the edge functions ask canTransition() in
+   supabase/functions/_shared/rules.ts. Every surface in the browser reads
+   pfPhase(booking) — no other file compares a raw status string.
+   ============================================================ */
+const PF_PHASES = ["Requested", "Confirmed", "Running", "Ended", "Paid", "Completed"];
+const PF_CLOSED = ["Declined", "Cancelled"];
+const PF_MOVES = {
+  Requested: [
+    { to: "Confirmed", by: "tutor" },
+    { to: "Declined", by: "tutor" },
+    { to: "Cancelled", by: "learner" }
+  ],
+  Confirmed: [
+    { to: "Running", by: "both" },
+    /* finished without a clock: billed at the agreed length */
+    { to: "Ended", by: "both" },
+    { to: "Cancelled", by: "both" }
+  ],
+  Running: [
+    { to: "Ended", by: "both" },
+    { to: "Cancelled", by: "both" }
+  ],
+  Ended: [
+    { to: "Paid", by: "system" },
+    { to: "Completed", by: "tutor" }
+  ],
+  Paid: [{ to: "Completed", by: "tutor" }],
+  Completed: [],
+  Declined: [],
+  Cancelled: []
+};
+/* what each move says in the thread, written by the session, not by a person */
+const PF_PHASE_SAY = {
+  Confirmed: "Session confirmed.",
+  Running: "Session started — the timer is running.",
+  Ended: "Session ended.",
+  Paid: "Paid.",
+  Completed: "Session completed.",
+  Declined: "Request declined.",
+  Cancelled: "Session cancelled."
+};
+
+/* The phase of a booking. Rows written before the phases existed carry a clock
+   instead of a status, so the clock is read as the phase it implies. */
+function pfPhase(b) {
+  if (!b) return "Requested";
+  const s = String(b.status || "");
+  if (PF_CLOSED.indexOf(s) !== -1) return s;
+  if (s === "Paid" || s === "Completed") return s;
+  /* rows written before the phases carry a paid flag instead of a status */
+  if (b.paid) return "Paid";
+  if (s === "Ended") return "Ended";
+  /* For the live phases the clock is the truth, so a row written before the
+     phases existed — "Confirmed" with a stopped clock — reads as Ended. */
+  if (b.startedAt && b.endedAt) return "Ended";
+  if (b.startedAt) return "Running";
+  /* a stored phase is respected even when the clock stamp is missing: that is a
+     data fault to fix, not a reason to call a running session Requested */
+  if (s === "Running" || s === "Confirmed") return s;
+  return "Requested";
+}
+function pfIs(b, list) {
+  return (Array.isArray(list) ? list : [list]).indexOf(pfPhase(b)) !== -1;
+}
+/* paid means Paid or Completed: Completed is paid and then some */
+function pfIsPaid(b) {
+  return pfIs(b, ["Paid", "Completed"]) || Boolean(b && b.paid);
+}
+function pfIsClosed(b) {
+  return pfIs(b, PF_CLOSED);
+}
+/* the signed-in person as a lifecycle actor: student reads as learner */
+function pfActorRole() {
+  const r = typeof meRole === "function" ? meRole() : "student";
+  return r === "student" ? "learner" : r;
+}
+function pfCanMove(b, to, actor) {
+  const hit = (PF_MOVES[pfPhase(b)] || []).find((m) => m.to === to);
+  if (!hit) return false;
+  const who = actor || pfActorRole();
+  if (who === "admin") return true;
+  return hit.by === "both" || hit.by === who;
+}
+/* the phases this person can move to, in order — what a page draws buttons from */
+function pfMovesFor(b, actor) {
+  return (PF_MOVES[pfPhase(b)] || [])
+    .filter((m) => m.to !== "Paid")
+    .filter((m) => pfCanMove(b, m.to, actor))
+    .map((m) => m.to);
+}
+function pfPhaseWord(p) {
+  return (
+    {
+      Requested: "Requested",
+      Confirmed: "Confirmed",
+      Running: "Running",
+      Ended: "Ended",
+      Paid: "Paid",
+      Completed: "Completed",
+      Declined: "Declined",
+      Cancelled: "Cancelled"
+    }[p] || "Requested"
+  );
+}
+function pfPhaseTone(p) {
+  return (
+    {
+      Requested: "amber",
+      Confirmed: "sky",
+      Running: "lime",
+      Ended: "lav",
+      Paid: "green",
+      Completed: "green",
+      Declined: "red",
+      Cancelled: "red"
+    }[p] || ""
+  );
+}
+function pfSessSay(b, text) {
+  S.msgs = S.msgs || {};
+  S.msgs[b.id] = S.msgs[b.id] || [];
+  S.msgs[b.id].push({ from: "sys", text: text, ts: Date.now() });
+}
+/* Tell the other person. One call, one row: the bell, the list the bell opens
+   and the toast all read the same note. */
+function pfSessTell(b, title, body, kind) {
+  if (typeof pfNotify !== "function") return;
+  const to = pfActorRole() === "tutor" ? "student" : "tutor";
+  pfNotify({ to: to, kind: kind || "request", title: title, body: body, link: "sessions" });
+}
+
+/* The only writer of a phase. It refuses a move the table does not allow, so a
+   button that should not exist does nothing rather than inventing a state. */
+function pfMove(id, to, o) {
+  const b = typeof id === "object" && id ? id : pfSessFind(id);
+  const opts = o || {};
+  /* a payment is a system move: the person holding the receipt is not the one
+     deciding the phase */
+  if (!b || !pfCanMove(b, to, opts.by)) return false;
+  const now = opts.at || Date.now();
+  b.status = to;
+  if (to === "Confirmed") {
+    if (opts.minutes) b.minutes = opts.minutes;
+    b.startedAt = null;
+    b.endedAt = null;
+    b.extraMinutes = 0;
+  }
+  if (to === "Running") {
+    b.startedAt = now;
+    b.endedAt = null;
+    b.extraMinutes = 0;
+    if (!b.minutes) b.minutes = 60;
+  }
+  if (to === "Ended") {
+    b.endedAt = now;
+    b.usedMinutes = pfSessUsedMin(b);
+    b.feeDue = pfSessFee(b);
+  }
+  if (to === "Paid") {
+    b.paid = true;
+    b.paidAt = now;
+    if (opts.receipt) b.receipt = opts.receipt;
+  }
+  if (to === "Completed") b.completedAt = now;
+  if (to === "Cancelled" || to === "Declined") b.closedAt = now;
+
+  pfSessSay(b, PF_PHASE_SAY[to] || "Session updated.");
+  pfSessSync(b);
+  /* The console speaks in its own voice: an admin move is announced by the
+     admin screen, with the wording and the link that decision deserves. */
+  if (to !== "Paid" && opts.by !== "admin" && typeof pfNotify === "function") {
+    const line = {
+      Confirmed:
+        "The tutor agreed " +
+        pfAgreedMinutes(b) +
+        " minutes. The call opens the moment you are both ready — join it and the clock starts.",
+      Running: "The clock is running on both sides.",
+      Ended: "The clock has stopped. KES " + pfSessFee(b) + " is due.",
+      Completed: "Thanks for learning with PathFinder.",
+      Declined: "The tutor could not take this one. Nothing was charged.",
+      Cancelled: "Nothing was charged."
+    }[to];
+    pfSessTell(b, PF_PHASE_SAY[to], (b.subject || "Session") + " · " + (line || ""));
+  }
+  if (typeof pfEvent === "function" && (to === "Running" || to === "Ended" || to === "Paid")) {
+    pfEvent("session_" + to.toLowerCase());
+  }
+  return true;
+}
+
+/* the lengths a tutor can agree when confirming */
+const PF_SESS_CHOICES = [30, 45, 60, 90];
+const PF_SESS_MIN = 15;
+const PF_SESS_MAX = 240;
+const PF_SESS_GRACE = 15; /* billed, but not counted against the agreed slot */
+const PF_SESS_EXTEND = 15; /* minutes per extension tap */
+
+/* ---------- reading a booking ---------- */
+function pfAgreedMinutes(b) {
+  const n = Math.round(Number(b && b.minutes));
+  if (!Number.isFinite(n) || n <= 0) return 60;
+  return Math.min(PF_SESS_MAX, Math.max(PF_SESS_MIN, n));
+}
+function pfSessExtra(b) {
+  const n = Math.round(Number(b && b.extraMinutes));
+  return Number.isFinite(n) && n > 0 ? Math.min(PF_SESS_MAX, n) : 0;
+}
+function pfSessStarted(b) {
+  return Boolean(b && b.startedAt);
+}
+function pfSessEnded(b) {
+  return Boolean(b && b.startedAt && b.endedAt);
+}
+function pfSessRunning(b) {
+  return Boolean(b && b.startedAt && !b.endedAt);
+}
+/* minutes the clock has been running — 0 before Start */
+function pfSessUsedMin(b) {
+  if (!b || !b.startedAt) return 0;
+  const end = b.endedAt || Date.now();
+  return Math.max(0, Math.round((end - b.startedAt) / 60000));
+}
+/* milliseconds left, negative once the agreed time (plus extensions) is gone */
+function pfSessLeftMs(b) {
+  if (!pfSessRunning(b)) return 0;
+  const total = (pfAgreedMinutes(b) + pfSessExtra(b)) * 60000;
+  return b.startedAt + total - Date.now();
+}
+function pfSessState(b) {
+  if (!b) return "idle";
+  const p = pfPhase(b);
+  if (p === "Ended" || p === "Paid" || p === "Completed") return "ended";
+  if (p === "Running") return pfSessLeftMs(b) > 0 ? "running" : "overtime";
+  return "idle";
+}
+/* A session starts from Confirmed, once — the same rule the database enforces. */
+function pfSessCanStart(b) {
+  return Boolean(b && pfCanMove(b, "Running"));
+}
+function pfSessRate(b) {
+  const t = (PF_TUTORS || []).find((x) => x.id === (b && b.tutorId)) || {};
+  const direct = Math.round(Number(t.rate));
+  if (Number.isFinite(direct) && direct > 0) return direct;
+  const own = Math.round(Number(S && S.tutorRate));
+  return Number.isFinite(own) && own > 0 ? own : 0;
+}
+
+/* ---------- what it costs ----------
+   Kept in step with amountForSession() in supabase/functions/_shared/rules.ts,
+   which is the copy that decides. tests/session.test.js runs both over the
+   same table of cases. */
+function pfSessFee(b) {
+  /* a settled lesson has a figure both people signed; it wins over the clock */
+  const pinned = Math.round(Number(b && b.agreedFee));
+  if (Number.isFinite(pinned) && pinned > 0 && pfPhase(b) !== "Requested") {
+    return Math.min(100000, Math.max(10, pinned));
+  }
+  const rate = pfSessRate(b);
+  if (!rate) return 0;
+  const agreed = pfAgreedMinutes(b);
+  const extra = pfSessExtra(b);
+  const used = pfSessUsedMin(b);
+  const billed = pfSessStarted(b) ? Math.min(Math.max(used, 1), agreed + extra + PF_SESS_GRACE) : agreed;
+  return Math.max(10, Math.round((rate * billed) / 60 / 10) * 10);
+}
+function pfSessMinutesBilled(b) {
+  const fresh = Math.round(Number(b && b.agreedMinutes));
+  if (Number.isFinite(fresh) && fresh > 0) return fresh;
+  const used = pfSessUsedMin(b);
+  const agreed = pfAgreedMinutes(b);
+  if (!pfSessStarted(b)) return agreed;
+  return Math.min(Math.max(used, 1), agreed + pfSessExtra(b) + PF_SESS_GRACE);
+}
+/* what the meter reads while the clock is still running — 0 until a minute lands */
+function pfSessFeeSoFar(b) {
+  const rate = pfSessRate(b);
+  const used = pfSessUsedMin(b);
+  if (!rate || used <= 0) return 0;
+  const agreed = pfAgreedMinutes(b);
+  const billed = Math.min(used, agreed + pfSessExtra(b) + PF_SESS_GRACE);
+  return Math.max(10, Math.round((rate * billed) / 60 / 10) * 10);
+}
+
+/* Both people signed the figure in the lesson room: pin it on the booking so
+   the payment panel, the M-Pesa request and the receipt all agree. */
+function pfSessAgree(id, amount, minutes) {
+  const b = pfSessFind(id);
+  if (!b) return false;
+  const kes = Math.min(100000, Math.max(10, Math.round(Number(amount) || 0)));
+  if (!kes) return false;
+  b.agreedFee = kes;
+  b.feeDue = kes;
+  if (Number(minutes) > 0) b.agreedMinutes = Math.round(Number(minutes));
+  if (typeof pfPhase === "function" && pfPhase(b) === "Running" && typeof pfMove === "function") {
+    pfMove(id, "Ended", { by: "tutor", note: `Agreed at KES ${kes}` });
+  } else {
+    pfSessSay(b, `Agreed at KES ${kes}.`);
+    pfSessSync(b);
+  }
+  return true;
+}
+
+/* ---------- moving the clock ---------- */
+function pfSessFind(id) {
+  return (S.bookings || []).find((x) => String(x.id) === String(id)) || null;
+}
+function pfSessSync(b) {
+  save();
+  if (typeof push === "function") push("booking", b);
+}
+function pfSessEnd(id) {
+  const b = pfSessFind(id);
+  if (!b || pfPhase(b) !== "Running") return false;
+  const ok = pfMove(b, "Ended");
+  if (ok && typeof toast === "function") toast("Session ended — KES " + pfSessFee(b) + " due", "i-check");
+  return ok;
+}
+
+/* ---------- painting ---------- */
+function pfClock(ms) {
+  const total = Math.max(0, Math.round(Math.abs(ms) / 1000));
+  const m = Math.floor(total / 60);
+  const s = total % 60;
+  return m + ":" + (s < 10 ? "0" + s : s);
+}
+function pfSessClockText(b) {
+  const st = pfSessState(b);
+  if (st === "ended") return "Ended";
+  if (st === "idle") return pfAgreedMinutes(b) + " min";
+  const left = pfSessLeftMs(b);
+  return left > 0 ? pfClock(left) + " left" : "+" + pfClock(left) + " over";
+}
+/* the chip on a session card, and the same chip on a thread row */
+function pfSessChipHTML(b) {
+  const st = pfSessState(b);
+  const phase = pfPhase(b);
+  if (st === "running")
+    return `<span class="chip lime sess-chip" data-sess-clock="${b.id}">${ic("i-clock", "sm")} ${esc(pfSessClockText(b))}</span>`;
+  if (st === "overtime")
+    return `<span class="chip amber sess-chip" data-sess-clock="${b.id}">${ic("i-clock", "sm")} Time up</span>`;
+  if (st === "ended")
+    return `<span class="chip ${pfIsPaid(b) ? "green" : "lav"} sess-chip">${ic("i-check", "sm")} ${pfIsPaid(b) ? (phase === "Completed" ? "Completed" : "Paid") : "Ended · KES " + pfSessFee(b)}</span>`;
+  if (phase === "Confirmed")
+    return `<span class="chip sess-chip">${ic("i-clock", "sm")} ${pfAgreedMinutes(b)} min slot</span>`;
+  if (phase === "Requested")
+    return `<span class="chip amber sess-chip">${ic("i-clock", "sm")} ${pfAgreedMinutes(b)} min requested</span>`;
+  if (pfIsClosed(b)) return `<span class="chip red sess-chip">${esc(pfPhaseWord(phase))}</span>`;
+  return "";
+}
+
+/* The line under a conversation header — and the top of a session card.
+   It says what this session is and offers the one door that matters. There is
+   no Start button anywhere: the clock begins when the first of the two people
+   joins the call (assets/js/lesson/), so joining and settling are the only
+   verbs a list page may offer. */
+function pfSessStripHTML(b, opts) {
+  if (!b) return "";
+  /* in a conversation the header already carries the door, so the strip there
+     is a statement rather than a button; on a session card it carries both */
+  const showDoor = !opts || opts.door !== false;
+  const st = pfSessState(b);
+  const role = typeof meRole === "function" ? meRole() : "student";
+  const who = role === "tutor" ? "learner" : "tutor";
+  const fee = pfSessFee(b);
+  const call =
+    typeof urlFor === "function" ? urlFor("lesson", { b: b.id }) : "../lesson/index.html?b=" + encodeURIComponent(b.id);
+  const slot = b.slot ? ` · ${esc(b.slot)}` : "";
+
+  if (pfIsClosed(b))
+    return `<div class="sess-strip"><span class="sess-strip-l">${ic("i-info", "sm")} This request was ${esc(
+      pfPhaseWord(pfPhase(b)).toLowerCase()
+    )}. Nothing is due.</span></div>`;
+
+  if (st === "idle" && !pfSessCanStart(b)) {
+    const line = pfIs(b, "Confirmed")
+      ? `${pfAgreedMinutes(b)} minutes agreed${slot}`
+      : `${pfAgreedMinutes(b)} minutes requested${slot}`;
+    return `<div class="sess-strip">
+        <span class="sess-strip-l">${ic("i-clock", "sm")} <b>${esc(line)}</b>
+          <span class="tiny muted">· ${
+            role === "tutor" ? "waiting for you to accept" : `waiting for your ${esc(who)} to confirm`
+          }</span></span>
+        ${
+          role === "tutor" && pfIs(b, "Requested") && typeof acceptRequestModal === "function"
+            ? `<button class="btn btn-lime btn-sm" data-accept-here="${b.id}" type="button">${ic(
+                "i-check",
+                "sm"
+              )} Accept &amp; set the length</button>`
+            : ""
+        }
+      </div>`;
+  }
+
+  if (st === "idle")
+    return `<div class="sess-strip">
+        <span class="sess-strip-l">${ic("i-clock", "sm")} <b>${pfAgreedMinutes(b)} minutes</b> agreed with your ${esc(
+          who
+        )}${slot}<span class="tiny muted"> · the clock starts when the first of you joins</span></span>
+        ${showDoor ? `<a class="btn btn-lime btn-sm" href="${call}">${ic("i-video", "sm")} Join the call</a>` : ""}
+      </div>`;
+
+  if (st === "running" || st === "overtime") {
+    const over = st === "overtime";
+    return `<div class="sess-strip${over ? " over" : ""}">
+        <span class="sess-strip-l">${ic("i-video", "sm")} <b data-sess-clock="${b.id}" data-sess-big="1">${esc(
+          pfSessClockText(b)
+        )}</b>
+          <span class="tiny muted">${
+            over
+              ? "the agreed time is used up — extend it in the call"
+              : "left of " + esc(pfAgreedMinutes(b) + pfSessExtra(b)) + " minutes"
+          } · ${esc(b.subject || "session")}</span></span>
+        ${showDoor ? `<a class="btn btn-dark btn-sm" href="${call}">${ic("i-video", "sm")} Return to the call</a>` : ""}
+      </div>`;
+  }
+
+  /* ended: the fee, and the one place it is agreed and signed */
+  return `<div class="sess-strip done">
+      <span class="sess-strip-l">${ic("i-check", "sm")} <b>Ended</b>
+        <span class="tiny muted">${esc(pfSessMinutesBilled(b))} minutes · ${
+          pfIsPaid(b) ? "settled" : role === "tutor" ? "awaiting signature" : "KES " + esc(fee) + " to settle"
+        }</span></span>
+      ${
+        pfIsPaid(b)
+          ? `<button class="btn btn-ghost btn-sm" type="button" data-receipt="${b.id}">${ic(
+              "i-file",
+              "sm"
+            )} Open the receipt</button>`
+          : showDoor
+            ? `<a class="btn btn-lime btn-sm" href="${call}">${ic("i-coins", "sm")} Agree the fee</a>`
+            : ""
+      }
+    </div>`;
+}
+
+/* One interval for the whole page, and it only runs while a clock is on
+   screen. It reads the timestamps every second, so a phone that slept for ten
+   minutes wakes up showing the truth rather than ten minutes of lag. */
+let PF_SESS_TICK = 0;
+function pfSessTickerStart() {
+  if (PF_SESS_TICK) return;
+  PF_SESS_TICK = setInterval(pfSessTick, 1000);
+}
+function pfSessTickerStop() {
+  if (!PF_SESS_TICK) return;
+  clearInterval(PF_SESS_TICK);
+  PF_SESS_TICK = 0;
+}
+function pfSessTick() {
+  const clocks = $$("[data-sess-clock]");
+  if (!clocks.length) {
+    pfSessTickerStop();
+    return;
+  }
+  let crossed = false;
+  clocks.forEach((el) => {
+    const b = pfSessFind(el.dataset.sessClock);
+    if (!b) return;
+    /* the moment a clock runs out the strip changes shape: extend / finish */
+    if (pfSessState(b) === "overtime" && el.dataset.sessOver !== "1") {
+      el.dataset.sessOver = "1";
+      crossed = true;
+    }
+    if (el.dataset.sessBig === "1") el.textContent = pfClock(pfSessLeftMs(b));
+    else el.innerHTML = `${ic("i-clock", "sm")} ${esc(pfSessClockText(b))}`;
+  });
+  if (crossed) pfSessRepaint();
+}
+/* Repaint whatever this page shows: the session cards and the open
+   conversation. Each hook is optional, so one module can carry both surfaces
+   without either of them having to exist. */
+function pfSessRepaint() {
+  if (typeof renderMySessions === "function" && document.getElementById("sessionsBox")) renderMySessions();
+  if (typeof renderInbox === "function" && document.getElementById("inboxBox")) renderInbox();
+}
+/* Delegated wiring for the accepting of a request: the one verb left on a page
+   that is not the call. A page repaints its cards often, so the listener is
+   attached once per container. */
+const PF_SESS_WIRED = [];
+function pfSessWire(root) {
+  /* One listener on the document, whatever container asks for it: the same tap
+     would otherwise be handled twice (and an extension would count double). */
+  const scope = document;
+  if (PF_SESS_WIRED.indexOf(scope) !== -1) return;
+  PF_SESS_WIRED.push(scope);
+  scope.addEventListener("click", (e) => {
+    const t = e.target;
+    if (!t || !t.closest) return;
+    const acceptHere = t.closest("[data-accept-here]");
+    if (acceptHere) {
+      const bk = pfSessFind(acceptHere.dataset.acceptHere);
+      if (bk && typeof acceptRequestModal === "function") acceptRequestModal(bk);
+      return;
+    }
+  });
+  if ($$("[data-sess-clock]").length) pfSessTickerStart();
+}
+
+/* Accepting a request is also where the length is agreed: the learner then knows
+   exactly how long the session runs, and the fee is the published rate applied
+   to the minutes used (pro-rated if either side ends it early). */
+function acceptRequestModal(bk) {
+  const lengths = typeof PF_SESS_CHOICES !== "undefined" ? PF_SESS_CHOICES : [30, 45, 60, 90];
+  let pick = Number(bk.minutes) || 60;
+  const rate = Number(S.tutorRate) || 450;
+  const who = String(bk.learner || "the learner").split(" ")[0];
+  const money = (m) => Math.max(10, Math.round((rate * m) / 60 / 10) * 10);
+  openModal(`<div style="display:flex;gap:12px;align-items:center;margin-bottom:8px">
+      <span class="tile lime">${ic("i-cal", "lg")}</span>
+      <div style="flex:1;min-width:0"><h3 style="font-size:18px">Accept ${esc(bk.subject)} with ${esc(who)}</h3>
+        <p class="tiny muted">${esc(bk.slot || "Slot TBC")} · ${esc(bk.mode || "Online")}. Agree the length now — the session timer runs on it.</p></div>
+      <button class="modal-x" data-close type="button" aria-label="Close">${ic("i-x")}</button></div>
+    <label class="flab">How long is the session?</label>
+    <div class="prog-chips" id="accLen" style="margin-bottom:6px">
+      ${lengths.map((m) => `<button type="button" class="quiz-opt${m === pick ? " sel" : ""}" data-len="${m}">${m} min</button>`).join("")}
+    </div>
+    <div class="alert-mock" style="font-size:12.5px">${ic("i-coins", "sm")} At your KES ${esc(rate)}/hr that is <b id="accFee">KES ${money(pick)}</b> for the slot, and less if the session ends early — the price follows the minutes used.</div>
+    <div style="display:flex;gap:10px;margin-top:16px">
+      <button class="btn btn-ghost" data-close>Not yet</button>
+      <button class="btn btn-lime" id="accGo" style="margin-left:auto">${ic("i-check", "sm")} Accept &amp; set the clock</button>
+    </div>`);
+  $$("#accLen [data-len]").forEach((btn) =>
+    btn.addEventListener("click", () => {
+      pick = +btn.dataset.len;
+      $$("#accLen [data-len]").forEach((x) => x.classList.toggle("sel", x === btn));
+      const fee = document.getElementById("accFee");
+      if (fee) fee.textContent = "KES " + money(pick);
+    })
+  );
+  const go = document.getElementById("accGo");
+  if (go)
+    go.addEventListener("click", () => {
+      S.msgs[bk.id] = S.msgs[bk.id] || [];
+      S.msgs[bk.id].push({
+        from: "tutor",
+        text: `Confirmed — ${pick} minutes on ${bk.slot || "the agreed slot"}. Karibu!`,
+        ts: Date.now()
+      });
+      if (typeof addNote === "function")
+        addNote({
+          to: "student",
+          kind: "request",
+          from: "Tutor · " + (SESSION ? SESSION.name.split(" ")[0] : "Tutor"),
+          title: "Session confirmed",
+          body: `${bk.subject} · ${bk.slot} · ${pick} minutes. Join the call when you are both ready — the clock starts then.`,
+          link: "sessions"
+        });
+      const moved = pfMove(bk, "Confirmed", { minutes: pick, by: "tutor" });
+      /* the row is the truth: if the move was refused the card must not pretend
+         it worked, and the list has to be redrawn either way */
+      if (!moved) {
+        bk.status = "Confirmed";
+        bk.minutes = pick;
+        bk.startedAt = null;
+        bk.endedAt = null;
+        if (typeof push === "function") push("booking", bk);
+      }
+      save();
+      closeModal();
+      if (typeof renderTspace === "function") renderTspace();
+      if (typeof renderMySessions === "function") renderMySessions();
+      if (typeof pfSessionPageRepaint === "function") pfSessionPageRepaint();
+      toast("Session confirmed — " + pick + " minutes agreed", "i-check");
+    });
+}

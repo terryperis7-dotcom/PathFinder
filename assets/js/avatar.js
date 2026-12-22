@@ -18,12 +18,12 @@
    ============================================================ */
 
 const AVATAR_COLOURS = [
-  { id: "violet", c1: "#7c5cff", c2: "#a78bfa", ink: "#3f2fa8" },
+  { id: "violet", c1: "#7c5cff", c2: "#a78bfa", ink: "#0b4b38" },
   { id: "green", c1: "#0f5c46", c2: "#34d399", ink: "#0b4636" },
   { id: "amber", c1: "#b45309", c2: "#fbbf24", ink: "#7c3d07" },
   { id: "rose", c1: "#ad1457", c2: "#f472b6", ink: "#7d0f40" },
   { id: "sky", c1: "#0277bd", c2: "#38bdf8", ink: "#025a8f" },
-  { id: "violet2", c1: "#4527a0", c2: "#c084fc", ink: "#311b76" },
+  { id: "violet2", c1: "#4527a0", c2: "#c084fc", ink: "#0b4b38" },
   { id: "teal", c1: "#00695c", c2: "#5eead4", ink: "#014e44" },
   { id: "plum", c1: "#6a1b9a", c2: "#f0abfc", ink: "#4c1271" },
   /* the second row: warmer and calmer, so a mentor and a learner on the same
@@ -46,7 +46,7 @@ const AVATAR_ART = [
   { id: "a7", bg: "#dcae6d", label: "Dreadlocks, brown hoodie" },
   { id: "a8", bg: "#bfe0d3", label: "Auburn hair, teal top" },
   { id: "a9", bg: "#dcdfe3", label: "Grey hoodie" },
-  { id: "a10", bg: "#d8cdf1", label: "Braids, purple blouse" }
+  { id: "a10", bg: "#d5e6dc", label: "Braids, purple blouse" }
 ];
 const AVATAR_STYLES = [
   { id: "gradient", label: "Gradient" },

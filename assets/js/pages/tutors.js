@@ -138,6 +138,7 @@ function requestModal(tid) {
       const bk = S.bookings.find((x) => x.id === b.id);
       if (bk && bk.status === "Requested") {
         bk.status = "Confirmed";
+        bk.minutes = bk.minutes || 60;
         S.msgs[b.id].push({
           from: "tutor",
           text: `Hi! Confirmed your ${subj} session — ${label}. I'll send revision questions beforehand. Karibu!`,
@@ -172,7 +173,6 @@ function renderSessions(box) {
       })
       .join("") +
     `</div>`;
-  $$("[data-chat]", box).forEach((b) => b.addEventListener("click", () => openChat(+b.dataset.chat, b.dataset.side)));
   $$("[data-cancel]", box).forEach((b) =>
     b.addEventListener("click", () => {
       const id = +b.dataset.cancel;
@@ -183,124 +183,10 @@ function renderSessions(box) {
       toast("Cancelled", "i-info");
     })
   );
-  $$("[data-report]", box).forEach((b) =>
-    b.addEventListener("click", () => {
-      const bk = S.bookings.find((x) => x.id === +b.dataset.report);
-      if (bk) reportModal(bk.tutorId);
-    })
-  );
-  $$("[data-resched]", box).forEach((b) => b.addEventListener("click", () => rescheduleModal(+b.dataset.resched)));
-  $$("[data-review]", box).forEach((b) => b.addEventListener("click", () => reviewModal(+b.dataset.review)));
+  /* chat, report, reschedule and review are wired once, in inbox.js, so the
+     same buttons work on this page and on My sessions */
+  if (typeof wireSessionBox === "function") wireSessionBox(box);
 }
-/* ---------- learner reviews + reschedule ----------
-   A review can only exist for a session the tutor marked complete, and it is
-   shown back to the learner (never merged into the tutor's published rating). */
-const reviewOf = (b) => (S.reviews || []).find((r) => String(r.bookingId) === String(b.id));
-
-function reviewModal(id) {
-  const b = S.bookings.find((x) => x.id === id);
-  const t = b && PF_TUTORS.find((x) => x.id === b.tutorId);
-  if (!b || !t) return;
-  if (b.status !== "Completed") {
-    toast("You can review a session once it is marked complete", "i-info");
-    return;
-  }
-  const prev = reviewOf(b);
-  openModal(`<div style="display:flex;gap:12px;align-items:center;margin-bottom:8px">${tutorAvatar(t, 44)}
-      <div style="flex:1;min-width:0"><h3 style="font-size:18px">How was the session?</h3><p class="tiny muted">${esc(b.subject)} · ${esc(t.name)} · ${esc(b.slot)}</p></div>
-      <button class="modal-x" data-close>${ic("i-x")}</button></div><div class="divider"></div>
-    <label class="flab">Your rating</label>
-    <div class="prog-chips" id="rvStars" style="margin-bottom:6px">${[1, 2, 3, 4, 5].map((n) => `<button class="quiz-opt${prev && prev.stars === n ? " sel" : ""}" data-star="${n}" aria-label="${n} star${n > 1 ? "s" : ""}">★ ${n}</button>`).join("")}</div>
-    <label class="flab" for="rvText" style="margin-top:10px">Anything other learners should know? (optional)</label>
-    <textarea class="input" id="rvText" rows="3" maxlength="200" placeholder="Was the explanation clear? Did they keep time?">${esc(prev ? prev.text : "")}</textarea>
-    <div class="alert-mock" style="margin-top:12px;font-size:12.5px">${ic("i-info", "sm")} Reviews are shown to you and kept on this device. They never include contact details, and ratings stay separate from the tutor's published score until a moderator reviews them.</div>
-    <div style="display:flex;gap:10px;margin-top:16px"><button class="btn btn-ghost" data-close>Cancel</button>
-      <button class="btn btn-lime" id="rvSave" style="margin-left:auto">${ic("i-check", "sm")} Save review</button></div>`);
-  let stars = prev ? prev.stars : 0;
-  $$("#rvStars [data-star]").forEach((btn) =>
-    btn.addEventListener("click", () => {
-      stars = +btn.dataset.star;
-      $$("#rvStars [data-star]").forEach((x) => x.classList.toggle("sel", x === btn));
-    })
-  );
-  $("#rvSave").addEventListener("click", () => {
-    if (!stars) {
-      toast("Pick a rating first", "i-info");
-      return;
-    }
-    S.reviews = (S.reviews || []).filter((r) => String(r.bookingId) !== String(b.id));
-    S.reviews.unshift({
-      id: "r" + Date.now(),
-      bookingId: b.id,
-      tutorId: b.tutorId,
-      stars,
-      text: $("#rvText").value.trim(),
-      ts: Date.now()
-    });
-    if (typeof push === "function") push("review", S.reviews[0]);
-    save();
-    closeModal();
-    renderTutors();
-    if (typeof addNote === "function")
-      addNote({
-        to: "tutor",
-        kind: "message",
-        from: "Learner review",
-        title: `${stars}★ review from ${b.learner || "a learner"}`,
-        body: ($("#rvText").value.trim() || "(no comment)") + " · " + b.subject,
-        link: "tspace"
-      });
-    toast("Review saved", "i-star");
-  });
-}
-
-function rescheduleModal(id) {
-  const b = S.bookings.find((x) => x.id === id);
-  const t = b && PF_TUTORS.find((x) => x.id === b.tutorId);
-  if (!b || !t) return;
-  const slots = t.slots || [];
-  openModal(`<div style="display:flex;gap:12px;align-items:center;margin-bottom:8px">${tutorAvatar(t, 44)}
-      <div style="flex:1;min-width:0"><h3 style="font-size:18px">Change the slot</h3><p class="tiny muted">${esc(b.subject)} · ${esc(t.name)}</p></div>
-      <button class="modal-x" data-close>${ic("i-x")}</button></div><div class="divider"></div>
-    <label class="flab">Pick another published slot</label>
-    <div class="prog-chips" id="rsSlots" style="margin-bottom:4px">${slots.map((s, i) => `<button class="quiz-opt${s.d === (b.slot || "").slice(0, 3) && i === 0 ? " sel" : ""}" data-rs="${i}">${esc(s.d)} · ${esc(s.t)}</button>`).join("")}</div>
-    <p class="tiny muted" style="margin-top:8px">Your request goes back to ${esc(t.name.split(" ")[0])} for approval. The chat and your note stay exactly as they are.</p>
-    <div style="display:flex;gap:10px;margin-top:16px"><button class="btn btn-ghost" data-close>Keep current slot</button>
-      <button class="btn btn-lime" id="rsSave" style="margin-left:auto">${ic("i-check", "sm")} Request change</button></div>`);
-  let pick = -1;
-  $$("#rsSlots [data-rs]").forEach((btn) =>
-    btn.addEventListener("click", () => {
-      pick = +btn.dataset.rs;
-      $$("#rsSlots [data-rs]").forEach((x) => x.classList.toggle("sel", x === btn));
-    })
-  );
-  $("#rsSave").addEventListener("click", () => {
-    if (pick < 0) {
-      toast("Pick a slot first", "i-info");
-      return;
-    }
-    const label = `${slots[pick].d} ${slots[pick].t}`;
-    b.slot = label;
-    b.status = "Requested";
-    b.ts = Date.now();
-    S.msgs[b.id] = S.msgs[b.id] || [];
-    S.msgs[b.id].push({ from: "me", text: `Could we move the session to ${label}?`, ts: Date.now() });
-    save();
-    closeModal();
-    renderTutors();
-    if (typeof addNote === "function")
-      addNote({
-        to: "tutor",
-        kind: "request",
-        from: "Learner · " + (b.learner || "Learner"),
-        title: "Slot change requested",
-        body: `${b.subject} · now ${label}. Approve or decline it in your workspace.`,
-        link: "tspace"
-      });
-    toast("Slot change requested", "i-refresh");
-  });
-}
-
 function renderJoin(box) {
   const app = S.tutorApp;
   const cl = [

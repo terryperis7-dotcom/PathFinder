@@ -3,7 +3,8 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#7c5cff" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#0e7357" />
     <title>My profile — PathFinder Kenya</title>
     <meta name="description" content="Your details, data export and privacy controls." />
     <meta property="og:title" content="My profile — PathFinder Kenya" />
@@ -20,6 +21,9 @@
     />
     <link rel="stylesheet" href="../assets/css/style.css" />
     <link rel="stylesheet" href="../assets/css/app.css" />
+    <link rel="stylesheet" href="../assets/css/theme.css" />
+    <!-- light or dark, decided before the first paint — see the theme script -->
+    <script src="../assets/js/theme.js"></script>
   </head>
   <body data-page="profile" data-root="../">
     <div class="app" id="appShell">
@@ -95,6 +99,8 @@
     <script src="../assets/js/supabase.js"></script>
     <script src="../assets/js/safety.js"></script>
     <script src="../assets/js/chat.js"></script>
+
+    <script src="../assets/js/session.js"></script>
     <script src="../assets/js/inbox.js"></script>
     <script src="../assets/js/onboarding.js"></script>
     <script src="../assets/js/cluster.js"></script>

@@ -13,31 +13,57 @@ the end, rather than being dressed up.
 
 ## 1. How it is checked
 
-| Command | What it proves | Needs |
-| --- | --- | --- |
-| `npm test` | 168 unit checks (data integrity, scoring, CBC/8-4-4 stage model, KJSEA bands, pathway fit, recommendations, safety filter, escaping) + a static audit of all 37 pages + a static audit of the SQL | nothing |
-| `npm run test:render` | boots every page in jsdom with the scripts inlined, failing on any runtime error or empty container; then the admin, UI, roles, onboarding, password, signals and M-Pesa suites | `jsdom` |
-| `npm run test:clicks` | presses every reachable control on all 29 signed-in pages, closing modals as it goes | `jsdom` |
-| `npm run test:functions` | the M-Pesa edge functions' money rules and Daraja request shapes, against a stub `fetch` | Deno |
-| `python3 tools/check_html.py` | doctype/meta/dead links/duplicate ids/undefined icons/script order/service-worker coverage | nothing |
-| `python3 tools/check_sql.py` | RLS on every table, a policy for every table, no world-readable personal table, a hard-to-miss check on the moderation and payment rules | nothing |
+| Command                       | What it proves                                                                                                                                                                                    | Needs   |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| `npm test`                    | 168 unit checks (data integrity, scoring, CBC/8-4-4 stage model, KJSEA bands, pathway fit, recommendations, safety filter, escaping) + a static audit of all 39 pages + a static audit of the SQL | nothing |
+| `npm run test:render`         | boots every page in jsdom with the scripts inlined, failing on any runtime error or empty container; then the admin, UI, roles, onboarding, password, signals, M-Pesa, session and lesson suites  | `jsdom` |
+| `npm run test:clicks`         | presses every reachable control on all 30 signed-in pages, closing modals as it goes                                                                                                              | `jsdom` |
+| `npm run test:functions`      | the M-Pesa edge functions' money rules and Daraja request shapes, against a stub `fetch`                                                                                                          | Deno    |
+| `python3 tools/check_html.py` | doctype/meta/dead links/duplicate ids/undefined icons/script order/service-worker coverage                                                                                                        | nothing |
+| `python3 tools/check_sql.py`  | RLS on every table, a policy for every table, no world-readable personal table, a hard-to-miss check on the moderation and payment rules                                                          | nothing |
 
 ---
 
 ## 2. Current results
 
 ```
-168 unit checks            ·  all passed
-37 pages, static audit     ·  all checks passed
-30 tables · 54 policies    ·  all SQL checks passed  (30 RLS switches)
-render                     ·  ALL 37 PAGES CLEAN
-click sweep                ·  29/29 pages, 267 controls exercised
-admin 219 · UI 464 · roles 82 · onboarding 56 · password 34 · signals 22
-M-Pesa                     ·  33 page checks + 22 function checks
+173 unit checks            ·  all passed
+40 pages, static audit     ·  all checks passed
+36 tables · 61 policies    ·  all SQL checks passed  (36 RLS switches)
+render                     ·  ALL 40 PAGES CLEAN
+click sweep                ·  31/31 pages, 318 controls exercised
+admin 271 · UI 492 · roles 88 · onboarding 56 · password 34 · signals 22
+M-Pesa                     ·  56 page checks, plus the function checks
+session & lifecycle        ·  70 page checks (incl. the fee table, the phase table,
+                              accept and decline landing on the queue)
+lesson room                ·  203 checks (roles, media fallbacks, the lobby's own
+                             switches, three layouts with the call first, group
+                             seats, the invite link, the panel, board, leave,
+                             reconnect, demo call, tick-to-agree)
+verification documents     ·  33 checks (own storage key, survives a reload, the tutor's
+                               own preview, a signed-up tutor reaching the reviewer, a
+                               paper sent before the account was linked, Open, Delete,
+                               and no bytes in the state blob)
+communication              ·  41 checks (one thread per person, the WhatsApp-shaped list,
+                               one door per surface)
+theme                      ·  54 checks (both modes, per page, and system dark)
 ```
 
 The click sweep asserts nothing about outcomes — the unit, role and admin suites do
 that. It exists to prove that pressing anything, anywhere, does not throw.
+
+## 2b. The four rules the console used to print
+
+These were a panel on the admin dashboard. They are true, but a dashboard is for
+work that needs doing, not for a creed — so they live here and the console keeps
+only the queue.
+
+1. **A badge follows a record.** No check is marked verified until a reviewer
+   recorded it.
+2. **Cut-offs stay indicative.** Every score screen links out to KUCCPS.
+3. **Demo data is labelled.** Seeded rows carry DEMO so nobody mistakes them for
+   real learners.
+4. **No payment, ever.** PathFinder takes no fee for placement, HEF or HELB.
 
 ## 3. What was measured on a phone-sized device
 
@@ -51,11 +77,11 @@ first visit is served from the service-worker cache.
 
 **Long tasks at load, at 4× CPU throttle:**
 
-| Page | Blocking tasks |
-| --- | --- |
-| dashboard, messages, welcome, landing | 0 |
-| institutions | 2 (81 ms + 74 ms) |
-| tracker | 1 (73 ms) |
+| Page                                  | Blocking tasks    |
+| ------------------------------------- | ----------------- |
+| dashboard, messages, welcome, landing | 0                 |
+| institutions                          | 2 (81 ms + 74 ms) |
+| tracker                               | 1 (73 ms)         |
 
 **Typing in the institutions search** was the one real complaint, and it was a
 correct one: the grid rebuilt all 86 cards on every keystroke, 316–435 ms at 4× CPU.
@@ -112,8 +138,12 @@ is the control for those, and the interface says so.
 
 ## 6. Payments, honestly
 
-- The amount is taken from `tutor_profiles.rate_kes` in the database, never from the
-  request. A callback reporting a different amount is recorded as a failure.
+- The amount is worked out on the server from two database columns: the tutor's
+  `rate_kes` and the minutes between `bookings.started_at` and `bookings.ended_at`.
+  The page shows the same figure and never sends it. A callback reporting a
+  different amount is recorded as a failure.
+- Payment opens **after** the clock stops. A booking whose clock is still running is
+  refused by `canPay` with "The session is still running — end it first".
 - The callback is a public URL, guarded by an unguessable `?t=` token, a
   `CheckoutRequestID` match and the amount check. Safaricom does not sign callbacks,
   so this is not cryptographic proof, and it is not described as such anywhere.
@@ -124,13 +154,13 @@ is the control for those, and the interface says so.
 
 ## 7. Not verified, and cannot be from here
 
-| Thing | Why |
-| --- | --- |
-| A real M-Pesa prompt and callback | needs Daraja credentials and a phone |
-| A deployed Supabase project's live RLS | needs a hosted project; the schema was tested locally instead |
-| iOS Safari specifics | no iOS device in this environment |
-| Screen-reader traversal | the markup was written for it, but no assistive-technology pass has been run |
-| Load beyond a single learner | there is no server to load |
+| Thing                                  | Why                                                                          |
+| -------------------------------------- | ---------------------------------------------------------------------------- |
+| A real M-Pesa prompt and callback      | needs Daraja credentials and a phone                                         |
+| A deployed Supabase project's live RLS | needs a hosted project; the schema was tested locally instead                |
+| iOS Safari specifics                   | no iOS device in this environment                                            |
+| Screen-reader traversal                | the markup was written for it, but no assistive-technology pass has been run |
+| Load beyond a single learner           | there is no server to load                                                   |
 
 ## 8. Known gaps, stated in the product
 
@@ -142,7 +172,15 @@ These are not secrets kept in a document — the interface says each one:
 - **Email confirmation is off.** Deliberate. The password-recovery link is the only
   mail the build sends, and sign-up signs straight in.
 - **Tutor verification is a workflow, not a guarantee.** No check is marked verified
-  until a reviewer recorded it.
+  until a reviewer recorded it, and the status only reads **Checked** once an admin
+  presses *Mark review done* — the four checks open the badge, the finished review
+  closes the row. Reopening puts it back to *In review*.
+- **Fourteen of 86 listings carry a real photograph of that campus** (Commons,
+  credits in `assets/img/inst/CREDITS.md`). The rest draw an illustration and say
+  so in the card's own label; an unrelated campus photo was not an option.
+- **Institution edits are an overlay, not a rewrite.** `admin/institutions.html`
+  writes `S.instEdit`, `pfInstRows()` applies it on read, and *Reset* deletes the
+  key — the shipped dataset cannot be corrupted from the console.
 - **Cut-offs are indicative.** Every score screen links out to KUCCPS rather than
   presenting a number as an admission decision.
 - **The nine tutors in the directory are sample data.** They have no database row, so

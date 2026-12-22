@@ -246,19 +246,50 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
   {
     const { w } = await load("admin/users.html", ADMIN, SEED);
     check("users: export accounts offered", !!$('[data-adact="export-users"]', w));
-    const before = st(w).adminLog || [];
-    const sel = $("[data-role-for]", w);
-    if (sel) {
-      const other = Array.from(sel.options).find((o) => o.value !== sel.value);
-      sel.value = other.value;
-      sel.dispatchEvent(new w.Event("change", { bubbles: true }));
-      const log = st(w).adminLog || [];
-      check(
-        "users: a role change is logged",
-        log.length > before.length && /Changed role/.test(log[0].action),
-        JSON.stringify(log.map((x) => x.action))
-      );
-    } else check("users: role selector present", false);
+    /* a role is set at registration and is permanent: there is no control on
+       this page that can promote, demote or self-assign one */
+    check("users: no role selector anywhere", !$("[data-role-for]", w) && !$('select[aria-label^="Role for"]', w));
+    const chips = $$(".chip.role-chip", w);
+    check("users: the role is a label instead", chips.length > 0, String(chips.length));
+    check(
+      "users: every account row shows its role as a chip",
+      $$("#viewBody tbody tr", w).length === chips.length,
+      $$("#viewBody tbody tr", w).length + " rows / " + chips.length + " chips"
+    );
+    check(
+      "users: the chip says why it cannot be changed",
+      /permanent/i.test((chips[0] && chips[0].getAttribute("title")) || "")
+    );
+
+    /* banning is the reversible power the page does have */
+    const banBtn = $('[data-adact^="ban:"]', w);
+    check("users: a live account can be banned", Boolean(banBtn));
+    check(
+      "users: the button is a ban, not a red slab",
+      banBtn && /ban/i.test(banBtn.textContent) && !/btn-danger/.test(banBtn.className),
+      banBtn && banBtn.className
+    );
+    const beforeBan = (st(w).adminLog || []).length;
+    click(w, banBtn);
+    await new Promise((r) => setTimeout(r, 60));
+    const afterBan = st(w);
+    check(
+      "users: banning is logged",
+      (afterBan.adminLog || []).length > beforeBan && /Banned account/.test((afterBan.adminLog || [])[0].action),
+      JSON.stringify((afterBan.adminLog || []).slice(0, 2).map((x) => x.action))
+    );
+    const saved = JSON.parse(w.localStorage.getItem("pf-accounts-v1") || "[]");
+    check(
+      "users: the banned account is marked and kept",
+      (saved || []).some((a) => a.suspended),
+      JSON.stringify((saved || []).slice(0, 1))
+    );
+    const unban = $('[data-adact^="ban:"]', w);
+    check(
+      "users: and the same row offers Unban",
+      unban && /unban/i.test(unban.textContent),
+      unban && unban.textContent.trim()
+    );
   }
 
   /* verification evidence from a tutor reaches the reviewer */
@@ -277,30 +308,26 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
   {
     const { w } = await load("tutor/sessions.html", TUTOR, SEED);
     check("tutor: session log has its own page", !!$("#tsBox", w));
+    /* a session is a video call: the ledger says where to go, it never ends one */
     check(
-      "tutor: only a confirmed session can be completed",
-      $$("[data-complete]", w).length >= 1,
+      "tutor: the ledger cannot end a session",
+      $$("[data-complete]", w).length === 0,
       String($$("[data-complete]", w).length)
     );
-    check("tutor: a request awaiting approval cannot be completed", !$('[data-complete="101"]', w));
+    check("tutor: no list page starts a clock", !$("[data-sess-start]", w) && !$("[data-sess-finish]", w));
+    const door = $('[href*="lesson/index.html"]', w);
+    check("tutor: the confirmed row opens the call", !!door, door ? door.getAttribute("href") : "no link");
+    check(
+      "tutor: the door is the same word the learner reads",
+      /Join the call|Return to the call|Agree the fee/.test(txt($("#tsBox", w))),
+      txt($("#tsBox", w)).slice(0, 120)
+    );
     check("tutor: ledger export offered", !!$("#tsExport", w));
-    click(w, $('[data-complete="102"]', w));
     const bk = st(w).bookings.find((b) => b.id === 102);
-    check("tutor: session marked completed", bk.status === "Completed", bk.status);
-    check("tutor: completion timestamped", typeof bk.completedAt === "number");
-    check("tutor: ledger entry written", (st(w).sessionLog || []).length === 1, JSON.stringify(st(w).sessionLog || []));
+    check("tutor: a confirmed session is still confirmed until the call runs", bk.status === "Confirmed", bk.status);
     check(
-      "tutor: fee derived from the published rate",
-      (st(w).sessionLog || [])[0].fee === 900,
-      String((st(w).sessionLog || [])[0].fee)
-    );
-    check(
-      "tutor: learner told to review",
-      (st(w).notes || []).some((n) => n.to === "student" && /completed/i.test(n.title))
-    );
-    check(
-      "tutor: earnings total reflects the session",
-      /KES 900/.test(txt($("#tsBox", w))),
+      "tutor: earnings total reflects the ledger, not a guess",
+      /KES 500/.test(txt($("#tsBox", w))),
       txt($("#tsBox", w)).slice(0, 80)
     );
   }
@@ -423,8 +450,8 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     const { w } = await load("student/messages.html", STUDENT, Object.assign({}, SEED, TEAM));
     check(
       "learner: the inbox lists the booking and the team thread",
-      $$(".inbox-row", w).length >= 2,
-      String($$(".inbox-row", w).length)
+      $$(".ms-row", w).length >= 2,
+      String($$(".ms-row", w).length)
     );
     check("learner: the unread count is shown", /1 unread/.test(txt($("#inboxBox", w))));
     check("learner: no admin-only controls leak into the inbox", !$("[data-adact]", w));
@@ -487,7 +514,10 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     check("tutor: the list is repainted after reading", !/1 unread/.test(txt($("#inboxBox", w))));
 
     /* blocked content is refused and logged, never stored */
-    click(w, $('[data-thread-open="b102"]', w));
+    click(
+      w,
+      $$("[data-thread-open]", w).find((r) => !/^tth-/.test(r.dataset.threadOpen || ""))
+    );
     $("#chatText", w).value = "Call me on 0712 345 678";
     click(w, $("#chatSend", w));
     const kept = JSON.stringify(st(w).msgs || {});

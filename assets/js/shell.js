@@ -28,7 +28,7 @@ const URLS = {
   messages: "student/messages.html",
   sessions: "student/sessions.html",
   checkout: "student/checkout.html",
-  room: "student/room.html",
+  lesson: "lesson/index.html",
   profile: "student/profile.html",
   tspace: "tutor/dashboard.html",
   "tutor-students": "tutor/students.html",
@@ -39,10 +39,12 @@ const URLS = {
   admin: "admin/dashboard.html",
   "admin-requests": "admin/requests.html",
   "admin-sessions": "admin/sessions.html",
+  "admin-payments": "admin/payments.html",
   "admin-messages": "admin/messages.html",
   "admin-users": "admin/users.html",
   "admin-safety": "admin/safety.html",
   "admin-data": "admin/data.html",
+  "admin-institutions": "admin/institutions.html",
   "admin-deployment": "admin/deployment.html",
   "admin-dpa": "admin/dpa.html"
 };
@@ -52,10 +54,12 @@ const AD_PAGE_TAB = {
   admin: "dash",
   "admin-requests": "requests",
   "admin-sessions": "sessions",
+  "admin-payments": "payments",
   "admin-messages": "messages",
   "admin-users": "users",
   "admin-safety": "safety",
   "admin-data": "data",
+  "admin-institutions": "inst",
   "admin-deployment": "deploy",
   "admin-dpa": "dpa"
 };
@@ -79,9 +83,8 @@ const CRUMB = {
   funding: "Funding & HELB",
   tutors: "Find a tutor",
   messages: "Messages",
-  sessions: "Scheduled sessions",
+  sessions: "Sessions & calls",
   checkout: "Checkout",
-  room: "Session room",
   "tutor-messages": "Messages",
   profile: "My profile",
   tspace: "Overview",
@@ -91,9 +94,11 @@ const CRUMB = {
   "tutor-profile": "Verification",
   admin: "Admin console",
   "admin-requests": "Learning requests",
+  "admin-payments": "Payments",
   "admin-users": "User control",
   "admin-safety": "Safety & reports",
   "admin-data": "Data audit",
+  "admin-institutions": "Institution directory",
   "admin-deployment": "Deployment centre",
   "admin-dpa": "Data protection"
 };
@@ -227,6 +232,8 @@ function pfRequestSession(o) {
     mode,
     note,
     status: "Requested",
+    /* the tutor can change this when accepting; 60 is what a request assumes */
+    minutes: 60,
     ts: Date.now(),
     learner,
     mine: true
@@ -295,7 +302,9 @@ function guard(role) {
 /* ---------- Sidebar / topbar / bottom nav ---------- */
 function navLink(view, icon, label, badge, on, params) {
   const tab = params && params.tab ? ` data-tab="${esc(params.tab)}"` : "";
-  return `<a href="${urlFor(view, params)}" data-nav="${view}"${tab} class="${on ? "on" : ""}" title="${esc(label)}${badge ? " · " + badge : ""}">${ic(icon)}<span class="lbl">${esc(label)}</span>${badge ? `<span class="snav-badge">${badge}</span>` : ""}</a>`;
+  /* aria-label and data-tip carry the name when the rail hides the label:
+     aria-label for a screen reader, data-tip for the small floating label */
+  return `<a href="${urlFor(view, params)}" data-nav="${view}"${tab} class="${on ? "on" : ""}" aria-label="${esc(label)}${badge ? " · " + esc(badge) : ""}" data-tip="${esc(label)}">${ic(icon)}<span class="lbl">${esc(label)}</span>${badge ? `<span class="snav-badge">${badge}</span>` : ""}</a>`;
 }
 
 function renderShell() {
@@ -326,8 +335,8 @@ function renderShell() {
   let nav = "";
   if (role === "tutor") {
     const t2 = PF_TUTORS.find((x) => x.id === SESSION.tutorId);
-    const pending = t2 ? S.bookings.filter((b) => b.tutorId === t2.id && b.status === "Requested").length : 0;
-    const logged = t2 ? S.bookings.filter((b) => b.tutorId === t2.id && b.status === "Confirmed").length : 0;
+    const pending = t2 ? S.bookings.filter((b) => b.tutorId === t2.id && pfIs(b, "Requested")).length : 0;
+    const logged = t2 ? S.bookings.filter((b) => b.tutorId === t2.id && pfIs(b, "Confirmed")).length : 0;
     const vc = t2 ? checksOf(t2).filter(Boolean).length : 0;
     /* "Overview" and "Requests" are two views of one page, so they are rows in
        the workspace tab strip, not two sidebar entries that look identical. */
@@ -341,8 +350,8 @@ function renderShell() {
       <h5>${t("trust")}</h5>
       ${navLink("tutor-profile", "i-shield", t("verification"), vc + "/4", PF_PAGE === "tutor-profile")}`;
   } else if (role === "admin") {
-    const pendingReqs = S.bookings.filter((b) => b.status === "Requested").length;
-    const confirmedCount = S.bookings.filter((b) => b.status === "Confirmed").length;
+    const pendingReqs = S.bookings.filter((b) => pfIs(b, "Requested")).length;
+    const confirmedCount = S.bookings.filter((b) => pfIs(b, ["Confirmed", "Running"])).length;
     const unreadMsgs = (S.threads || []).reduce(
       (a, th) => a + (th.msgs || []).filter((m) => msgSide(m, "admin") === "them" && !m.read).length,
       0
@@ -356,9 +365,17 @@ function renderShell() {
       ${navLink("admin-requests", "i-cal", t("learningrequests"), pendingReqs || "", onTab("requests", "admin-requests"))}
       ${navLink("admin-sessions", "i-clock", "Scheduled sessions", confirmedCount || "", onTab("sessions", "admin-sessions"))}
       ${navLink("admin-messages", "i-chat", "Messaging", unreadMsgs || "", onTab("messages", "admin-messages"))}
+      ${navLink("admin-payments", "i-coins", "Payments", "", onTab("payments", "admin-payments"))}
       ${navLink("admin-safety", "i-flag", t("safetyreports"), openReports || "", onTab("safety", "admin-safety"))}
       <h5>${t("operations")}</h5>
       ${navLink("admin-data", "i-file", t("audit"), "", onTab("data", "admin-data"))}
+      ${navLink(
+        "admin-institutions",
+        "i-grid",
+        "Institutions",
+        (typeof pfInstRows === "function" ? pfInstRows().length : "") + "",
+        onTab("inst", "admin-institutions")
+      )}
       ${navLink("admin-deployment", "i-server", t("deploy"), "", onTab("deploy", "admin-deployment"))}
       ${navLink("admin-dpa", "i-db", t("dpa"), "", onTab("dpa", "admin-dpa"))}
       <h5>${t("publicsurface")}</h5>
@@ -375,7 +392,7 @@ function renderShell() {
       ${navLink("cluster", "i-cog", t("cluster"), "", PF_PAGE === "cluster")}
       <h5>${t("support")}</h5>
       ${navLink("tutors", "i-users", t("tutors"), String(activeTutors().length), PF_PAGE === "tutors")}
-      ${navLink("sessions", "i-cal", "My sessions", myConfirmedCount() || "", PF_PAGE === "sessions")}
+      ${navLink("sessions", "i-cal", "Sessions & calls", myConfirmedCount() || "", PF_PAGE === "sessions")}
       ${navLink("messages", "i-chat", "Messages", myUnreadCount() || "", PF_PAGE === "messages")}`;
   }
   /* No "public homepage" and no second profile row: the brand at the top of the
@@ -459,6 +476,7 @@ function renderShell() {
 
   const langBtn = document.getElementById("langBtn");
   if (langBtn) langBtn.textContent = lang() === "en" ? "EN" : "SW";
+  mountThemeBtn();
 }
 
 /* ---------- Safety centre (available on every page, from the profile card) ---------- */
@@ -566,6 +584,31 @@ function closeDrawer() {
   document.body.classList.remove("sidebar-open");
 }
 
+/* ---------- Light / dark ----------
+   One button, in the top bar of the app and in the header of the public pages.
+   The behaviour lives in assets/js/theme.js, which runs before the first paint;
+   this only finds a home for the button. */
+function mountThemeBtn() {
+  if (!window.pfTheme) return;
+  const topbar = document.querySelector(".topbar");
+  if (topbar && !topbar.querySelector("[data-theme-btn]")) {
+    const anchor = topbar.querySelector("#langBtn");
+    const holder = document.createElement("span");
+    holder.className = "theme-slot";
+    holder.innerHTML = window.pfTheme.button();
+    if (anchor && anchor.parentNode === topbar) topbar.insertBefore(holder, anchor);
+    else topbar.appendChild(holder);
+  }
+  const pub = document.getElementById("pubRight");
+  if (pub && !pub.querySelector("[data-theme-btn]")) {
+    const holder = document.createElement("span");
+    holder.className = "theme-slot";
+    holder.innerHTML = window.pfTheme.button();
+    pub.insertBefore(holder, pub.firstChild);
+  }
+  window.pfTheme.paint();
+}
+
 /* ---------- Public-nav session chip ---------- */
 function renderPubRight() {
   const el = document.getElementById("pubRight");
@@ -575,6 +618,7 @@ function renderPubRight() {
     : "";
   /* signed-in visitors get the same bell on the public pages */
   if (SESSION && typeof renderBell === "function") renderBell(el);
+  mountThemeBtn();
   const b = document.getElementById("pubUser");
   if (b) {
     b.setAttribute("aria-haspopup", "dialog");
@@ -742,6 +786,49 @@ function pfWatchDecorate() {
   document.querySelectorAll("main .card").forEach((el) => obs.observe(el, { childList: true, subtree: true }));
 }
 
+/* ---------- the rail's names ----------
+   Collapsed, the sidebar is a 66px column of icons. A native tooltip waits a
+   second, cannot be styled and cannot be read, so the icon says its own name in
+   a small floating label instead. It is positioned in viewport space, because
+   the sidebar is its own scroll box and would clip anything drawn inside it. */
+function navTips() {
+  const nav = document.getElementById("snav");
+  if (!nav || nav.dataset.tips === "1") return;
+  nav.dataset.tips = "1";
+
+  const tip = document.createElement("div");
+  tip.className = "nav-tip";
+  tip.hidden = true;
+  document.body.appendChild(tip);
+
+  const hide = () => {
+    tip.hidden = true;
+  };
+  const railOnly = () => {
+    const bar = document.getElementById("sidebar");
+    return sideIsClosed() || Boolean(bar && bar.classList.contains("collapsed"));
+  };
+  const show = (a) => {
+    if (!a || !a.dataset.tip || !railOnly()) return hide();
+    tip.textContent = a.dataset.tip;
+    tip.hidden = false;
+    const r = a.getBoundingClientRect();
+    const t = tip.getBoundingClientRect();
+    let left = r.right + 12;
+    if (left + t.width > window.innerWidth - 8) left = Math.max(8, r.left - t.width - 12);
+    tip.style.left = Math.round(left) + "px";
+    tip.style.top = Math.round(r.top + r.height / 2 - t.height / 2) + "px";
+  };
+
+  nav.addEventListener("pointerover", (e) => show(e.target.closest && e.target.closest("a")));
+  nav.addEventListener("pointerout", (e) => {
+    if (e.target.closest && e.target.closest("a")) hide();
+  });
+  nav.addEventListener("focusin", (e) => show(e.target.closest && e.target.closest("a")));
+  nav.addEventListener("focusout", hide);
+  window.addEventListener("scroll", hide, true);
+}
+
 /* ---------- Boot ---------- */
 (function bootShell() {
   injectIcons();
@@ -756,6 +843,7 @@ function pfWatchDecorate() {
   /* the stored choice is applied by core.js before first paint; mirror it here */
   if (document.getElementById("sidebar"))
     document.getElementById("sidebar").classList.toggle("collapsed", sideIsClosed());
+  navTips();
 
   /* the one sidebar control: on a laptop it collapses the column to a rail and
      remembers that choice, on a phone it slides the drawer in and out */
@@ -819,5 +907,7 @@ function pfWatchDecorate() {
     toast("You are offline — PathFinder keeps working from this device", "i-info")
   );
   window.addEventListener("online", () => toast("Back online", "i-check"));
+  /* one delegated listener for Start / Extend / Finish on any page */
+  if (typeof pfSessWire === "function") pfSessWire(document);
   if (typeof flushSync === "function") flushSync();
 })();

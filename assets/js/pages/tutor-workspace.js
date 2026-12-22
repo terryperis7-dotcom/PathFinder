@@ -1,12 +1,31 @@
 /* Tutor workspace: dashboard, students, schedule, session log, verification. */
 /* ---------- Tutor workspace ---------- */
+/* Which key this account's evidence is filed under. Registration leaves
+   tutorId empty, so an unlinked tutor is "tx-<account>"; once the account has
+   been given a tutor id that one wins. Both keys are read, because a paper
+   filed before a link existed must not vanish after it — which is exactly how
+   "verification does not work" happens. */
+function pfTutorKeys() {
+  if (!SESSION) return [];
+  const out = [];
+  if (SESSION.tutorId) out.push(String(SESSION.tutorId));
+  if (SESSION.id) out.push("tx-" + SESSION.id);
+  return out.filter((k, i, a) => k && a.indexOf(k) === i);
+}
+function pfTutorHasRecords(tid) {
+  const rows = (obj) => Object.keys((obj || {})[tid] || {}).length > 0;
+  return rows(S.verifySub) || rows(S.verifyDocs) || rows(S.verify);
+}
 function currentTutor() {
   if (!SESSION || SESSION.role !== "tutor") return null;
+  const keys = pfTutorKeys();
+  /* the key that actually holds a record wins; otherwise the account's own */
+  const key = keys.find(pfTutorHasRecords) || keys[0] || "tx-anon";
   return (
-    PF_TUTORS.find((t) => t.id === SESSION.tutorId) || {
+    PF_TUTORS.find((t) => t.id === key) || {
       /* one record per account: "tx" alone meant every unlinked tutor on one
          phone shared a set of uploaded papers */
-      id: "tx-" + (SESSION.id || "anon"),
+      id: key,
       name: SESSION.name,
       subjects: ["Mathematics"],
       area: SESSION.county || "Kenya",
@@ -19,8 +38,8 @@ function currentTutor() {
       checks: {},
       grid: [],
       slots: [],
-      c1: "#7c5cff",
-      c2: "#a78bfa"
+      c1: "#0e7490",
+      c2: "#67e8f9"
     }
   );
 }
@@ -52,6 +71,32 @@ function renderTsTabs() {
       k === "requests" && pending ? ` <span class="chip amber tiny">${pending}</span>` : ""
     }</a>`;
   }).join("");
+}
+/* What a session is worth in the ledger: nothing until the length is agreed, and
+   the pinned figure once it has run — the same number the learner is asked for. */
+function ledgerFee(b, t) {
+  /* nothing is agreed while a request is open, so there is no figure yet */
+  if (b.status === "Requested" || b.status === "Declined") return 0;
+  if (typeof pfSessFee === "function") return pfSessFee(b);
+  return sessionFee(b, t);
+}
+
+/* The ledger is a record, not a control room: it never starts or stops a session
+   (the call does that) — it says where to go next, in the same words the learner
+   reads. */
+function tutorDoorHTML(b) {
+  const call = urlFor("lesson", { b: b.id });
+  const day = (ts) => esc(new Date(ts || Date.now()).toLocaleDateString("en-KE", { day: "numeric", month: "short" }));
+  if (typeof pfIsClosed === "function" && pfIsClosed(b)) return "";
+  if (typeof pfSessRunning === "function" && pfSessRunning(b))
+    return `<a class="btn btn-lime btn-sm" href="${call}">${ic("i-video", "sm")} Return to the call</a>`;
+  if (typeof pfSessEnded === "function" && pfSessEnded(b) && typeof pfIsPaid === "function" && !pfIsPaid(b))
+    return `<a class="btn btn-lime btn-sm" href="${call}">${ic("i-check", "sm")} Agree the fee</a>`;
+  if (b.status === "Completed" || (typeof pfIsPaid === "function" && pfIsPaid(b)))
+    return `<span class="tiny muted">${day(b.completedAt || b.endedAt)}</span>`;
+  if (b.status === "Confirmed")
+    return `<a class="btn btn-ghost btn-sm" href="${call}">${ic("i-video", "sm")} Join the call</a>`;
+  return "";
 }
 function renderTspace() {
   const box = $("#tsBox");
@@ -91,7 +136,7 @@ function renderTspace() {
       <div class="card"><h3 style="font-size:17px;margin-bottom:6px">Incoming requests</h3>${pending.length ? pending.map((b) => `<div style="border:1.5px solid var(--line);border-radius:16px;padding:16px;margin-top:12px"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><div class="avatar" style="width:38px;height:38px;flex-basis:38px;font-size:12px;background:linear-gradient(135deg,#ff7a59,#ffb020)">${esc(initials(b.learner))}</div><b style="font-family:var(--font-d)">${esc(b.learner)}</b><span class="status-pill req">Requested</span></div><p class="small muted" style="margin-top:8px"><b style="color:var(--pine3)">${esc(b.subject)}</b> · ${esc(b.slot)}</p>${b.note ? `<p class="tiny muted">“${esc(b.note)}”</p>` : ""}<div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap"><button class="btn btn-dark btn-sm" data-accept="${b.id}">${ic("i-check", "sm")} Accept</button><button class="btn btn-danger btn-sm" data-decline="${b.id}">Decline</button><button class="btn btn-ghost btn-sm" data-chat="${b.id}" data-side="tutor">${ic("i-chat", "sm")}</button><button class="btn btn-ghost btn-sm" data-report-learner="${esc(b.learner || "Learner")}" aria-label="Report this learner">${ic("i-flag", "sm")}</button></div></div>`).join("") : `<div class="empty" style="margin-top:12px;padding:26px">${ic("i-check")}<b style="display:block;color:var(--pine3);font-family:var(--font-d)">Queue clear</b>No pending requests right now.</div>`}</div>
       <div class="card"><h3 style="font-size:17px;margin-bottom:14px">Rate estimator</h3><p class="small muted" style="margin-bottom:14px">Based on your hourly rate and published availability. <b>No money moves through PathFinder yet.</b></p>
         <div class="grid g2" style="gap:12px"><div><label class="flab" for="estRate">Hourly rate (KES)</label><input class="input" id="estRate" type="number" min="350" max="600" value="${S.tutorRate || t.rate}"></div><div><label class="flab" for="estHrs">Hours / week</label><input class="input" id="estHrs" type="number" min="1" max="40" value="${S.tutorHours || 4}"></div></div>
-        <div class="pine-panel" style="padding:18px;border-radius:16px;margin-top:14px"><div class="kpi-lab" style="color:#e9e2ff">Monthly estimate (4 wks)</div><div style="font-family:var(--font-d);font-weight:800;font-size:30px;margin-top:4px" id="estOut">KES ${est.toLocaleString()}</div></div>
+        <div class="pine-panel" style="padding:18px;border-radius:16px;margin-top:14px"><div class="kpi-lab" style="color:#e4efe9">Monthly estimate (4 wks)</div><div style="font-family:var(--font-d);font-weight:800;font-size:30px;margin-top:4px" id="estOut">KES ${est.toLocaleString()}</div></div>
       </div>
     </div>`;
     wireTutor(box);
@@ -170,7 +215,7 @@ function renderTspace() {
       const k = d + "|" + band;
       const b2 = grid[k];
       if (b2)
-        return `<button class="avail-cell booked" data-open="${b2.id}" title="Open the room"><span class="avail-tag">Confirmed</span><b>${esc(
+        return `<button class="avail-cell booked" data-open="${b2.id}" title="Open the call"><span class="avail-tag">Confirmed</span><b>${esc(
           (b2.learner || "Learner").split(" ")[0]
         )}</b><small>${esc(b2.subject || "Session")}</small></button>`;
       if (slots.has(k))
@@ -184,7 +229,7 @@ function renderTspace() {
         <div class="card kpi"><div class="kpi-lab">Published rate</div><div class="kpi-num" style="font-size:24px">KES ${(S.tutorRate || t.rate).toLocaleString()}</div><div class="kpi-foot">per slot · no payment in-app</div></div>
       </div>
       <div class="card" style="padding:14px 14px 8px;margin-bottom:16px">
-        <div class="sec-head" style="margin-bottom:10px"><div><h3>Week grid</h3><p class="tiny muted">Tap a closed window to publish it, an open one to close it, a confirmed one to open the room.<span class="avail-swipe"> Swipe the grid sideways for the rest of the week.</span></p></div>
+        <div class="sec-head" style="margin-bottom:10px"><div><h3>Week grid</h3><p class="tiny muted">Tap a closed window to publish it, an open one to close it, a confirmed one to open the call.<span class="avail-swipe"> Swipe the grid sideways for the rest of the week.</span></p></div>
           <span class="chip ${open ? "green" : "amber"}">${open ? open + " windows published" : "No windows published"}</span></div>
         <div class="avail-grid">
           <div class="avail-corner">Hour</div>
@@ -194,7 +239,7 @@ function renderTspace() {
           ).join("")}
         </div>
         <div class="avail-legend">
-          <span><i class="lg booked"></i> Confirmed &amp; room open</span>
+          <span><i class="lg booked"></i> Confirmed &amp; call ready</span>
           <span><i class="lg open"></i> Open &amp; bookable</span>
           <span><i class="lg"></i> Closed</span>
         </div>
@@ -235,7 +280,7 @@ function renderTspace() {
       })
     );
     $$("[data-open]", box).forEach((cell) =>
-      cell.addEventListener("click", () => go("room", { b: cell.dataset.open }))
+      cell.addEventListener("click", () => go("lesson", { b: cell.dataset.open }))
     );
     $$("[data-rule]", box).forEach((sw) =>
       sw.addEventListener("change", () => {
@@ -251,7 +296,8 @@ function renderTspace() {
     );
   } else if (S.tsTab === "sessions") {
     const done = mine.filter((b) => b.status === "Completed");
-    const earned = done.reduce((sum, b) => sum + sessionFee(b, t), 0);
+    const paidFor = mine.filter((b) => b.status === "Completed" || b.status === "Paid");
+    const earned = paidFor.reduce((sum, b) => sum + ledgerFee(b, t), 0);
     const weekStart = Date.now() - 7 * 864e5;
     const thisWeek = done.filter((b) => (b.completedAt || 0) >= weekStart);
     box.innerHTML = `<div class="grid g4" style="margin-bottom:16px">
@@ -261,7 +307,18 @@ function renderTspace() {
       <div class="card kpi" style="padding:18px"><div class="kpi-num">${mine.length - done.length}</div><div class="kpi-lab" style="margin-top:6px">Still open</div></div>
     </div>
     <div class="card" style="padding:8px 6px"><div class="table-scroll"><table class="tbl" style="min-width:600px"><thead><tr><th>Student</th><th>Subject</th><th>Slot</th><th>Status</th><th style="text-align:right">Fee</th><th></th></tr></thead><tbody>
-    ${mine.length ? mine.map((b) => `<tr><td><b style="color:var(--pine3)">${esc(b.learner)}</b></td><td>${esc(b.subject)}</td><td class="tiny muted">${esc(b.slot)}</td><td><span class="chip ${b.status === "Completed" ? "green" : b.status === "Confirmed" ? "green" : b.status === "Declined" ? "red" : "amber"}">${esc(b.status)}</span></td><td style="text-align:right;font-family:var(--font-d);font-weight:800">KES ${b.status === "Confirmed" || b.status === "Completed" ? sessionFee(b, t).toLocaleString() : 0}</td><td style="text-align:right">${b.status === "Confirmed" ? `<button class="btn btn-lime btn-sm" data-complete="${b.id}">${ic("i-check", "sm")} Mark done</button>` : b.status === "Completed" ? `<span class="tiny muted">${esc(new Date(b.completedAt || Date.now()).toLocaleDateString("en-KE", { day: "numeric", month: "short" }))}</span>` : ""}</td></tr>`).join("") : `<tr><td colspan="6" class="small muted" style="padding:20px;text-align:center">No sessions yet. Accept a request and it appears here.</td></tr>`}
+    ${
+      mine.length
+        ? mine
+            .map(
+              (b) =>
+                `<tr><td><b style="color:var(--pine3)">${esc(b.learner)}</b></td><td>${esc(b.subject)}</td><td class="tiny muted">${esc(b.slot)}</td><td><span class="chip ${b.status === "Completed" ? "green" : b.status === "Confirmed" ? "green" : b.status === "Declined" ? "red" : "amber"}">${esc(b.status)}</span></td><td style="text-align:right;font-family:var(--font-d);font-weight:800">${ledgerFee(b, t) ? "KES " + ledgerFee(b, t).toLocaleString() : "—"}</td><td style="text-align:right;white-space:nowrap">${
+                  typeof pfSessChipHTML === "function" ? pfSessChipHTML(b) + " " : ""
+                }${tutorDoorHTML(b)}</td></tr>`
+            )
+            .join("")
+        : `<tr><td colspan="6" class="small muted" style="padding:20px;text-align:center">No sessions yet. Accept a request and it appears here.</td></tr>`
+    }
     </tbody></table></div></div>
     ${
       mine.length
@@ -280,9 +337,9 @@ function renderTspace() {
                  <div class="dossier-ask"><span class="tiny muted">Asked for</span><p>${esc(b.note || "No focus note was left.")}</p></div>
                  <div class="dossier-cov"><span class="tiny muted">Focus covered</span>
                    <div class="bar"><i style="width:${pct}%"></i></div>
-                   <small>${total ? ticked + " of " + total + " (" + pct + "%)" : "the learner has not opened the room yet"}</small></div>
+                   <small>${total ? ticked + " of " + total + " (" + pct + "%)" : "the learner has not opened the call yet"}</small></div>
                  <div class="dossier-foot">${b.notes ? `<span class="chip green">${ic("i-file", "sm")} notes written</span>` : `<span class="chip">no notes yet</span>`}
-                   <button class="btn btn-ghost btn-sm" data-open-room="${b.id}">${ic("i-chat", "sm")} Open dossier</button></div>
+                   <button class="btn btn-ghost btn-sm" data-open-dossier="${b.id}">${ic("i-chat", "sm")} Open dossier</button></div>
                </div>`;
              })
              .join("")}</div>`
@@ -292,9 +349,9 @@ function renderTspace() {
       <button class="btn btn-ghost btn-sm" id="tsExport">${ic("i-download", "sm")} Export ledger</button>
       <span class="chip" style="font-size:10.5px">${done.length} completed · ${mine.length} total</span>
     </div>
-    <div class="alert-mock" style="margin-top:14px">${ic("i-info", "sm")} This is a planning ledger — <b>payments are not live</b>. Fees use your published rate, and marking a session done tells the learner to leave a review.</div>`;
-    $$("[data-open-room]", box).forEach((btn) =>
-      btn.addEventListener("click", () => go("room", { b: btn.dataset.openRoom }))
+    <div class="alert-mock" style="margin-top:14px">${ic("i-info", "sm")} This is a planning ledger — <b>payments are not live</b>. The minutes come from the clock in the call, the fee is pinned when you both sign, and the learner pays it from their session.</div>`;
+    $$("[data-open-dossier]", box).forEach((btn) =>
+      btn.addEventListener("click", () => go("lesson", { b: btn.dataset.openDossier }))
     );
     const ex = $("#tsExport", box);
     if (ex)
@@ -306,7 +363,7 @@ function renderTspace() {
             b.subject || "",
             b.slot || "",
             b.status || "",
-            String(b.status === "Confirmed" || b.status === "Completed" ? sessionFee(b, t) : 0)
+            String(ledgerFee(b, t))
           ])
         );
         if (saveFile("pathfinder-session-ledger.csv", toCSV(rows))) toast("Ledger exported", "i-download");
@@ -314,96 +371,74 @@ function renderTspace() {
     wireTutor(box);
   } else {
     const sub = (S.verifySub || {})[t.id] || {};
-    box.innerHTML = `<div class="grid g2" style="align-items:start"><div class="card" style="display:flex;gap:16px;align-items:flex-start">${tutorAvatar(t, 64)}<div style="min-width:0;flex:1"><h3 style="font-size:19px">${esc(t.name)}${SESSION.demo ? ' <span class="chip demo">DEMO</span>' : ""}</h3><div class="prog-chips">${t.subjects.map((s) => `<span class="chip lime">${esc(s)}</span>`).join("")}</div><p class="small muted" style="margin-top:10px">${esc(t.bio) || "Add a bio so learners know how you teach."}</p><div class="tutor-stats" style="margin-top:10px"><span class="rate-tag">KES ${S.tutorRate || t.rate}/hr</span><span><span class="star">★</span> <b>${t.rating}</b></span><span>${esc(t.area)}</span></div></div></div><div class="card"><span class="eyebrow">Verification record</span><h3 style="font-size:18px;margin:8px 0 4px">What learners see</h3>${[
-      ["tsc", "TSC registration"],
-      ["id", "National ID"],
-      ["conduct", "Certificate of good conduct"],
-      ["safe", "Safeguarding training"]
-    ]
-      .map(([k, ttl]) => {
-        const v = checksOf(t)[["tsc", "id", "conduct", "safe"].indexOf(k)];
-        const doc = docOf(t.id, k);
-        const state = v
-          ? '<span class="chip green">Verified</span>'
-          : doc
-            ? '<span class="chip amber">With the reviewer</span>'
-            : '<span class="chip amber">Awaiting reviewer</span>';
-        return `<div class="checkrow"><span class="ck ${v ? "done" : doc ? "sent" : "wait"}">${v ? "✓" : doc ? "↑" : "…"}</span>
-          <div style="min-width:0;flex:1"><b style="font-size:14.5px;color:var(--pine3)">${ttl}</b>
-            <p class="tiny muted">${doc ? `${ic("i-file", "sm")} ${esc(doc.name)} · ${docSize(doc.size)} · uploaded ${esc(new Date(doc.ts).toLocaleDateString("en-KE", { day: "numeric", month: "short" }))}${doc.data ? "" : " (details only)"}` : v ? "Recorded by the reviewer." : "Upload a photo or PDF of the document."}</p>
-          </div>${state}
-          ${v ? "" : `<button class="btn btn-ghost btn-sm" data-vsub="${k}:${esc(ttl)}">${ic(doc ? "i-refresh" : "i-file", "sm")} ${doc ? "Replace" : "Upload"}</button>`}</div>`;
-      })
-      .join("")}
-      ${Object.keys(sub || {}).length ? `<div class="ac-note" style="margin-top:12px">${ic("i-check", "sm")} ${Object.keys(sub).length} record${Object.keys(sub).length > 1 ? "s" : ""} submitted — an admin reviewer still has to record the check before the badge shows.</div>` : ""}<p class="tiny muted" style="margin-top:12px">${ic("i-info", "sm")} Only an admin records a check — nothing is claimed as verified until a reviewer confirms it.</p></div></div>`;
+    box.innerHTML = `<div class="grid g2" style="align-items:start"><div class="card" style="display:flex;gap:16px;align-items:flex-start">${tutorAvatar(t, 64)}<div style="min-width:0;flex:1"><h3 style="font-size:19px">${esc(t.name)}${SESSION.demo ? ' <span class="chip demo">DEMO</span>' : ""}</h3><div class="prog-chips">${t.subjects.map((s) => `<span class="chip lime">${esc(s)}</span>`).join("")}</div><p class="small muted" style="margin-top:10px">${esc(t.bio) || "Add a bio so learners know how you teach."}</p><div class="tutor-stats" style="margin-top:10px"><span class="rate-tag">KES ${S.tutorRate || t.rate}/hr</span><span><span class="star">★</span> <b>${t.rating}</b></span><span>${esc(t.area)}</span></div></div></div><div class="card"><span class="eyebrow">Verification record</span>${(() => {
+      /* the reviewer's own verdict: "Checked" is a state an admin set by
+             finishing the review, not something this page guesses from files */
+      const rv = (S.verifyReview || {})[t.id];
+      const sent = Object.keys(sub || {}).length || Object.keys((S.verifyDocs || {})[t.id] || {}).length;
+      const word = rv ? "Checked" : sent ? "In review" : "Awaiting review";
+      const when = rv ? " · " + new Date(rv.at).toLocaleDateString("en-KE", { day: "numeric", month: "short" }) : "";
+      return `<span class="chip ${rv ? "green" : "amber"}" style="margin-left:8px;font-size:10.5px">${word}${when}</span>`;
+    })()}<h3 style="font-size:18px;margin:8px 0 4px">What learners see</h3>
+      ${[
+        ["tsc", "TSC registration"],
+        ["id", "National ID"],
+        ["conduct", "Certificate of good conduct"],
+        ["safe", "Safeguarding training"]
+      ]
+        .map(([k, ttl]) => {
+          const v = checksOf(t)[["tsc", "id", "conduct", "safe"].indexOf(k)];
+          const doc = docOf(t.id, k);
+          const state = v
+            ? '<span class="chip green">Verified</span>'
+            : doc
+              ? '<span class="chip amber">With the reviewer</span>'
+              : '<span class="chip amber">No document yet</span>';
+          /* the document I sent, shown back to me: an image as a thumbnail I
+             can open, a PDF as a file card I can open. Being unable to see your
+             own upload is how "it did not work" becomes a support ticket. */
+          const preview = doc
+            ? `<div class="own-doc">
+                 ${
+                   doc.data && /^data:image\//.test(doc.data)
+                     ? `<button class="own-doc-thumb" data-own-doc="${k}" aria-label="Open ${esc(ttl)} as you uploaded it"><img src="${doc.data}" alt="${esc(ttl)} you uploaded"></button>`
+                     : `<button class="own-doc-thumb is-file" data-own-doc="${k}" aria-label="Open ${esc(ttl)} as you uploaded it">${ic("i-file", "lg")}</button>`
+                 }
+                 <div class="own-doc-mid">
+                   <b>${esc(doc.name)}</b>
+                   <span class="tiny muted">${docSize(doc.size)} · ${/pdf/i.test(doc.mime) ? "PDF" : "image"} · sent ${esc(new Date(doc.ts).toLocaleDateString("en-KE", { day: "numeric", month: "short" }))}${doc.data ? "" : " · " + esc(doc.note || "file not kept on this device")}</span>
+                 </div>
+                 ${doc.data ? `<button class="btn btn-ghost btn-sm" data-own-doc="${k}">${ic("i-search", "sm")} View</button>` : ""}
+               </div>`
+            : "";
+          return `<div class="checkrow vrow-own"><span class="ck ${v ? "done" : doc ? "sent" : "wait"}">${v ? "✓" : doc ? "↑" : "…"}</span>
+            <div style="min-width:0;flex:1"><b style="font-size:14.5px;color:var(--pine3)">${ttl}</b>
+              <p class="tiny muted">${v ? "Recorded by the reviewer — learners see the badge." : doc ? "Sent to the reviewer. Only an admin can record the check." : "Upload a photo or PDF of the document."}</p>
+              ${preview}
+            </div>
+            <div class="vrow-acts">${state}
+              <button class="btn ${doc ? "btn-ghost" : "btn-line"} btn-sm" data-vsub="${k}:${esc(ttl)}">${ic(doc ? "i-refresh" : "i-upload", "sm")} ${doc ? "Replace" : v ? "Attach document" : "Upload"}</button>
+            </div></div>`;
+        })
+        .join("")}
+      ${(S.verifyReview || {})[t.id] ? `<div class="ac-note" style="margin-top:12px">${ic("i-check", "sm")} Your review was closed by an admin on ${esc(new Date(S.verifyReview[t.id].at).toLocaleDateString("en-KE", { day: "numeric", month: "long", year: "numeric" }))} — status <b>Checked</b>. Anything uploaded after that starts a new review.</div>` : Object.keys(sub || {}).length ? `<div class="ac-note" style="margin-top:12px">${ic("i-clock", "sm")} ${Object.keys(sub).length} record${Object.keys(sub).length > 1 ? "s" : ""} submitted — an admin reviewer still has to record the check before the badge shows.</div>` : ""}<p class="tiny muted" style="margin-top:12px">${ic("i-info", "sm")} Only an admin records a check — nothing is claimed as verified until a reviewer confirms it.</p></div></div>`;
     wireTutor(box);
   }
 }
-/* A session's fee is derived, never typed in: the published hourly rate for a
-   2-hour slot, capped to the pilot band. */
+/* A session's fee is derived, never typed in: the published hourly rate applied
+   to the minutes the session used, so the tutor's ledger and the learner's
+   M-Pesa prompt always show the same figure (see pfSessFee in session.js). */
 function sessionFee(b, t) {
+  if (typeof pfSessFee === "function") return pfSessFee(b);
   const rate = Math.min(600, Math.max(350, Number(S.tutorRate) || (t && t.rate) || 450));
-  return Math.round(rate * 2);
+  const mins = Math.max(15, Math.round(Number(b && b.minutes) || 60));
+  return Math.round((rate * mins) / 60);
 }
-function completeSession(id) {
-  const bk = S.bookings.find((x) => x.id === id);
-  if (!bk) return;
-  if (bk.status !== "Confirmed") {
-    toast("Only a confirmed session can be completed", "i-info");
-    return;
-  }
-  bk.status = "Completed";
-  bk.completedAt = Date.now();
-  if (typeof push === "function") push("booking", bk);
-  S.sessionLog = S.sessionLog || [];
-  S.sessionLog.unshift({
-    id: "s" + Date.now(),
-    bookingId: bk.id,
-    learner: bk.learner,
-    subject: bk.subject,
-    slot: bk.slot,
-    fee: sessionFee(bk, currentTutor()),
-    ts: Date.now()
-  });
-  save();
-  if (typeof addNote === "function")
-    addNote({
-      to: "student",
-      kind: "request",
-      from: "Tutor · " + (SESSION ? SESSION.name.split(" ")[0] : "Tutor"),
-      title: "Session completed",
-      body: `${bk.subject} · ${bk.slot}. Leave a review so other learners know how it went.`,
-      link: "tutors"
-    });
-  renderTspace();
-  toast("Session marked complete — the learner can review it", "i-check");
-}
-
 function wireTutor(scope) {
   $$("[data-accept]", scope).forEach((b) =>
     b.addEventListener("click", () => {
       const bk = S.bookings.find((x) => x.id === +b.dataset.accept);
-      if (!bk) return;
-      bk.status = "Confirmed";
-      S.msgs[bk.id] = S.msgs[bk.id] || [];
-      S.msgs[bk.id].push({
-        from: "tutor",
-        text: `Hi ${String(bk.learner).split(" ")[0]}! Confirmed your ${bk.subject} session — ${bk.slot}. Karibu!`,
-        ts: Date.now()
-      });
-      if (typeof addNote === "function")
-        addNote({
-          to: "student",
-          kind: "request",
-          from: "Tutor · " + (SESSION ? SESSION.name.split(" ")[0] : "Tutor"),
-          title: "Session confirmed",
-          body: `${bk.subject} · ${bk.slot} is confirmed. Mesazeni ndani ya app.`,
-          link: "tutors"
-        });
-      if (typeof push === "function") push("booking", bk);
-      save();
-      renderTspace();
-      toast("Session confirmed — learner notified", "i-check");
+      if (bk) acceptRequestModal(bk);
     })
   );
   $$("[data-decline]", scope).forEach((b) =>
@@ -417,18 +452,63 @@ function wireTutor(scope) {
         text: `Hi — I can't make ${bk.slot}. Please pick another slot. Asante!`,
         ts: Date.now()
       });
+      bk.declinedAt = Date.now();
       if (typeof push === "function") push("booking", bk);
       save();
       renderTspace();
+      if (typeof renderMySessions === "function") renderMySessions();
       toast("Declined — learner notified", "i-info");
     })
   );
-  $$("[data-complete]", scope).forEach((b) => b.addEventListener("click", () => completeSession(+b.dataset.complete)));
   $$("[data-report-learner]", scope).forEach((r) =>
     r.addEventListener("click", () => reportPersonModal({ kind: "learner", name: r.dataset.reportLearner }))
   );
   $$("[data-chat]", scope).forEach((b) =>
     b.addEventListener("click", () => openChat(+b.dataset.chat, b.dataset.side || "tutor"))
+  );
+  /* my own document, at full size */
+  $$("[data-own-doc]", scope).forEach((b) =>
+    b.addEventListener("click", () => {
+      const t = currentTutor();
+      const k = b.dataset.ownDoc;
+      const doc = t && docOf(t.id, k);
+      if (!doc) return;
+      const label =
+        {
+          tsc: "TSC registration",
+          id: "National ID",
+          conduct: "Certificate of good conduct",
+          safe: "Safeguarding training"
+        }[k] || k;
+      const isPdf = /pdf/i.test(doc.mime);
+      openModal(`<div style="display:flex;gap:12px;align-items:center;margin-bottom:10px">
+          <span class="tile lav">${ic("i-file", "lg")}</span>
+          <div style="flex:1;min-width:0"><h3 style="font-size:17px">${esc(label)}</h3>
+            <p class="tiny muted">${esc(doc.name)} · ${docSize(doc.size)} · sent ${esc(new Date(doc.ts).toLocaleDateString("en-KE", { day: "numeric", month: "short", year: "numeric" }))}</p></div>
+          <button class="modal-x" data-close>${ic("i-x")}</button></div>
+        <div class="alert-green" style="margin-bottom:10px">${ic("i-check", "sm")} This is exactly what the reviewer sees. Only they can record the check.</div>
+        ${
+          doc.data
+            ? isPdf
+              ? `<object data="${doc.data}" type="application/pdf" class="docframe"><p class="small muted">This browser cannot show PDFs inline. <a href="${doc.data}" download="${esc(doc.name)}">Download ${esc(doc.name)}</a>.</p></object>`
+              : `<img src="${doc.data}" alt="${esc(label)} you uploaded" class="docimg">`
+            : `<div class="alert-mock">${ic("i-info", "sm")} ${esc(doc.note || "The file itself is not stored on this device — only its details were kept.")}</div>`
+        }
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px">
+          ${doc.data ? `<a class="btn btn-line btn-sm" href="${doc.data}" download="${esc(doc.name)}">${ic("i-download", "sm")} Download</a>` : ""}
+          <button class="btn btn-ghost btn-sm" data-vsub="${esc(k)}:${esc(label)}">${ic("i-refresh", "sm")} Replace</button>
+          <button class="btn btn-dark btn-sm" data-close style="margin-left:auto">Done</button>
+        </div>`);
+      const again = $("#modalBox [data-vsub]");
+      if (again)
+        again.addEventListener("click", () => {
+          closeModal();
+          setTimeout(() => {
+            const btn = $(`[data-vsub^="${k}:"]`);
+            if (btn) btn.click();
+          }, 40);
+        });
+    })
   );
   $$("[data-vsub]", scope).forEach((b) =>
     b.addEventListener("click", () => {
@@ -498,15 +578,49 @@ function wireTutor(scope) {
         }
         S.verifySub = S.verifySub || {};
         S.verifySub[t.id] = S.verifySub[t.id] || {};
-        S.verifySub[t.id][k] = { ref, note: $("#vNote").value.trim(), ts: Date.now(), doc: picked ? picked.name : "" };
+        S.verifySub[t.id][k] = {
+          ref,
+          note: $("#vNote").value.trim(),
+          ts: Date.now(),
+          doc: picked ? picked.name : "",
+          /* who sent it: a tutor who signed up here has no row in the demo
+             directory, and the reviewer needs a name, not "tx-abc123" */
+          ownerId: t.id,
+          ownerName: SESSION ? SESSION.name : t.name,
+          ownerEmail: SESSION ? SESSION.email : ""
+        };
+        let saved = { ok: true, full: false };
         if (picked) {
-          S.verifyDocs = S.verifyDocs || {};
-          S.verifyDocs[t.id] = S.verifyDocs[t.id] || {};
-          S.verifyDocs[t.id][k] = Object.assign({}, picked, { ts: Date.now(), status: "pending", ref });
+          saved = writeDoc(
+            t.id,
+            k,
+            Object.assign({}, picked, {
+              ts: Date.now(),
+              status: "pending",
+              ref,
+              owner: t.id,
+              ownerName: SESSION ? SESSION.name : t.name
+            })
+          );
+        } else {
+          save();
         }
-        save();
         closeModal();
         renderTspace();
+        if (!saved.ok) {
+          toast(
+            "This device is full — the reference was saved but the file was not. Free some space and upload again.",
+            "i-info",
+            true
+          );
+          return;
+        }
+        if (saved.full)
+          toast(
+            "Saved, but this device is nearly full: an older document lost its file (its details are kept).",
+            "i-info",
+            true
+          );
         if (typeof addNote === "function")
           addNote({
             to: "admin",
@@ -520,6 +634,7 @@ function wireTutor(scope) {
             link: "admin-users"
           });
         toast("Sent to the reviewer — the badge appears once they record it", "i-send");
+        /* changing the page does not lose it: it is in its own storage key */
       });
     })
   );

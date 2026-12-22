@@ -210,7 +210,19 @@ const SB_MAP = {
           slot_time: (b.slot || "").split(" ").slice(1).join(" ") || null,
           mode: b.mode || null,
           note: b.note || null,
-          status: ["Requested", "Confirmed", "Declined", "Completed"].includes(b.status) ? b.status : "Requested"
+          /* the phase goes over as it is; the database validates the move */
+          status: ["Requested", "Confirmed", "Running", "Ended", "Paid", "Completed", "Declined", "Cancelled"].includes(
+            b.status
+          )
+            ? b.status
+            : "Requested",
+          /* the timer travels with the booking so the server can price the
+             session from the timestamps instead of trusting this browser */
+          minutes: Math.min(240, Math.max(15, Math.round(Number(b.minutes) || 60))),
+          extra_minutes: Math.min(240, Math.max(0, Math.round(Number(b.extraMinutes) || 0))),
+          started_at: b.startedAt ? new Date(b.startedAt).toISOString() : null,
+          ended_at: b.endedAt ? new Date(b.endedAt).toISOString() : null,
+          fee_kes: Number.isFinite(Number(b.feeDue)) && Number(b.feeDue) > 0 ? Number(b.feeDue) : null
         },
   message: (m, bookingId) => {
     /* the server takes a bigint: a local "bid" that is not one would be sent as
@@ -222,6 +234,25 @@ const SB_MAP = {
       body: String(m.text || "").slice(0, 2000),
       blocked: m.from === "sys",
       reason: m.from === "sys" ? String(m.text || "").slice(0, 120) : null
+    };
+  },
+  /* a demo payment: the row the ledger reads. The server sets the mode, the
+     amount and the receipt itself (guard_payment in schema.sql); what travels
+     from here is the booking and the mask. */
+  payment: (p) => {
+    const bid = Number(p && p.bookingId);
+    if (!isFinite(bid) || bid < 1) return null;
+    return {
+      booking_id: bid,
+      tutor_id: /^[0-9a-f-]{36}$/i.test(String(p.tutorId || "")) ? p.tutorId : null,
+      amount_kes: Math.max(1, Math.min(100000, Math.round(Number(p.amount) || 0))) || null,
+      fee_kes: Math.max(1, Math.min(100000, Math.round(Number(p.amount) || 0))) || null,
+      msisdn_masked: String(p.masked || "254•••000"),
+      status: "success",
+      mode: "demo",
+      mpesa_receipt: p.receipt || null,
+      result_code: 0,
+      result_desc: "Demo payment. No money moved."
     };
   },
   note: (n) => ({
@@ -257,9 +288,11 @@ function push(kind, ...args) {
         ? "send_message"
         : kind === "note"
           ? "notifications"
-          : kind === "assessment"
-            ? "assessments"
-            : "reviews";
+          : kind === "payment"
+            ? "payments"
+            : kind === "assessment"
+              ? "assessments"
+              : "reviews";
   queueSync(table, [row]);
   return true;
 }

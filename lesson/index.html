@@ -1,0 +1,680 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#0d3b2c" />
+    <title>Live lesson — Pathfinder</title>
+    <meta
+      name="description"
+      content="A live lesson room with video, a shared whiteboard, chat and notes for Pathfinder tutors and learners."
+    />
+    <meta name="robots" content="noindex" />
+    <link rel="icon" type="image/svg+xml" href="../assets/icons/icon.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="../assets/css/lesson.css" />
+    <link rel="stylesheet" href="../assets/css/theme.css" />
+    <!-- light or dark, decided before the first paint — see the theme script -->
+    <script src="../assets/js/theme.js"></script>
+  </head>
+  <body class="lsn" data-page="lesson" data-standalone="1">
+    <svg width="0" height="0" style="position: absolute" aria-hidden="true" focusable="false">
+      <symbol id="li-p" viewBox="0 0 24 24"><path d="M7 20V5h7a5 5 0 010 10H10" /></symbol>
+      <symbol id="li-mic" viewBox="0 0 24 24">
+        <rect x="9" y="3" width="6" height="11" rx="3" />
+        <path d="M5 11a7 7 0 0014 0M12 18v3" />
+      </symbol>
+      <symbol id="li-mic-off" viewBox="0 0 24 24">
+        <path d="M9 6a3 3 0 016 0v5M5 11a7 7 0 0011 5.5M12 18v3M4 4l16 16" />
+      </symbol>
+      <symbol id="li-cam" viewBox="0 0 24 24">
+        <rect x="3" y="6" width="12" height="12" rx="2.5" />
+        <path d="M15 10.5l5-3v9l-5-3z" />
+      </symbol>
+      <symbol id="li-cam-off" viewBox="0 0 24 24">
+        <path
+          d="M4 4l16 16M15 15v.5A2.5 2.5 0 0112.5 18h-5A2.5 2.5 0 015 15.5v-6A2.5 2.5 0 017.5 7h.5M15 9.5l5-3v9l-3-1.8"
+        />
+      </symbol>
+      <symbol id="li-hand" viewBox="0 0 24 24">
+        <path
+          d="M8 11V5.5a1.5 1.5 0 013 0V11m0 0V4.5a1.5 1.5 0 013 0V11m0 0V6.5a1.5 1.5 0 013 0V14a7 7 0 01-7 7h-1a6 6 0 01-6-6v-3.5a1.5 1.5 0 013 0V14"
+        />
+      </symbol>
+      <symbol id="li-screen" viewBox="0 0 24 24">
+        <rect x="3" y="4" width="18" height="12" rx="2" />
+        <path d="M8 20h8M12 16v4" />
+      </symbol>
+      <symbol id="li-leave" viewBox="0 0 24 24">
+        <path d="M14 4h4a2 2 0 012 2v12a2 2 0 01-2 2h-4M10 8l-4 4 4 4M6 12h9" />
+      </symbol>
+      <symbol id="li-chat" viewBox="0 0 24 24"><path d="M21 12a8 8 0 01-8 8H8l-4 3v-4.5A8 8 0 1121 12z" /></symbol>
+      <symbol id="li-notes" viewBox="0 0 24 24">
+        <path d="M6 3h9l4 4v14H6z" />
+        <path d="M15 3v4h4M9 12h6M9 16h6" />
+      </symbol>
+      <symbol id="li-people" viewBox="0 0 24 24">
+        <circle cx="9" cy="8" r="3.2" />
+        <path d="M3 20a6 6 0 0112 0M16 11a3 3 0 100-6M17 20a6 6 0 013-5.2" />
+      </symbol>
+      <symbol id="li-split" viewBox="0 0 24 24">
+        <rect x="3" y="5" width="18" height="14" rx="2" />
+        <path d="M14 5v14" />
+      </symbol>
+      <symbol id="li-grid" viewBox="0 0 24 24">
+        <rect x="3" y="4" width="8" height="7" rx="1.5" />
+        <rect x="13" y="4" width="8" height="7" rx="1.5" />
+        <rect x="3" y="13" width="8" height="7" rx="1.5" />
+        <rect x="13" y="13" width="8" height="7" rx="1.5" />
+      </symbol>
+      <symbol id="li-expand" viewBox="0 0 24 24">
+        <path d="M9 4H4v5M15 4h5v5M15 20h5v-5M9 20H4v-5" />
+      </symbol>
+      <symbol id="li-signal" viewBox="0 0 24 24">
+        <path d="M4 16v3M9 12v7M14 8v11M19 4v15" />
+      </symbol>
+      <symbol id="li-link" viewBox="0 0 24 24">
+        <path d="M10 13.5a3.5 3.5 0 005 0l3-3a3.5 3.5 0 00-5-5l-1.5 1.5" />
+        <path d="M14 10.5a3.5 3.5 0 00-5 0l-3 3a3.5 3.5 0 005 5L12.5 17" />
+      </symbol>
+      <symbol id="li-pen" viewBox="0 0 24 24"><path d="M4 20l4-1 10-10a2.5 2.5 0 00-3.5-3.5L4.5 15.5 4 20z" /></symbol>
+      <symbol id="li-eraser" viewBox="0 0 24 24">
+        <rect x="4" y="12.5" width="13" height="6.5" rx="2" transform="rotate(-45 10.5 15.75)" />
+        <path d="M12.5 20.5H21M8.2 8.6l6 6" />
+      </symbol>
+      <symbol id="li-broom" viewBox="0 0 24 24"><path d="M4 20l7-7M9 13l4-4 4 4-4 4zM15 6l3-3 4 4-3 3" /></symbol>
+      <symbol id="li-check" viewBox="0 0 24 24"><path d="M4 12.5l5 5L20 6" /></symbol>
+      <symbol id="li-warn" viewBox="0 0 24 24"><path d="M12 4l9 16H3l9-16zM12 10v4M12 17h.01" /></symbol>
+      <symbol id="li-info" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="9" />
+        <path d="M12 11v5M12 8h.01" />
+      </symbol>
+      <symbol id="li-send" viewBox="0 0 24 24"><path d="M4 12l16-8-6 16-2.5-6.5L4 12z" /></symbol>
+      <symbol id="li-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" /></symbol>
+      <symbol id="li-users" viewBox="0 0 24 24">
+        <circle cx="9" cy="8" r="3" />
+        <path d="M3 19a6 6 0 0112 0M17 19a5 5 0 012.4-3.4" />
+      </symbol>
+      <symbol id="li-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" /></symbol>
+      <symbol id="li-coins" viewBox="0 0 24 24">
+        <ellipse cx="12" cy="6" rx="7" ry="3" />
+        <path d="M5 6v6c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12v6c0 1.7 3.1 3 7 3s7-1.3 7-3v-6" />
+      </symbol>
+      <symbol id="li-extend" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="9" />
+        <path d="M12 7.5V12l3 2M16.5 3.5h4v4" />
+      </symbol>
+      <symbol id="i-moon" viewBox="0 0 24 24">
+        <path d="M20 14.5A8.5 8.5 0 019.5 4a8.5 8.5 0 1010.5 10.5z" />
+      </symbol>
+      <symbol id="i-sun" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="4" />
+        <path
+          d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.2 5.2l1.6 1.6M17.2 17.2l1.6 1.6M18.8 5.2l-1.6 1.6M6.8 17.2l-1.6 1.6"
+        />
+      </symbol>
+    </svg>
+
+    <!-- one screen at a time: state · lobby · live · ended -->
+    <section class="lsn-state" id="stateScreen" hidden aria-live="polite">
+      <div class="lsn-state-card">
+        <h1 id="stateTitle">Something went wrong</h1>
+        <p id="stateText"></p>
+        <!-- a state that offers a choice (the demo call) draws its buttons here,
+             above the way out, because the choice is the point of that screen -->
+        <div class="lsn-state-extra" id="stateExtra" hidden></div>
+        <div style="display: flex; gap: 8px; flex-wrap: wrap">
+          <button class="lsn-btn" id="stateRetry" type="button" hidden>Try again</button>
+          <a class="lsn-btn is-ghost" href="../student/sessions.html" id="stateBack">Back to my sessions</a>
+        </div>
+      </div>
+    </section>
+
+    <section class="lsn-screen" id="lobbyScreen" hidden>
+      <div class="lsn-wrap">
+        <div class="lsn-card">
+          <div class="lsn-lobby-head">
+            <div class="lsn-brand">
+              <span class="lsn-mark">
+                <svg><use href="#li-p" /></svg>
+              </span>
+              <b>Pathfinder</b>
+            </div>
+            <span class="lsn-pill" id="roomCount">
+              <svg><use href="#li-users" /></svg>
+              <span id="roomCountText">1 of 1 in the room</span>
+            </span>
+          </div>
+
+          <div class="lsn-banner" id="lobbyBanner" role="status">
+            <svg><use href="#li-warn" /></svg>
+            <span id="lobbyBannerText"></span>
+          </div>
+
+          <div class="lsn-lobby-body">
+            <div>
+              <div class="lsn-preview" id="previewBox">
+                <video id="selfPreview" autoplay playsinline muted></video>
+                <div class="lsn-preview-off" id="previewOff" hidden>
+                  Your camera is off. You can still join, watch and chat.
+                </div>
+                <span class="lsn-preview-tag">You</span>
+                <div class="lsn-preview-acts">
+                  <button class="lsn-round" id="selfMicBtn" type="button" aria-pressed="true" aria-label="Microphone">
+                    <svg><use href="#li-mic" /></svg>
+                  </button>
+                  <button class="lsn-round" id="selfCamBtn" type="button" aria-pressed="true" aria-label="Camera">
+                    <svg><use href="#li-cam" /></svg>
+                  </button>
+                  <div class="lsn-meter" id="micMeter" aria-hidden="true">
+                    <i></i>
+                    <i></i>
+                    <i></i>
+                    <i></i>
+                    <i></i>
+                    <i></i>
+                    <i></i>
+                  </div>
+                </div>
+              </div>
+
+              <div class="lsn-checks" id="checks">
+                <span class="lsn-check" id="checkCam">
+                  <span class="dot">
+                    <svg><use href="#li-check" /></svg>
+                  </span>
+                  Camera ready
+                </span>
+                <span class="lsn-check" id="checkMic">
+                  <span class="dot">
+                    <svg><use href="#li-check" /></svg>
+                  </span>
+                  Microphone ready
+                </span>
+                <span class="lsn-check" id="checkNet">
+                  <span class="dot">
+                    <svg><use href="#li-check" /></svg>
+                  </span>
+                  Connection good
+                </span>
+              </div>
+            </div>
+
+            <div class="lsn-side">
+              <div>
+                <span class="lsn-eyebrow" id="lobbyEyebrow">Lesson</span>
+                <h1 class="lsn-h1" id="lessonTitle">Loading lesson…</h1>
+                <p class="lsn-sub" id="lessonMeta"></p>
+                <div class="lsn-lobby-pills">
+                  <span class="lsn-rolepill" id="lobbyRole">You are the learner</span>
+                  <span class="lsn-rolepill is-quiet" id="lobbyRoomCount">0 of 2 in the room</span>
+                </div>
+                <ul class="lsn-agenda" id="lobbyAgenda" hidden aria-label="What to get through"></ul>
+              </div>
+
+              <label class="lsn-field">
+                <span>Your name</span>
+                <input
+                  class="lsn-input"
+                  id="joinName"
+                  type="text"
+                  autocomplete="name"
+                  maxlength="40"
+                  placeholder="How you appear in the room"
+                />
+              </label>
+
+              <button class="lsn-btn" id="joinBtn" type="button" style="width: 100%">Join session</button>
+
+              <label class="lsn-switch">
+                <input type="checkbox" id="liteLobby" />
+                <span class="lsn-toggle" aria-hidden="true"></span>
+                <span>
+                  <b>3G Lite</b>
+                  <small>Lower video quality to use less data on a weak connection.</small>
+                </span>
+              </label>
+
+              <p class="lsn-sub" id="joinNote">
+                Joining turns your camera and microphone on. You can switch either off at any time.
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <div class="lsn-live" id="liveScreen" hidden>
+      <!-- ===== top bar =====
+           The lesson's name and who is in it on the left; the invite, the count,
+           the data switch, the line quality and the clock on the right. One row,
+           whatever the width, because everything here is a number or a switch. -->
+      <header class="lsn-top">
+        <a class="lsn-back" id="liveBack" href="../student/sessions.html" aria-label="Back to my sessions" title="Back to my sessions">
+          <svg><use href="#li-back" /></svg>
+        </a>
+        <div class="lsn-top-meta">
+          <div class="lsn-top-row">
+            <b id="liveTitle">Lesson</b>
+            <span class="lsn-verify" id="liveVerified" hidden title="Registration checked against the TSC number on file">
+              <svg><use href="#li-check" /></svg>
+              <span>TSC Verified</span>
+            </span>
+          </div>
+          <span id="liveMeta">Loading…</span>
+        </div>
+        <div class="lsn-top-right">
+          <div class="lsn-views" id="viewSwitch" role="group" aria-label="Layout">
+            <button class="lsn-view is-on" data-view="gallery" type="button" aria-label="Video call — everyone on screen" title="Video call">
+              <svg><use href="#li-grid" /></svg>
+              <span class="lsn-view-lbl">Video call</span>
+            </button>
+            <button class="lsn-view" data-view="split" type="button" aria-label="Board and video — side by side" title="Board and video">
+              <svg><use href="#li-split" /></svg>
+              <span class="lsn-view-lbl">Board + video</span>
+            </button>
+            <button class="lsn-view" data-view="board" type="button" aria-label="Full whiteboard" title="Full whiteboard">
+              <svg><use href="#li-expand" /></svg>
+              <span class="lsn-view-lbl">Full whiteboard</span>
+            </button>
+            <button class="lsn-view lsn-view-act" id="segShare" type="button" aria-label="Share your screen" title="Share your screen">
+              <svg><use href="#li-screen" /></svg>
+              <span class="lsn-view-lbl">Screen share</span>
+            </button>
+          </div>
+          <button class="lsn-pillbtn" id="inviteBtn" type="button" title="Copy the invite link" aria-label="Copy the invite link">
+            <svg><use href="#li-link" /></svg>
+            <span>Invite</span>
+          </button>
+          <button class="lsn-pillbtn" id="peoplePill" type="button" title="Who is in the room" aria-label="Who is in the room">
+            <svg><use href="#li-people" /></svg>
+            <span id="peoplePillText">0 of 2</span>
+          </button>
+          <button class="lsn-pillbtn is-lite" id="litePill" type="button" aria-pressed="false" title="3G Lite — less data on a weak connection">
+            <svg><use href="#li-signal" /></svg>
+            <span>3G Lite</span>
+          </button>
+          <button class="lsn-pillbtn is-net" id="netPill" type="button" title="Connection detail" aria-label="Connection detail">
+            <i class="lsn-netdot" aria-hidden="true"></i>
+            <span id="netPillText">Connecting</span>
+          </button>
+          <span class="lsn-timer" id="lessonClock" data-state="wait" aria-live="off">
+            <i class="lsn-livedot" aria-hidden="true"></i>
+            <b id="clockValue">—:—</b>
+            <span id="clockLabel">Not started</span>
+          </span>
+          <button class="lsn-round lsn-theme" data-theme-btn type="button" aria-pressed="false" aria-label="Switch to dark mode" title="Switch to dark mode">
+            <svg><use href="#i-moon" /></svg>
+          </button>
+        </div>
+      </header>
+
+      <!-- 00:00. Extend, or finish and settle. Never a cut in mid-sentence. -->
+      <div class="lsn-timebar" id="timeBar" hidden role="status">
+        <div class="lsn-timebar-text">
+          <b id="timeBarTitle">Time is up</b>
+          <span id="timeBarText">If you both still have something to finish, add fifteen minutes.</span>
+        </div>
+        <div class="lsn-timebar-acts">
+          <button class="lsn-btn is-ghost is-sm" id="extendBtn" type="button">
+            <svg><use href="#li-extend" /></svg>
+            Extend <span id="extendLabel">15</span> min
+          </button>
+          <button class="lsn-btn is-sm" id="settleBtn" type="button">
+            <svg><use href="#li-coins" /></svg>
+            Finish and settle
+          </button>
+        </div>
+      </div>
+
+      <div class="lsn-stage" id="liveStage">
+        <!-- nobody else yet: say so where the faces will be, with the one action
+             that changes it -->
+
+        <!-- the picture, and the board when it is asked for -->
+        <div class="lsn-canvas" id="liveCanvas">
+        <div class="lsn-waiting" id="waiting" hidden>
+          <h3>Waiting for others to join</h3>
+          <p>Share the invite link. They appear here as soon as they join.</p>
+          <button class="lsn-btn is-sm" id="waitInvite" type="button">
+            <svg><use href="#li-link" /></svg>
+            Copy invite link
+          </button>
+        </div>
+          <div class="lsn-video-main" id="mainVideoBox">
+            <video id="mainVideo" autoplay playsinline></video>
+            <div class="lsn-ov" id="mainOverlay">
+              <div class="lsn-ov-top">
+                <span class="lsn-quality" id="ovQuality">
+                  <i aria-hidden="true"></i>
+                  4G · Clear
+                </span>
+                <button class="lsn-ov-btn" id="ovFull" type="button" aria-label="Make this video full screen" title="Make this video full screen">
+                  <svg><use href="#li-expand" /></svg>
+                </button>
+              </div>
+              <div class="lsn-ov-foot">
+                <div class="lsn-ov-who">
+                  <b id="mainVideoName">
+                    <span id="mainVideoNameText">Tutor</span>
+                    <svg class="lsn-name-check" aria-label="Registration on file"><use href="#li-check" /></svg>
+                  </b>
+                  <span id="ovTsc">TSC number on file</span>
+                  <span class="lsn-speaking" id="speakingNow" hidden>
+                    <i aria-hidden="true"></i>
+                    <i aria-hidden="true"></i>
+                    <i aria-hidden="true"></i>
+                    <span>Speaking now</span>
+                  </span>
+                </div>
+                <div class="lsn-ov-flags">
+                  <span class="lsn-ov-chip" id="ovSubject">Lesson</span>
+                  <button class="lsn-ov-btn is-wide" id="ovBoard" type="button">
+                    <svg><use href="#li-expand" /></svg>
+                    <span>Full whiteboard</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="lsn-tiles" id="tileBox"></div>
+
+          <div class="lsn-board-wrap">
+            <div class="lsn-tools" role="toolbar" aria-label="Whiteboard tools">
+              <button class="lsn-tool is-on" id="toolPen" type="button" aria-pressed="true" aria-label="Pen" title="Pen">
+                <svg><use href="#li-pen" /></svg>
+              </button>
+              <button class="lsn-tool" id="toolEraser" type="button" aria-pressed="false" aria-label="Eraser" title="Eraser">
+                <svg><use href="#li-eraser" /></svg>
+              </button>
+              <span style="width: 6px"></span>
+              <button class="lsn-swatch is-on" data-color="#0c1b14" style="background: #0c1b14" type="button" aria-label="Ink"></button>
+              <button class="lsn-swatch" data-color="#17714f" style="background: #17714f" type="button" aria-label="Green"></button>
+              <button class="lsn-swatch" data-color="#f4b223" style="background: #f4b223" type="button" aria-label="Sun"></button>
+              <button class="lsn-swatch" data-color="#c9382c" style="background: #c9382c" type="button" aria-label="Red"></button>
+              <div class="lsn-sizes" role="group" aria-label="Pen size">
+                <button class="lsn-size" data-size="2" type="button" aria-label="Thin"><i style="width: 4px; height: 4px"></i></button>
+                <button class="lsn-size is-on" data-size="4" type="button" aria-label="Medium"><i style="width: 8px; height: 8px"></i></button>
+                <button class="lsn-size" data-size="8" type="button" aria-label="Thick"><i style="width: 13px; height: 13px"></i></button>
+              </div>
+              <button class="lsn-tool" id="boardFull" type="button" aria-pressed="false" aria-label="Board full screen" title="Board full screen">
+                <svg><use href="#li-expand" /></svg>
+              </button>
+              <button class="lsn-tool lsn-tool-spacer" id="clearBoard" type="button" hidden aria-label="Clear the board" title="Clear the board">
+                <svg><use href="#li-broom" /></svg>
+              </button>
+            </div>
+            <div class="lsn-board" id="boardWrap">
+              <canvas id="boardCanvas"></canvas>
+              <div class="lsn-board-hint" id="boardHint">Draw here — both of you see the same board.</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- the column: chat, notes, people. It sits beside the picture on a
+             wide screen and never moves the picture when it opens. -->
+        <aside class="lsn-rail">
+          <div class="lsn-panel" id="lessonPanel">
+            <button class="lsn-panel-x" id="panelClose" type="button" aria-label="Close the panel">
+              <svg><use href="#li-x" /></svg>
+            </button>
+            <div class="lsn-tabs" role="tablist" aria-label="Lesson panel">
+              <button class="lsn-tab is-on" id="tabChat" type="button" role="tab" aria-selected="true">
+                Chat
+                <span class="lsn-tab-count" id="chatCount" hidden>0</span>
+              </button>
+              <button class="lsn-tab" id="tabNotes" type="button" role="tab" aria-selected="false">Notes</button>
+              <button class="lsn-tab" id="tabPeople" type="button" role="tab" aria-selected="false">People</button>
+            </div>
+
+            <div class="lsn-pane is-on" id="paneChat" role="tabpanel">
+              <div id="chatList"></div>
+              <div class="lsn-compose" id="chatCompose">
+                <input class="lsn-input" id="chatInput" type="text" maxlength="500" placeholder="Message everyone" aria-label="Message everyone" />
+                <button class="lsn-btn" id="chatSend" type="button" aria-label="Send">
+                  <svg><use href="#li-send" /></svg>
+                </button>
+              </div>
+            </div>
+            <div class="lsn-pane" id="paneNotes" role="tabpanel">
+              <div class="lsn-note" id="liveNoteCard">
+                <div class="lsn-note-head">
+                  <span class="lsn-note-dot" aria-hidden="true"></span>
+                  <div class="lsn-note-titles">
+                    <b id="liveNoteTitle">Live notes</b>
+                    <span id="liveNoteMeta">Nothing yet</span>
+                  </div>
+                  <button class="lsn-note-edit" id="editNotes" type="button" title="Edit the shared notes">Edit</button>
+                  <span class="lsn-note-sync" id="liveNoteSync">Synced</span>
+                </div>
+                <div class="lsn-note-body" id="liveNoteBody" role="button" tabindex="0" aria-label="Edit the shared notes"></div>
+                <div class="lsn-note-formula" id="liveNoteFormula" hidden>
+                  <span class="lsn-note-kicker">Key formula</span>
+                  <code id="liveNoteFormulaText"></code>
+                  <span class="lsn-note-worked" id="liveNoteWorked"></span>
+                </div>
+                <div class="lsn-note-tip" id="liveNoteTip" hidden></div>
+              </div>
+              <textarea
+                class="lsn-textarea"
+                id="notesBox"
+                rows="8"
+                maxlength="4000"
+                placeholder="What was covered, what is still shaky, what to do before next time…"
+                aria-label="Lesson notes, shared with everyone in this lesson"
+              ></textarea>
+              <div class="lsn-note-acts">
+                <button class="lsn-btn is-ghost is-sm" id="addNoteBtn" type="button">
+                  <svg><use href="#li-notes" /></svg>
+                  Add note
+                </button>
+                <button class="lsn-btn is-sm" id="saveRevisionBtn" type="button">
+                  <svg><use href="#li-check" /></svg>
+                  Save to revision
+                </button>
+              </div>
+              <p class="lsn-sub" id="notesSaved" style="margin-top: 8px">Notes are shared with everyone in this lesson.</p>
+            </div>
+            <div class="lsn-pane" id="panePeople" role="tabpanel">
+              <div class="lsn-invite" id="inviteBox" hidden>
+                <button class="lsn-btn is-sm" id="inviteStudentBtn" type="button">
+                  <svg><use href="#li-link" /></svg>
+                  Invite a student
+                </button>
+                <p class="lsn-sub" id="inviteHint">Everyone you invite joins this same room and sees the board.</p>
+              </div>
+              <ul class="lsn-people" id="peopleList"></ul>
+            </div>
+          </div>
+        </aside>
+      </div>
+
+      <div class="lsn-mtabs" role="tablist" aria-label="Lesson view">
+        <button class="lsn-tab is-on" id="mTabBoard" type="button">Board</button>
+        <button class="lsn-tab" id="mTabChat" type="button">Chat</button>
+        <button class="lsn-tab" id="mTabNotes" type="button">Notes</button>
+      </div>
+
+      <!-- the controls sit under the picture, the way a call's do -->
+      <div class="lsn-dock" role="toolbar" aria-label="Lesson controls">
+        <button class="lsn-ctl" id="ctlMic" type="button" aria-pressed="true" title="Mute" aria-label="Mute">
+          <svg><use href="#li-mic" /></svg>
+          <span class="lbl">Mute</span>
+          <span class="lbl-s">Mute</span>
+        </button>
+        <button class="lsn-ctl" id="ctlCam" type="button" aria-pressed="true" title="Video" aria-label="Video">
+          <svg><use href="#li-cam" /></svg>
+          <span class="lbl">Video</span>
+          <span class="lbl-s">Video</span>
+        </button>
+        <button class="lsn-ctl" id="ctlShare" type="button" title="Share screen" aria-label="Share screen">
+          <svg><use href="#li-screen" /></svg>
+          <span class="lbl">Share screen</span>
+          <span class="lbl-s">Share</span>
+        </button>
+        <button class="lsn-ctl" id="ctlBoard" type="button" aria-pressed="false" title="Whiteboard" aria-label="Whiteboard">
+          <svg><use href="#li-expand" /></svg>
+          <span class="lbl">Whiteboard</span>
+          <span class="lbl-s">Board</span>
+        </button>
+        <button class="lsn-ctl" id="ctlHand" type="button" aria-pressed="false" title="Raise hand" aria-label="Raise hand">
+          <svg><use href="#li-hand" /></svg>
+          <span class="lbl">Raise hand</span>
+          <span class="lbl-s">Hand</span>
+        </button>
+        <button class="lsn-ctl" id="ctlPanel" type="button" aria-pressed="false" aria-controls="lessonPanel" title="Chat &amp; notes" aria-label="Chat &amp; notes">
+          <svg><use href="#li-chat" /></svg>
+          <span class="lbl">Chat &amp; notes</span>
+          <span class="lbl-s">Chat</span>
+        </button>
+        <span class="lsn-bar-note" id="handNote" hidden>Hand raised</span>
+        <button class="lsn-ctl is-leave" id="ctlLeave" type="button" title="End call" aria-label="End call">
+          <svg><use href="#li-leave" /></svg>
+          <span class="lbl" id="leaveLabel">End call</span>
+          <span class="lbl-s" id="leaveLabelShort">End</span>
+        </button>
+      </div>
+
+      <!-- what the law and the guardian expect of this room, said once -->
+      <div class="lsn-notice" id="guardStrip" role="note">
+        <span class="lsn-notice-ico" aria-hidden="true">
+          <svg><use href="#li-check" /></svg>
+        </span>
+        <p>
+          <b>Logged under the Kenya Children Act 2022.</b>
+          <span id="guardText">Guardian summary shared with the guardian on record.</span>
+          <button class="lsn-guard-link" id="guardMore" type="button">How this room is protected</button>
+          <button class="lsn-guard-link" id="summaryLink" type="button">Download session summary</button>
+        </p>
+      </div>
+    </div>
+
+    <section class="lsn-ended" id="endedScreen" hidden>
+      <div class="lsn-ended-card">
+        <div class="lsn-ended-icon">
+          <svg><use href="#li-check" /></svg>
+        </div>
+        <h1 class="lsn-h1" id="endedTitle">Lesson ended</h1>
+        <p class="lsn-sub" id="endedText">The room is closed. Your notes and the board were saved with this lesson.</p>
+        <div class="lsn-ended-stats">
+          <div>
+            <b id="endedTime">—</b>
+            <span>Time in the room</span>
+          </div>
+          <div>
+            <b id="endedPeople">—</b>
+            <span>People</span>
+          </div>
+          <div>
+            <b id="endedFee">—</b>
+            <span>Session fee</span>
+          </div>
+        </div>
+        <div class="lsn-ended-settle" id="endedSettle"></div>
+        <div style="display: flex; gap: 8px; flex-wrap: wrap; justify-content: center">
+          <a class="lsn-btn is-ghost" href="../student/sessions.html">
+            <svg><use href="#li-back" /></svg>
+            Back to my sessions
+          </a>
+          <a class="lsn-btn" href="../student/messages.html">
+            <svg><use href="#li-chat" /></svg>
+            Open the chat
+          </a>
+        </div>
+      </div>
+    </section>
+
+    <!-- a group lesson hands out seats from here: one name, one button, and the
+         same link carries them into this room -->
+    <div class="lsn-modal" id="inviteModal" hidden>
+      <div class="lsn-sheet is-narrow" role="dialog" aria-modal="true" aria-labelledby="inviteTitle">
+        <div class="lsn-sheet-head">
+          <div>
+            <span class="lsn-eyebrow">Group lesson</span>
+            <h2 class="lsn-h2" id="inviteTitle">Invite a student</h2>
+          </div>
+          <button class="lsn-round" id="inviteClose" type="button" aria-label="Close">
+            <svg><use href="#li-x" /></svg>
+          </button>
+        </div>
+        <p class="lsn-sub">
+          Everyone you invite joins this same room, sees the same board and is in the same call. The lesson link is the
+          invitation — send it to them on WhatsApp.
+        </p>
+        <label class="lsn-field">
+          <span>Student's name</span>
+          <input
+            class="lsn-input"
+            id="guestName"
+            type="text"
+            maxlength="40"
+            autocomplete="off"
+            placeholder="e.g. Kevin O."
+          />
+        </label>
+        <p class="lsn-fine" id="inviteList"></p>
+        <div class="lsn-sheet-acts">
+          <button class="lsn-btn is-ghost is-sm" id="inviteCancel" type="button">Cancel</button>
+          <button class="lsn-btn is-sm" id="guestGo" type="button">Add to this lesson</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- the settlement: one figure, two signatures, then the usual payment -->
+    <div class="lsn-modal" id="settleModal" hidden>
+      <div class="lsn-sheet" role="dialog" aria-modal="true" aria-labelledby="settleTitle">
+        <div class="lsn-sheet-head">
+          <div>
+            <span class="lsn-eyebrow" id="settleEyebrow">End of lesson</span>
+            <h2 class="lsn-h2" id="settleTitle">Agree the payment</h2>
+          </div>
+          <button class="lsn-round" id="settleClose" type="button" aria-label="Back to the lesson">
+            <svg><use href="#li-x" /></svg>
+          </button>
+        </div>
+
+        <p class="lsn-sub" id="settleIntro">
+          This is the figure for the lesson you just had. Read it, then sign on your side.
+        </p>
+
+        <div class="lsn-fee">
+          <span class="lsn-fee-amount" id="settleAmount">KSh —</span>
+          <span class="lsn-fee-note" id="settleFeeNote"></span>
+        </div>
+
+        <dl class="lsn-lines" id="settleLines"></dl>
+
+        <div class="lsn-signs" id="settleSigns"></div>
+
+        <p class="lsn-fine" id="settleFine">
+          Signing is the agreement, not the payment. The learner pays from their sessions page with M-Pesa, and the
+          receipt shows on both pages.
+        </p>
+
+        <div class="lsn-sheet-acts" id="settleActs"></div>
+      </div>
+    </div>
+
+    <div class="lsn-toasts" id="toasts" aria-live="polite"></div>
+
+    <script src="../assets/js/supabase-config.js"></script>
+    <script src="../assets/vendor/supabase-js.min.js"></script>
+    <script src="../assets/vendor/agora-rtc-sdk-ng.min.js"></script>
+    <script src="../assets/js/lesson/core.js"></script>
+    <script src="../assets/js/lesson/api.js"></script>
+    <script src="../assets/js/lesson/media.js"></script>
+    <script src="../assets/js/lesson/board.js"></script>
+    <script src="../assets/js/lesson/room.js"></script>
+    <script src="../assets/js/lesson/settle.js"></script>
+    <script src="../assets/js/lesson/ui.js"></script>
+    <script src="../assets/js/lesson/app.js"></script>
+    <script src="../assets/js/lesson/liveui.js"></script>
+  </body>
+</html>

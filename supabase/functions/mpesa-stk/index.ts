@@ -10,7 +10,16 @@
 import { json, preflight } from "../_shared/http.ts";
 import { admin, caller } from "../_shared/supa.ts";
 import { configured, env, maskMsisdn, missing, mode, normaliseMsisdn, stkPush } from "../_shared/daraja.ts";
-import { amountForRate, canPay, descriptionFor, referenceFor, tooManyAttempts, type BookingRow } from "../_shared/rules.ts";
+import {
+  agreedMinutes,
+  amountForSession,
+  canPay,
+  descriptionFor,
+  referenceFor,
+  tooManyAttempts,
+  usedMinutes,
+  type BookingRow,
+} from "../_shared/rules.ts";
 
 Deno.serve(async (req) => {
   const pre = preflight(req);
@@ -45,7 +54,7 @@ Deno.serve(async (req) => {
 
   const { data: booking, error: bErr } = await db
     .from("bookings")
-    .select("id, learner_id, tutor_id, subject, status")
+    .select("id, learner_id, tutor_id, subject, status, minutes, extra_minutes, started_at, ended_at, fee_kes")
     .eq("id", bookingId)
     .maybeSingle<BookingRow>();
   if (bErr) return json({ error: "Could not read that session", code: "db_error" }, 500);
@@ -69,7 +78,22 @@ Deno.serve(async (req) => {
   if (tErr || !tutor) return json({ error: "This session has no tutor rate to charge", code: "no_rate" }, 409);
   if (tutor.suspended) return json({ error: "This tutor is under review, so payment is paused", code: "suspended" }, 409);
 
-  const amount = amountForRate(tutor.rate_kes);
+  /* The price follows the clock: rate × minutes used / agreed minutes. A session
+     that never ran is one whole slot, and the browser cannot shorten the clock
+     because both timestamps are database columns. */
+  const agreed = agreedMinutes(booking!.minutes);
+  const used = usedMinutes(booking);
+  /* A lesson settled and signed in the room already has its figure pinned on
+     the booking. That is what gets charged, even if this browser thinks the
+     clock ran longer. */
+  const amount = amountForSession(
+    tutor.rate_kes,
+    agreed,
+    booking!.extra_minutes,
+    used,
+    Boolean(booking!.started_at),
+    (booking as { fee_kes?: number | null }).fee_kes ?? null,
+  );
   if (!amount) return json({ error: "The tutor's rate is not usable", code: "bad_rate" }, 409);
 
   const tenAgo = new Date(Date.now() - 10 * 60 * 1000).toISOString();

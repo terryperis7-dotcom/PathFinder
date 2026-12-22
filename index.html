@@ -3,7 +3,8 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#7c5cff" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#0e7357" />
     <title>PathFinder Kenya — Every Kenyan Student Deserves a Clear Path</title>
     <meta
       name="description"
@@ -26,6 +27,9 @@
     />
     <link rel="stylesheet" href="assets/css/style.css" />
     <link rel="stylesheet" href="assets/css/app.css" />
+    <link rel="stylesheet" href="assets/css/theme.css" />
+    <!-- light or dark, decided before the first paint — see the theme script -->
+    <script src="assets/js/theme.js"></script>
   </head>
   <body data-page="home" data-root="">
     <div id="publicShell">
@@ -339,7 +343,10 @@
                 <svg class="ic lg"><use href="#i-grid" /></svg>
               </span>
               <h3>Institutions Database</h3>
-              <p>Search all 70 chartered universities — public and private — plus the national polytechnics, with counties, cut-offs, fees and funding.</p>
+              <p>
+                Search all 70 chartered universities — public and private — plus the national polytechnics, with
+                counties, cut-offs, fees and funding.
+              </p>
               <span class="go">
                 Browse institutions
                 <svg class="ic sm"><use href="#i-arr" /></svg>
@@ -447,7 +454,7 @@
               university, college and their first payslip.
             </p>
             <div style="display: flex; gap: 12px; justify-content: center; flex-wrap: wrap">
-              <button class="btn btn-lg" style="background: #fff; color: var(--pine3)" data-nav="quiz">
+              <button class="btn btn-lg" style="background: var(--card); color: var(--pine3)" data-nav="quiz">
                 Start free with the 60-second quiz
               </button>
               <button
@@ -530,6 +537,8 @@
     <script src="assets/js/supabase.js"></script>
     <script src="assets/js/safety.js"></script>
     <script src="assets/js/chat.js"></script>
+
+    <script src="assets/js/session.js"></script>
     <script src="assets/js/inbox.js"></script>
     <script src="assets/js/onboarding.js"></script>
     <script src="assets/js/cluster.js"></script>

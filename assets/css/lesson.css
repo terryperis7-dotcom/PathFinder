@@ -1,0 +1,4167 @@
+/* ============================================================
+   Live lesson — the design system for the lesson room.
+
+   A second, deliberately separate palette from the rest of the app: a lesson is
+   a full-screen, dark-to-light green surface where video is the subject, so the
+   chrome stays calm and the controls stay large. Tokens come straight from the
+   design: forest, green, mint, paper, ink, muted, line, sun, red.
+   ============================================================ */
+
+:root {
+  --lsn-forest: #0d3b2c;
+  --lsn-green: #17714f;
+  --lsn-green-d: #125f42;
+  --lsn-mint: #e2efe7;
+  --lsn-paper: #f4f7f5;
+  --lsn-ink: #0c1b14;
+  --lsn-muted: #5b6b63;
+  --lsn-line: #d6e0da;
+  --lsn-sun: #f4b223;
+  --lsn-red: #c9382c;
+  --lsn-white: #fff;
+  --lsn-r: 14px;
+  --lsn-r-sm: 10px;
+  --lsn-shadow: 0 1px 2px rgba(12, 27, 20, 0.06), 0 12px 32px rgba(12, 27, 20, 0.08);
+  --lsn-font: "DM Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --lsn-bar-h: 56px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+/* A `hidden` element is hidden. Several screens below are laid out with
+   display: grid/flex, which would otherwise beat the browser's own rule and
+   leave a closed screen on the page. */
+[hidden] {
+  display: none !important;
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body.lsn {
+  margin: 0;
+  font-family: var(--lsn-font);
+  color: var(--lsn-ink);
+  background: var(--lsn-paper);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+body.lsn.is-live {
+  overflow: hidden;
+}
+
+/* ---------- shared ---------- */
+/* the pre-join card is the last thing a person sees before a lesson: it gets
+   the room a card that size deserves on a laptop */
+.lsn-wrap {
+  width: 100%;
+  max-width: 1300px;
+  margin: 0 auto;
+  padding: 24px 24px calc(24px + env(safe-area-inset-bottom));
+}
+
+.lsn-card {
+  background: var(--lsn-white);
+  border: 1px solid var(--lsn-line);
+  border-radius: var(--lsn-r);
+  box-shadow: var(--lsn-shadow);
+}
+
+.lsn-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.lsn-mark {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  background: var(--lsn-green);
+  display: grid;
+  place-items: center;
+  flex: 0 0 30px;
+}
+
+.lsn-mark svg {
+  width: 17px;
+  height: 17px;
+  stroke: var(--lsn-white);
+  fill: none;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.lsn-brand b {
+  font-size: 15px;
+  letter-spacing: -0.01em;
+}
+
+.lsn-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 999px;
+  background: var(--lsn-mint);
+  color: var(--lsn-green-d);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.lsn-pill svg {
+  width: 14px;
+  height: 14px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.lsn-pill.is-warn {
+  background: #fdf1d8;
+  color: #8a5b06;
+}
+
+.lsn-pill.is-bad {
+  background: #fbe6e3;
+  color: #8f2519;
+}
+
+.lsn-eyebrow {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--lsn-muted);
+}
+
+.lsn-h1 {
+  margin: 2px 0 4px;
+  font-size: clamp(19px, 2.2vw, 24px);
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+}
+
+.lsn-h2 {
+  margin: 0 0 3px;
+  font-size: 15px;
+  letter-spacing: -0.01em;
+}
+
+.lsn-sub {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--lsn-muted);
+}
+
+/* What to get through, under the lesson title in the lobby. Four short lines,
+   quiet enough not to compete with the Join button. */
+.lsn-agenda {
+  margin: 12px 0 0;
+  padding: 10px 12px;
+  list-style: none;
+  display: grid;
+  gap: 6px;
+  background: var(--lsn-paper);
+  border: 1px solid var(--lsn-line);
+  border-radius: 12px;
+}
+.lsn-agenda li {
+  position: relative;
+  padding-left: 18px;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--lsn-ink);
+}
+.lsn-agenda li::before {
+  content: "";
+  position: absolute;
+  left: 4px;
+  top: 6px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--lsn-green);
+}
+.lsn-agenda[hidden] {
+  display: none;
+}
+
+.lsn-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 18px;
+  border: 1px solid transparent;
+  border-radius: var(--lsn-r-sm);
+  background: var(--lsn-green);
+  color: var(--lsn-white);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease,
+    opacity 0.15s ease;
+}
+
+.lsn-btn:hover:not(:disabled) {
+  background: var(--lsn-green-d);
+}
+
+.lsn-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.lsn-btn.is-ghost {
+  background: var(--lsn-white);
+  border-color: var(--lsn-line);
+  color: var(--lsn-ink);
+}
+
+.lsn-btn.is-ghost:hover:not(:disabled) {
+  border-color: var(--lsn-green);
+  background: var(--lsn-mint);
+}
+
+.lsn-btn.is-quiet {
+  background: transparent;
+  border-color: transparent;
+  color: var(--lsn-green-d);
+}
+
+.lsn-btn.is-quiet:hover:not(:disabled) {
+  background: var(--lsn-mint);
+}
+
+.lsn-btn svg {
+  width: 17px;
+  height: 17px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.lsn-field {
+  display: block;
+  margin-bottom: 12px;
+}
+
+.lsn-field span {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--lsn-muted);
+}
+
+.lsn-input,
+.lsn-textarea {
+  width: 100%;
+  min-height: 44px;
+  padding: 11px 13px;
+  border: 1px solid var(--lsn-line);
+  border-radius: var(--lsn-r-sm);
+  background: var(--lsn-white);
+  color: var(--lsn-ink);
+  font: inherit;
+  font-size: 14px;
+}
+
+.lsn-textarea {
+  min-height: 96px;
+  resize: vertical;
+  line-height: 1.5;
+}
+
+.lsn-input:focus,
+.lsn-textarea:focus,
+.lsn-btn:focus-visible,
+.lsn-tab:focus-visible,
+.lsn-tool:focus-visible {
+  outline: 2px solid var(--lsn-green);
+  outline-offset: 2px;
+}
+
+/* ---------- screens ---------- */
+.lsn-screen {
+  display: none;
+}
+
+.lsn-screen.is-on {
+  display: block;
+}
+
+/* ---------- lobby (camera check) ---------- */
+.lsn-lobby-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--lsn-line);
+}
+
+.lsn-lobby-head .lsn-pill {
+  margin-left: auto;
+}
+
+.lsn-lobby-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  gap: 22px;
+  padding: 22px;
+}
+
+.lsn-preview {
+  position: relative;
+  border-radius: 16px;
+  overflow: hidden;
+  background: var(--lsn-forest);
+  aspect-ratio: 16 / 10;
+  min-height: 260px;
+}
+
+.lsn-preview video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.lsn-preview-off {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: rgba(255, 255, 255, 0.82);
+  text-align: center;
+  padding: 20px;
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+.lsn-preview-tag {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  padding: 4px 9px;
+  border-radius: 7px;
+  background: rgba(12, 27, 20, 0.72);
+  color: var(--lsn-white);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.lsn-preview-acts {
+  position: absolute;
+  left: 50%;
+  bottom: 14px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.lsn-round {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 0;
+  background: rgba(255, 255, 255, 0.92);
+  color: var(--lsn-ink);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition:
+    background 0.15s ease,
+    color 0.15s ease;
+}
+
+.lsn-round:hover {
+  background: var(--lsn-white);
+}
+
+.lsn-round.is-off {
+  background: var(--lsn-red);
+  color: var(--lsn-white);
+}
+
+.lsn-round svg {
+  width: 19px;
+  height: 19px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.lsn-meter {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 24px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: rgba(12, 27, 20, 0.55);
+}
+
+.lsn-meter i {
+  display: block;
+  width: 3px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.45);
+  height: 4px;
+  transition:
+    height 0.08s linear,
+    background 0.08s linear;
+}
+
+.lsn-meter i.is-hot {
+  background: var(--lsn-sun);
+}
+
+.lsn-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  margin-top: 12px;
+  padding: 0 2px;
+}
+
+.lsn-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--lsn-muted);
+}
+
+.lsn-check .dot {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--lsn-mint);
+  color: var(--lsn-green);
+  display: grid;
+  place-items: center;
+  flex: 0 0 16px;
+}
+
+.lsn-check .dot svg {
+  width: 11px;
+  height: 11px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.lsn-check.is-warn .dot {
+  background: #fdf1d8;
+  color: #8a5b06;
+}
+
+.lsn-check.is-bad .dot {
+  background: #fbe6e3;
+  color: var(--lsn-red);
+}
+
+.lsn-side {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.lsn-switch {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--lsn-line);
+  border-radius: var(--lsn-r-sm);
+  background: var(--lsn-paper);
+  cursor: pointer;
+}
+
+.lsn-switch input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+}
+
+.lsn-toggle {
+  position: relative;
+  width: 42px;
+  height: 24px;
+  border-radius: 999px;
+  background: #cdd8d1;
+  flex: 0 0 42px;
+  transition: background 0.15s ease;
+}
+
+.lsn-toggle::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--lsn-white);
+  transition: transform 0.15s ease;
+}
+
+.lsn-switch input:checked + .lsn-toggle {
+  background: var(--lsn-sun);
+}
+
+.lsn-switch input:checked + .lsn-toggle::after {
+  transform: translateX(18px);
+}
+
+.lsn-switch input:focus-visible + .lsn-toggle {
+  outline: 2px solid var(--lsn-green);
+  outline-offset: 2px;
+}
+
+.lsn-switch b {
+  display: block;
+  font-size: 13px;
+}
+
+.lsn-switch small {
+  display: block;
+  font-size: 12px;
+  color: var(--lsn-muted);
+  line-height: 1.4;
+}
+
+/* ---------- live room ---------- */
+.lsn-live {
+  display: none;
+  height: 100vh;
+  height: 100dvh;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto auto;
+  background: var(--lsn-paper);
+  overflow: hidden;
+}
+
+.lsn-live.is-on {
+  display: grid;
+}
+
+.lsn-top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 10px 14px;
+  padding-top: calc(10px + env(safe-area-inset-top));
+  background: var(--lsn-white);
+  border-bottom: 1px solid var(--lsn-line);
+}
+
+.lsn-top-meta {
+  min-width: 0;
+}
+
+.lsn-top-meta b {
+  display: block;
+  font-size: 14px;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lsn-top-meta span {
+  display: block;
+  font-size: 12px;
+  color: var(--lsn-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lsn-top-right {
+  margin-left: auto;
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.lsn-clock {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--lsn-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.lsn-stage {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  gap: 12px;
+  padding: 12px;
+  min-height: 0;
+}
+
+.lsn-board-wrap {
+  position: relative;
+  min-height: 0;
+  background: var(--lsn-white);
+  border: 1px solid var(--lsn-line);
+  border-radius: var(--lsn-r);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.lsn-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--lsn-line);
+  flex-wrap: wrap;
+}
+
+.lsn-tool {
+  width: 38px;
+  height: 38px;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  background: var(--lsn-white);
+  color: var(--lsn-muted);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.lsn-tool:hover {
+  background: var(--lsn-paper);
+}
+
+.lsn-tool.is-on {
+  background: var(--lsn-mint);
+  border-color: var(--lsn-green);
+  color: var(--lsn-green-d);
+}
+
+.lsn-tool svg {
+  width: 18px;
+  height: 18px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.lsn-swatch {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 2px solid var(--lsn-white);
+  box-shadow: 0 0 0 1px var(--lsn-line);
+  cursor: pointer;
+  padding: 0;
+}
+
+.lsn-swatch.is-on {
+  box-shadow: 0 0 0 2px var(--lsn-green);
+}
+
+.lsn-sizes {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.lsn-size {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  border: 1px solid var(--lsn-line);
+  background: var(--lsn-white);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  padding: 0;
+}
+
+.lsn-size.is-on {
+  border-color: var(--lsn-green);
+  background: var(--lsn-mint);
+}
+
+.lsn-size i {
+  display: block;
+  border-radius: 50%;
+  background: var(--lsn-ink);
+}
+
+.lsn-tool-spacer {
+  margin-left: auto;
+}
+
+.lsn-board {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  /* dotted paper, so the board reads as a board even before the first line */
+  background-image: radial-gradient(circle, #dde7e1 1px, transparent 1px);
+  background-size: 22px 22px;
+  background-position: 6px 6px;
+}
+
+.lsn-board canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: crosshair;
+}
+
+.lsn-board-hint {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  color: var(--lsn-muted);
+  font-size: 13px;
+  text-align: center;
+  pointer-events: none;
+  background: rgba(244, 247, 245, 0.9);
+  padding: 10px 14px;
+  border-radius: 10px;
+}
+
+.lsn-rail {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+}
+
+.lsn-video-main {
+  position: relative;
+  border-radius: var(--lsn-r);
+  overflow: hidden;
+  background: var(--lsn-forest);
+  aspect-ratio: 16 / 10;
+  flex: 0 0 auto;
+}
+
+.lsn-video-main video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.lsn-video-name {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  max-width: calc(100% - 16px);
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: rgba(12, 27, 20, 0.66);
+  color: var(--lsn-white);
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lsn-tiles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  flex: 0 0 auto;
+}
+
+.lsn-tile {
+  position: relative;
+  border-radius: var(--lsn-r-sm);
+  overflow: hidden;
+  background: var(--lsn-forest);
+  aspect-ratio: 4 / 3;
+}
+
+.lsn-tile video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.lsn-tile .lsn-video-name {
+  left: 6px;
+  bottom: 6px;
+  font-size: 10.5px;
+  padding: 2px 6px;
+}
+
+.lsn-tile.is-hand::after {
+  content: "✋";
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  font-size: 14px;
+}
+
+.lsn-panel {
+  background: var(--lsn-white);
+  border: 1px solid var(--lsn-line);
+  border-radius: var(--lsn-r);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+}
+
+.lsn-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 8px;
+  border-bottom: 1px solid var(--lsn-line);
+}
+
+.lsn-tab {
+  flex: 1;
+  min-height: 36px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--lsn-muted);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.lsn-tab.is-on {
+  background: var(--lsn-mint);
+  color: var(--lsn-green-d);
+}
+
+.lsn-pane {
+  display: none;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 10px;
+}
+
+.lsn-pane.is-on {
+  display: block;
+}
+
+.lsn-msg {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.lsn-msg-main {
+  min-width: 0;
+}
+
+.lsn-msg b {
+  display: block;
+  font-size: 12px;
+  color: var(--lsn-muted);
+  margin-bottom: 2px;
+}
+
+.lsn-msg p {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--lsn-paper);
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.lsn-msg.is-mine p {
+  background: var(--lsn-mint);
+}
+
+.lsn-compose {
+  display: flex;
+  gap: 8px;
+  padding: 8px;
+  border-top: 1px solid var(--lsn-line);
+}
+
+.lsn-compose input {
+  flex: 1;
+  min-height: 40px;
+}
+
+.lsn-people {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.lsn-people li {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 4px;
+  font-size: 13px;
+}
+
+.lsn-people .who {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--lsn-muted);
+}
+
+.lsn-avatar {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--lsn-mint);
+  color: var(--lsn-green-d);
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  font-weight: 700;
+  flex: 0 0 28px;
+}
+
+/* ---------- the three layouts ----------
+   Board and video (split), everyone in a gallery, or the board alone. The switch
+   is in the header, so it is reachable at any size; the choice is the user's and
+   is remembered per device. */
+.lsn-views {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--lsn-paper);
+  border: 1px solid var(--lsn-line);
+}
+
+.lsn-view {
+  width: 34px;
+  height: 30px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--lsn-muted);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.lsn-view:hover {
+  color: var(--lsn-ink);
+  background: var(--lsn-white);
+}
+
+.lsn-view.is-on {
+  background: var(--lsn-white);
+  color: var(--lsn-green-d);
+  box-shadow: 0 1px 2px rgba(12, 27, 20, 0.12);
+}
+
+.lsn-view svg {
+  width: 16px;
+  height: 16px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.lsn-view:focus-visible,
+.lsn-round:focus-visible {
+  outline: 2px solid var(--lsn-green);
+  outline-offset: 2px;
+}
+
+.lsn-panel-x {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--lsn-muted);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  z-index: 2;
+}
+
+.lsn-panel-x:hover {
+  background: var(--lsn-paper);
+  color: var(--lsn-ink);
+}
+
+.lsn-panel-x svg {
+  width: 15px;
+  height: 15px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.lsn-panel {
+  position: relative;
+}
+
+.lsn-panel .lsn-tabs {
+  padding-right: 36px;
+}
+
+/* ---------- phone layout ---------- */
+@media (max-width: 1023px) {
+  .lsn-lobby-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .lsn-preview {
+    aspect-ratio: 4 / 3;
+    max-height: 32vh;
+    min-height: 0;
+  }
+
+  /* One column: the tutor's video across the top, then either the board or one
+     of the panels. The rail stops being a column and lends its children to the
+     stage, so the video, the board and the panel stack in one place. */
+  .lsn-stage {
+    position: relative;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(120px, 24vh) minmax(0, 1fr);
+    gap: 8px;
+    padding: 8px;
+  }
+
+  .lsn-rail {
+    display: contents;
+  }
+
+  .lsn-video-main {
+    aspect-ratio: auto;
+    height: 100%;
+    border-radius: 12px;
+  }
+
+  /* the small self-view rides in the corner of the video, as on a call */
+  .lsn-tiles {
+    position: absolute;
+    top: 16px;
+    right: 16px;
+    width: 96px;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+  }
+
+  .lsn-board-wrap,
+  .lsn-panel {
+    grid-row: 2;
+  }
+
+  .lsn-panel .lsn-tabs {
+    display: none;
+  }
+
+  .lsn-live.is-board .lsn-panel {
+    display: none;
+  }
+
+  .lsn-live.is-chat .lsn-board-wrap,
+  .lsn-live.is-notes .lsn-board-wrap {
+    display: none;
+  }
+
+  /* On a phone "board full" is the board tab, and "gallery" hides the board so
+     the faces fill the screen; the tab bar still brings chat and notes back. */
+  .lsn-live[data-view="board"] .lsn-rail {
+    position: static;
+    width: auto;
+    display: contents;
+  }
+
+  .lsn-live[data-view="board"] .lsn-video-main,
+  .lsn-live[data-view="board"] .lsn-tiles {
+    display: none;
+  }
+
+  .lsn-live[data-view="gallery"] .lsn-stage {
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  .lsn-live[data-view="gallery"] .lsn-rail {
+    display: flex;
+    flex-direction: column;
+    grid-row: 1 / -1;
+    overflow-y: auto;
+  }
+
+  .lsn-live[data-view="gallery"] .lsn-video-main {
+    display: block;
+    flex: 1 1 auto;
+    height: auto;
+    aspect-ratio: 16 / 10;
+  }
+
+  .lsn-live[data-view="gallery"] .lsn-tiles {
+    position: static;
+    width: auto;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .lsn-live[data-view="gallery"] .lsn-tile {
+    flex: none;
+  }
+
+  /* on a phone the Board / Chat / Notes tabs already choose what fills the
+     screen, and a three-way switch in a header this narrow only collides with
+     the lesson's name */
+  .lsn-views {
+    display: none;
+  }
+
+  .lsn-panel-x {
+    display: none;
+  }
+}
+
+/* ---------- bottom control bar ---------- */
+.lsn-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 8px 12px;
+  padding-bottom: calc(8px + env(safe-area-inset-bottom));
+  background: var(--lsn-white);
+  border-top: 1px solid var(--lsn-line);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.lsn-bar::-webkit-scrollbar {
+  display: none;
+}
+
+.lsn-ctl {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--lsn-line);
+  border-radius: 999px;
+  background: var(--lsn-white);
+  color: var(--lsn-ink);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  flex: 0 0 auto;
+}
+
+.lsn-ctl:hover {
+  border-color: var(--lsn-green);
+  background: var(--lsn-mint);
+}
+
+.lsn-ctl svg {
+  width: 18px;
+  height: 18px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.lsn-ctl.is-off {
+  background: var(--lsn-forest);
+  border-color: var(--lsn-forest);
+  color: var(--lsn-white);
+}
+
+.lsn-ctl.is-hand {
+  background: var(--lsn-sun);
+  border-color: var(--lsn-sun);
+  color: #4a3305;
+}
+
+.lsn-ctl.is-leave {
+  background: var(--lsn-red);
+  border-color: var(--lsn-red);
+  color: var(--lsn-white);
+  margin-left: auto;
+}
+
+.lsn-ctl.is-leave:hover {
+  background: #a92d23;
+  border-color: #a92d23;
+}
+
+.lsn-ctl .lbl-s {
+  display: none;
+}
+
+.lsn-bar-note {
+  margin-left: 4px;
+  font-size: 12px;
+  color: var(--lsn-muted);
+  white-space: nowrap;
+}
+
+@media (max-width: 1023px) {
+  .lsn-ctl .lbl {
+    display: none;
+  }
+
+  .lsn-ctl .lbl-s {
+    display: inline;
+  }
+
+  .lsn-ctl {
+    padding: 6px 10px;
+    min-height: 50px;
+    flex-direction: column;
+    gap: 3px;
+    min-height: 52px;
+    padding: 6px 12px;
+    border-radius: 12px;
+    font-size: 11.5px;
+  }
+
+  .lsn-ctl.is-leave {
+    margin-left: 0;
+    position: sticky;
+    right: 0;
+    box-shadow: -10px 0 12px -8px rgba(12, 27, 20, 0.18);
+  }
+
+  .lsn-bar-note {
+    display: none;
+  }
+}
+
+/* the phone's Board / Chat / Notes switcher sits above the bar */
+.lsn-mtabs {
+  display: none;
+  gap: 4px;
+  padding: 6px 8px;
+  background: var(--lsn-white);
+  border-top: 1px solid var(--lsn-line);
+}
+
+@media (max-width: 1023px) {
+  .lsn-mtabs {
+    display: flex;
+  }
+}
+
+.lsn-mtabs .lsn-tab {
+  flex: 1;
+  min-height: 40px;
+}
+
+/* ---------- ended ---------- */
+.lsn-ended {
+  display: grid;
+  place-items: center;
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding: 24px;
+  background: var(--lsn-forest);
+}
+
+.lsn-ended-card {
+  width: 100%;
+  max-width: 460px;
+  padding: 26px;
+  background: var(--lsn-white);
+  border-radius: 18px;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.28);
+  text-align: center;
+}
+
+.lsn-ended-icon {
+  width: 54px;
+  height: 54px;
+  margin: 0 auto 12px;
+  border-radius: 50%;
+  background: var(--lsn-mint);
+  display: grid;
+  place-items: center;
+}
+
+.lsn-ended-icon svg {
+  width: 26px;
+  height: 26px;
+  stroke: var(--lsn-green);
+  fill: none;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.lsn-ended-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 16px 0;
+  padding: 12px;
+  border: 1px solid var(--lsn-line);
+  border-radius: var(--lsn-r-sm);
+  background: var(--lsn-paper);
+}
+
+.lsn-ended-stats b {
+  display: block;
+  font-size: 17px;
+}
+
+.lsn-ended-stats span {
+  font-size: 11.5px;
+  color: var(--lsn-muted);
+}
+
+/* ---------- states: refused, error, toast ---------- */
+.lsn-state {
+  display: grid;
+  place-items: center;
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding: 24px;
+}
+
+.lsn-state-card {
+  width: 100%;
+  max-width: 440px;
+  padding: 24px;
+  background: var(--lsn-white);
+  border: 1px solid var(--lsn-line);
+  border-radius: var(--lsn-r);
+  box-shadow: var(--lsn-shadow);
+}
+
+.lsn-state-card h1 {
+  margin: 0 0 6px;
+  font-size: 19px;
+  letter-spacing: -0.01em;
+}
+
+.lsn-state-card p {
+  margin: 0 0 14px;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--lsn-muted);
+}
+.lsn-state-extra {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 4px;
+}
+.lsn-state-extra small {
+  flex: 1 0 100%;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--lsn-mut, #7a6fa8);
+}
+
+.lsn-banner {
+  display: none;
+  align-items: flex-start;
+  gap: 9px;
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border-radius: var(--lsn-r-sm);
+  background: #fbe6e3;
+  color: #8f2519;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.lsn-banner.is-on {
+  display: flex;
+}
+
+.lsn-banner.is-warn {
+  background: #fdf1d8;
+  color: #7a5108;
+}
+
+.lsn-banner.is-info {
+  background: var(--lsn-mint);
+  color: var(--lsn-green-d);
+}
+
+.lsn-banner svg {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 16px;
+  margin-top: 1px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.lsn-toasts {
+  position: fixed;
+  left: 50%;
+  bottom: calc(20px + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  z-index: 60;
+  pointer-events: none;
+  width: max-content;
+  max-width: calc(100vw - 32px);
+}
+
+.lsn-toast {
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--lsn-forest);
+  color: var(--lsn-white);
+  font-size: 13px;
+  box-shadow: 0 10px 26px rgba(12, 27, 20, 0.3);
+  animation: lsn-in 0.18s ease;
+}
+
+.lsn-toast.is-warn {
+  background: #8a5b06;
+}
+
+@keyframes lsn-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* ---------- phone header tweak ---------- */
+@media (max-width: 1023px) {
+  .lsn-top-meta b {
+    font-size: 13px;
+  }
+
+  .lsn-top .lsn-brand b,
+  .lsn-top .lsn-clock {
+    display: none;
+  }
+
+  .lsn-top {
+    gap: 8px;
+  }
+}
+
+/* ============================================================
+   The clock, the extension and the settlement — v28
+   ============================================================ */
+
+.lsn-btn.is-sm {
+  min-height: 38px;
+  padding: 0 13px;
+  font-size: 13px;
+}
+.lsn-btn.is-sm svg {
+  width: 15px;
+  height: 15px;
+}
+
+/* ---------- the countdown in the top bar ---------- */
+.lsn-timer {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  padding: 0 11px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  color: #eaf4ef;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.lsn-timer svg {
+  width: 15px;
+  height: 15px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.85;
+}
+.lsn-timer b {
+  font-size: 14px;
+  letter-spacing: 0.01em;
+}
+.lsn-timer span {
+  font-size: 11.5px;
+  font-weight: 600;
+  opacity: 0.72;
+}
+.lsn-timer[data-state="warn"] {
+  background: rgba(244, 178, 35, 0.18);
+  color: #ffd9a0;
+}
+.lsn-timer[data-state="over"] {
+  background: rgba(201, 56, 44, 0.22);
+  color: #ffc9c2;
+}
+.lsn-timer[data-state="settling"],
+.lsn-timer[data-state="agreed"] {
+  background: rgba(255, 255, 255, 0.14);
+  color: #eaf4ef;
+}
+
+.lsn-theme {
+  background: rgba(255, 255, 255, 0.1);
+  color: #eaf4ef;
+}
+.lsn-theme:hover {
+  background: rgba(255, 255, 255, 0.18);
+}
+.lsn-theme svg {
+  stroke: currentColor;
+  fill: none;
+}
+
+/* ---------- the bar that appears at 00:00 ---------- */
+.lsn-timebar {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  background: #2a1c07;
+  border-bottom: 1px solid rgba(244, 178, 35, 0.32);
+  color: #fdf2dc;
+}
+.lsn-timebar-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 260px;
+}
+.lsn-timebar-text b {
+  font-size: 13.5px;
+}
+.lsn-timebar-text span {
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: #e8d2ac;
+}
+.lsn-timebar-acts {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.lsn-timebar .lsn-btn {
+  color: #1c1204;
+  background: var(--lsn-sun);
+}
+.lsn-timebar .lsn-btn:hover:not(:disabled) {
+  background: #ffca4d;
+}
+.lsn-timebar .lsn-btn.is-ghost {
+  background: transparent;
+  border-color: rgba(244, 178, 35, 0.45);
+  color: #fdf2dc;
+}
+.lsn-timebar .lsn-btn.is-ghost:hover:not(:disabled) {
+  background: rgba(244, 178, 35, 0.14);
+  border-color: var(--lsn-sun);
+}
+@media (max-width: 560px) {
+  .lsn-timebar {
+    padding: 10px 12px;
+    gap: 10px;
+  }
+  .lsn-timebar-acts {
+    width: 100%;
+  }
+  .lsn-timebar-acts .lsn-btn {
+    flex: 1 1 auto;
+  }
+}
+
+/* ---------- the settlement sheet ---------- */
+.lsn-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(8, 20, 16, 0.62);
+  -webkit-backdrop-filter: blur(3px);
+  backdrop-filter: blur(3px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.lsn-sheet {
+  width: 100%;
+  max-width: 640px;
+  max-height: calc(100vh - 32px);
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+  padding: 20px;
+  background: var(--lsn-white);
+  color: var(--lsn-ink);
+  border-radius: 18px;
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.38);
+}
+.lsn-sheet-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.lsn-sheet-head .lsn-round {
+  width: 36px;
+  height: 36px;
+  flex: 0 0 auto;
+  background: var(--lsn-paper);
+  color: var(--lsn-muted);
+}
+.lsn-sheet-head .lsn-round:hover {
+  background: var(--lsn-mint);
+  color: var(--lsn-green-d);
+}
+.lsn-sheet .lsn-sub {
+  margin-top: 8px;
+}
+.lsn-fee {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 14px 0 12px;
+  padding: 14px 16px;
+  border-radius: var(--lsn-r);
+  background: var(--lsn-mint);
+}
+.lsn-fee-amount {
+  font-family: var(--lsn-font);
+  font-size: clamp(26px, 6vw, 34px);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--lsn-green-d);
+  font-variant-numeric: tabular-nums;
+}
+.lsn-fee-note {
+  font-size: 12.5px;
+  color: var(--lsn-muted);
+}
+.lsn-lines {
+  display: grid;
+  gap: 1px;
+  margin: 0 0 14px;
+  border: 1px solid var(--lsn-line);
+  border-radius: var(--lsn-r-sm);
+  overflow: hidden;
+  background: var(--lsn-line);
+}
+.lsn-line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px;
+  background: var(--lsn-white);
+  font-size: 13px;
+}
+.lsn-line dt {
+  color: var(--lsn-muted);
+}
+.lsn-line dd {
+  margin: 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.lsn-line.is-total {
+  background: var(--lsn-paper);
+}
+.lsn-line.is-total dt,
+.lsn-line.is-total dd {
+  color: var(--lsn-ink);
+  font-weight: 700;
+}
+
+.lsn-signs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.lsn-sign {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 11px 11px;
+  border: 1px solid var(--lsn-line);
+  border-radius: var(--lsn-r-sm);
+  background: var(--lsn-paper);
+}
+.lsn-sign.is-mine {
+  border-color: var(--lsn-green);
+  background: var(--lsn-white);
+  box-shadow: 0 0 0 3px rgba(23, 113, 79, 0.1);
+}
+.lsn-sign.is-done {
+  border-color: var(--lsn-green-d);
+  background: var(--lsn-white);
+}
+.lsn-sign-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  min-width: 0;
+}
+.lsn-sign-role {
+  text-transform: none;
+  font-weight: 700;
+  color: var(--lsn-green-d);
+  font-size: 11.5px;
+  letter-spacing: 0.02em;
+}
+.lsn-sign-head b {
+  font-size: 12.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+.lsn-you {
+  margin-left: auto;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--lsn-mint);
+  color: var(--lsn-green-d);
+  font-size: 10px;
+  font-weight: 700;
+}
+.lsn-sign-pad {
+  width: 100%;
+  height: 96px;
+  display: block;
+  border: 1px dashed var(--lsn-line);
+  border-radius: 8px;
+  background: var(--lsn-white);
+  touch-action: none;
+  cursor: crosshair;
+}
+.lsn-sign-acts {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.lsn-sign-acts .lsn-btn {
+  flex: 1 1 auto;
+}
+
+/* the way out for a device with no finger or mouse: a plain checkbox */
+.lsn-sign-tick {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 4px;
+  padding: 8px 10px;
+  border: 1px dashed var(--lsn-line);
+  border-radius: 8px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--lsn-muted);
+  cursor: pointer;
+}
+
+.lsn-sign-tick:hover {
+  border-color: var(--lsn-green);
+  color: var(--lsn-ink);
+}
+
+.lsn-sign-tick input {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  margin: 1px 0 0;
+  accent-color: var(--lsn-green-d);
+  cursor: pointer;
+}
+
+.lsn-sign-tick input:focus-visible {
+  outline: 2px solid var(--lsn-green);
+  outline-offset: 2px;
+}
+
+.lsn-sign-tick:has(input:checked) {
+  border-style: solid;
+  border-color: var(--lsn-green);
+  color: var(--lsn-green-d);
+  background: var(--lsn-mint);
+}
+.lsn-sign-done {
+  display: grid;
+  gap: 6px;
+  min-height: 96px;
+  align-content: center;
+  padding: 6px;
+  border: 1px solid var(--lsn-line);
+  border-radius: 8px;
+  background: var(--lsn-white);
+}
+.lsn-sign-ink {
+  width: 100%;
+  height: 62px;
+}
+.lsn-sign-ink path {
+  fill: none;
+  stroke: var(--lsn-ink);
+  stroke-width: 3.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.lsn-sign-stamp {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--lsn-green-d);
+}
+.lsn-sign-stamp.is-plain {
+  min-height: 48px;
+}
+.lsn-sign-stamp svg {
+  width: 13px;
+  height: 13px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.lsn-sign-wait {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 96px;
+  padding: 8px;
+  font-size: 12px;
+  color: var(--lsn-muted);
+}
+.lsn-dots {
+  display: inline-flex;
+  gap: 3px;
+}
+.lsn-dots i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--lsn-muted);
+  opacity: 0.6;
+  animation: lsn-blink 1.2s ease-in-out infinite;
+}
+.lsn-dots i:nth-child(2) {
+  animation-delay: 0.15s;
+}
+.lsn-dots i:nth-child(3) {
+  animation-delay: 0.3s;
+}
+@keyframes lsn-blink {
+  0%,
+  100% {
+    opacity: 0.25;
+  }
+  50% {
+    opacity: 0.85;
+  }
+}
+.lsn-fine {
+  margin: 12px 0 0;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--lsn-muted);
+}
+.lsn-sheet-acts {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--lsn-line);
+}
+.lsn-sheet-acts .lsn-sub {
+  flex: 1 1 180px;
+  font-size: 12.5px;
+}
+.lsn-sheet-acts .lsn-btn {
+  flex: 0 0 auto;
+}
+.lsn-agreed {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 200px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--lsn-green-d);
+}
+.lsn-agreed svg {
+  width: 15px;
+  height: 15px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+@media (max-width: 620px) {
+  .lsn-modal {
+    padding: 0;
+    place-items: end stretch;
+    background: rgba(8, 20, 16, 0.55);
+  }
+  .lsn-sheet {
+    max-width: none;
+    max-height: 94dvh;
+    border-radius: 18px 18px 0 0;
+    padding: 16px 14px calc(16px + env(safe-area-inset-bottom));
+  }
+  .lsn-signs {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .lsn-sign-pad {
+    height: 110px;
+  }
+  .lsn-sheet-acts .lsn-btn {
+    flex: 1 1 auto;
+  }
+}
+
+/* ---------- the ended screen's settlement slot ---------- */
+.lsn-ended-settle {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 14px;
+}
+.lsn-ended-settle:empty {
+  display: none;
+}
+.lsn-ended-agreed {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--lsn-green-d);
+}
+.lsn-ended-agreed svg {
+  width: 16px;
+  height: 16px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* ============================================================
+   Dark mode for the room
+
+   The live screen is already the darker of the two systems, so at night only
+   the paper parts change: the lobby, the ended card and the settlement sheet.
+   The whiteboard keeps its paper — a board drawn in dark ink on a dark canvas
+   would be invisible, and a lesson is still a page you write on.
+   ============================================================ */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --lsn-paper: #0e1311;
+  --lsn-white: #171d1a;
+  --lsn-mint: #16302a;
+  --lsn-ink: #eaf1ee;
+  --lsn-muted: #9aa8a2;
+  --lsn-line: #2b3330;
+  --lsn-shadow: 0 1px 2px rgba(0, 0, 0, 0.5), 0 12px 32px rgba(0, 0, 0, 0.42);
+  --lsn-green-d: #5fd0a2;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    color-scheme: dark;
+    --lsn-paper: #0e1311;
+    --lsn-white: #171d1a;
+    --lsn-mint: #16302a;
+    --lsn-ink: #eaf1ee;
+    --lsn-muted: #9aa8a2;
+    --lsn-line: #2b3330;
+    --lsn-shadow: 0 1px 2px rgba(0, 0, 0, 0.5), 0 12px 32px rgba(0, 0, 0, 0.42);
+    --lsn-green-d: #5fd0a2;
+  }
+}
+/* the board is paper in both themes */
+:root[data-theme="dark"] .lsn-board-wrap,
+:root[data-theme="dark"] .lsn-board,
+:root[data-theme="dark"] #boardCanvas {
+  background: #fff;
+}
+:root[data-theme="dark"] .lsn-board-hint {
+  color: #5b6b63;
+  background: rgba(255, 255, 255, 0.86);
+}
+/* the preview and the tiles are video, not paper */
+:root[data-theme="dark"] .lsn-preview,
+:root[data-theme="dark"] .lsn-video-main {
+  background: #0a1410;
+}
+/* a dashed signature box and a mint fee panel need a touch more contrast */
+:root[data-theme="dark"] .lsn-sign-pad,
+:root[data-theme="dark"] .lsn-sign-done {
+  background: #101614;
+}
+:root[data-theme="dark"] .lsn-sign-ink path {
+  stroke: #eaf1ee;
+}
+:root[data-theme="dark"] .lsn-sheet-head .lsn-round {
+  background: #202725;
+}
+:root[data-theme="dark"] .lsn-fee {
+  background: #16302a;
+}
+:root[data-theme="dark"] .lsn-fee-amount {
+  color: #7fdcb6;
+}
+:root[data-theme="dark"] .lsn-btn.is-ghost {
+  background: transparent;
+  border-color: var(--lsn-line);
+  color: var(--lsn-ink);
+}
+:root[data-theme="dark"] .lsn-btn.is-ghost:hover:not(:disabled) {
+  background: #1d2a25;
+  border-color: var(--lsn-green);
+}
+:root[data-theme="dark"] .lsn-ended-card,
+:root[data-theme="dark"] .lsn-card {
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
+}
+:root[data-theme="dark"] .lsn-state-card {
+  background: var(--lsn-white);
+}
+
+/* two controls whose ink was the paper: the round preview buttons and the 3G
+   Lite knob. At night they stay light plates, so their ink has to be dark. */
+:root[data-theme="dark"] .lsn-round:not(.lsn-theme) {
+  color: #10201a;
+}
+:root[data-theme="dark"] .lsn-round:not(.lsn-theme).is-off {
+  color: #fff;
+}
+:root[data-theme="dark"] .lsn-toggle {
+  background: #3a4642;
+}
+:root[data-theme="dark"] .lsn-toggle::after {
+  background: #f4f7f5;
+}
+:root[data-theme="dark"] .lsn-switch input:checked + .lsn-toggle {
+  background: var(--lsn-sun);
+}
+:root[data-theme="dark"] .lsn-switch input:checked + .lsn-toggle::after {
+  background: #1a1405;
+}
+
+/* ============================================================
+   Live room, second pass
+
+   The room was a board with a video bolted on the side. This is the same room
+   read top to bottom the way a call is: what am I in, who is in it with me,
+   what are we writing down, and how do I leave. Everything here is scoped to
+   `.lsn-live` and uses the room's own tokens, so the lobby, the ended card and
+   the settlement sheet are untouched.
+   ============================================================ */
+
+/* the room is a column: header, (time bar), stage, phone tabs, safeguard strip,
+   controls. A flex column rather than fixed grid rows, so a bar that appears
+   late (the time bar) cannot push the stage into a row of the wrong height */
+.lsn-live.is-on {
+  display: flex;
+  flex-direction: column;
+}
+.lsn-live .lsn-stage {
+  flex: 1 1 auto;
+  /* a flex child will not shrink below its content unless it is told to, and a
+     video element has content: without this the panel is pushed off the bottom */
+  min-height: 0;
+}
+
+/* ---------- header ---------- */
+.lsn-live .lsn-top {
+  flex: 0 0 auto;
+  gap: 10px;
+  padding: 9px 12px;
+  padding-top: calc(9px + env(safe-area-inset-top));
+  min-height: 62px;
+}
+
+.lsn-back {
+  flex: 0 0 auto;
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  border: 1px solid var(--lsn-line);
+  background: var(--lsn-paper);
+  color: var(--lsn-ink);
+  text-decoration: none;
+}
+.lsn-back:hover {
+  border-color: var(--lsn-green);
+  color: var(--lsn-green-d);
+}
+.lsn-back svg {
+  width: 18px;
+  height: 18px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.lsn-top-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.lsn-top-row b {
+  font-size: 15.5px;
+  letter-spacing: -0.015em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lsn-live .lsn-top-meta span {
+  font-size: 11.5px;
+  color: var(--lsn-muted);
+}
+
+.lsn-verify {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px 2px 6px;
+  border-radius: 999px;
+  background: var(--lsn-mint);
+  color: var(--lsn-green-d);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+.lsn-verify svg {
+  width: 12px;
+  height: 12px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* the layout switcher: a segmented control, labelled, because three unlabelled
+   icons in a row is a guessing game on a 13-inch laptop */
+.lsn-live .lsn-views {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 12px;
+  background: var(--lsn-paper);
+  border: 1px solid var(--lsn-line);
+}
+.lsn-live .lsn-view {
+  /* the old rule pinned these to a 34px icon button; a labelled segment has to
+     size to its own words */
+  width: auto;
+  min-width: 34px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--lsn-muted);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.lsn-live .lsn-view svg {
+  width: 15px;
+  height: 15px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.lsn-live .lsn-view:hover {
+  color: var(--lsn-ink);
+  background: var(--lsn-mint);
+}
+.lsn-live .lsn-view.is-on {
+  background: var(--lsn-white);
+  color: var(--lsn-green-d);
+  box-shadow: 0 1px 2px rgba(12, 27, 20, 0.12);
+}
+.lsn-live .lsn-view.is-on[aria-pressed="true"] svg {
+  stroke-width: 2.2;
+}
+/* the share segment is an action: it never stays "on" */
+.lsn-live .lsn-view-act {
+  border-left: 1px solid var(--lsn-line);
+  margin-left: 2px;
+  padding-left: 12px;
+  border-radius: 0 9px 9px 0;
+}
+.lsn-live .lsn-view-act.is-live {
+  background: var(--lsn-sun);
+  color: #3a2a00;
+}
+
+/* the connection pill carries a dot: green speaking, amber weak, red gone */
+.lsn-live .lsn-pill {
+  border: 1px solid var(--lsn-line);
+  background: var(--lsn-paper);
+  color: var(--lsn-ink);
+  font-size: 11.5px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+}
+.lsn-netdot,
+.lsn-livedot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: 0 0 7px;
+  background: var(--lsn-green);
+}
+.lsn-live #netPill.is-warn .lsn-netdot {
+  background: var(--lsn-sun);
+}
+.lsn-live #netPill.is-bad .lsn-netdot {
+  background: var(--lsn-red);
+}
+
+.lsn-live .lsn-timer {
+  gap: 7px;
+  padding: 6px 11px;
+  border: 1px solid var(--lsn-line);
+  border-radius: 999px;
+  background: var(--lsn-white);
+}
+.lsn-livedot {
+  background: var(--lsn-red);
+  opacity: 0.25;
+}
+.lsn-live .lsn-timer[data-state="running"] .lsn-livedot {
+  opacity: 1;
+  animation: lsn-pulse 1.6s ease-in-out infinite;
+}
+@keyframes lsn-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(201, 56, 44, 0.5);
+    opacity: 1;
+  }
+  60% {
+    box-shadow: 0 0 0 6px rgba(201, 56, 44, 0);
+    opacity: 0.65;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lsn-live .lsn-timer[data-state="running"] .lsn-livedot {
+    animation: none;
+  }
+}
+.lsn-live .lsn-timer b {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.lsn-live .lsn-timer span {
+  font-size: 11px;
+  color: var(--lsn-muted);
+}
+
+/* ---------- stage ---------- */
+.lsn-live .lsn-stage {
+  gap: 10px;
+  padding: 10px;
+}
+
+.lsn-live .lsn-rail {
+  gap: 8px;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.lsn-live .lsn-video-main {
+  aspect-ratio: 16 / 10;
+  background: #0a1410;
+  border: 1px solid var(--lsn-line);
+}
+
+/* the overlay: chips at the corners, names along the bottom, never covering
+   the middle of the frame where a face is */
+.lsn-ov {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 8px;
+  pointer-events: none;
+  background: linear-gradient(
+    180deg,
+    rgba(4, 12, 9, 0.34) 0%,
+    rgba(4, 12, 9, 0) 26%,
+    rgba(4, 12, 9, 0) 52%,
+    rgba(4, 12, 9, 0.72) 100%
+  );
+}
+.lsn-ov-top,
+.lsn-ov-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.lsn-ov-top {
+  justify-content: space-between;
+}
+.lsn-ov-foot {
+  justify-content: space-between;
+  align-items: flex-end;
+}
+.lsn-ov-chip {
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(12, 27, 20, 0.6);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 600;
+  backdrop-filter: blur(9px);
+}
+.lsn-ov-btn {
+  pointer-events: auto;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(12, 27, 20, 0.5);
+  color: #fff;
+  cursor: pointer;
+  backdrop-filter: blur(9px);
+}
+.lsn-ov-btn:hover {
+  background: rgba(12, 27, 20, 0.78);
+}
+.lsn-ov-btn svg {
+  width: 14px;
+  height: 14px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.lsn-ov-who {
+  min-width: 0;
+}
+.lsn-ov-who b {
+  display: block;
+  color: #fff;
+  font-size: 14px;
+  letter-spacing: -0.01em;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.5);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lsn-ov-who span {
+  display: block;
+  color: rgba(255, 255, 255, 0.78);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+.lsn-ov-flags {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+/* three bars that move only when someone is actually talking */
+.lsn-speaking {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(23, 113, 79, 0.92);
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 600;
+}
+.lsn-speaking > span {
+  margin-left: 4px;
+}
+.lsn-speaking i {
+  width: 2px;
+  height: 6px;
+  border-radius: 2px;
+  background: #fff;
+  animation: lsn-eq 0.9s ease-in-out infinite;
+}
+.lsn-speaking i:nth-child(2) {
+  animation-delay: 0.15s;
+}
+.lsn-speaking i:nth-child(3) {
+  animation-delay: 0.3s;
+}
+@keyframes lsn-eq {
+  0%,
+  100% {
+    height: 4px;
+    opacity: 0.7;
+  }
+  50% {
+    height: 11px;
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lsn-speaking i {
+    animation: none;
+    height: 7px;
+  }
+}
+.lsn-quality {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(12, 27, 20, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 600;
+  backdrop-filter: blur(9px);
+}
+.lsn-quality i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #5fd0a2;
+}
+.lsn-quality[data-q="warn"] i {
+  background: var(--lsn-sun);
+}
+.lsn-quality[data-q="bad"] i {
+  background: #ff8f83;
+}
+
+/* ---------- the notes panel ---------- */
+.lsn-live .lsn-tabs {
+  gap: 2px;
+  padding: 6px;
+}
+.lsn-live .lsn-tab {
+  min-height: 32px;
+  font-size: 12.5px;
+}
+.lsn-note {
+  border: 1px solid var(--lsn-line);
+  border-radius: 12px;
+  background: var(--lsn-paper);
+  padding: 10px 11px;
+  margin-bottom: 10px;
+}
+.lsn-note-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.lsn-note-head b {
+  font-size: 12.5px;
+}
+.lsn-note-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--lsn-green);
+  flex: 0 0 7px;
+}
+.lsn-note-sync {
+  margin-left: auto;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--lsn-muted);
+}
+.lsn-note-body {
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--lsn-ink);
+  white-space: pre-wrap;
+  max-height: 168px;
+  overflow: auto;
+}
+.lsn-note-body:empty::before {
+  content: "Nothing written yet. Whatever you type below is what everyone sees here.";
+  color: var(--lsn-muted);
+}
+.lsn-note-formula {
+  margin-top: 10px;
+  padding: 9px 10px;
+  border-radius: 10px;
+  background: var(--lsn-white);
+  border: 1px solid var(--lsn-line);
+}
+.lsn-note-kicker {
+  display: block;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--lsn-green-d);
+}
+.lsn-note-formula code {
+  display: block;
+  margin-top: 4px;
+  font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  color: var(--lsn-ink);
+  white-space: pre-wrap;
+}
+.lsn-note-worked {
+  display: block;
+  margin-top: 5px;
+  font-size: 11.5px;
+  color: var(--lsn-muted);
+}
+.lsn-note-tip {
+  margin-top: 9px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--lsn-mint);
+  color: var(--lsn-green-d);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+.lsn-note-acts {
+  display: flex;
+  gap: 7px;
+  flex-wrap: wrap;
+  margin-top: 9px;
+}
+.lsn-live .lsn-textarea {
+  min-height: 92px;
+}
+
+/* ---------- the safeguard strip ---------- */
+.lsn-guard {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 0 10px;
+  padding: 7px 11px;
+  border-radius: 11px;
+  background: var(--lsn-mint);
+  border: 1px solid var(--lsn-line);
+  color: var(--lsn-green-d);
+  font-size: 11.5px;
+}
+.lsn-guard-ico {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--lsn-green);
+  color: #fff;
+  flex: 0 0 18px;
+}
+.lsn-guard-ico svg {
+  width: 11px;
+  height: 11px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.lsn-guard b {
+  font-size: 11.5px;
+  color: var(--lsn-ink);
+}
+.lsn-guard span#guardText {
+  color: var(--lsn-green-d);
+  min-width: 0;
+}
+.lsn-guard-link {
+  margin-left: auto;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--lsn-green-d);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+/* ---------- the bar ---------- */
+.lsn-live .lsn-bar {
+  flex: 0 0 auto;
+  padding: 8px 10px calc(8px + env(safe-area-inset-bottom));
+  justify-content: center;
+}
+.lsn-live .lsn-ctl {
+  min-width: 74px;
+}
+.lsn-live .lsn-ctl.is-leave {
+  background: var(--lsn-red);
+  border-color: var(--lsn-red);
+  color: #fff;
+}
+.lsn-live .lsn-ctl.is-leave:hover {
+  background: #b23025;
+}
+
+/* ---------- two small sheets ---------- */
+.lsn-card-sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(8, 20, 15, 0.55);
+  backdrop-filter: blur(4px);
+}
+.lsn-card-sheet[hidden] {
+  display: none !important;
+}
+.lsn-card-sheet-in {
+  width: min(420px, 100%);
+  max-height: 86vh;
+  overflow: auto;
+  background: var(--lsn-white);
+  border: 1px solid var(--lsn-line);
+  border-radius: 16px;
+  box-shadow: var(--lsn-shadow);
+  padding: 16px;
+}
+.lsn-card-sheet-in h3 {
+  margin: 0 0 4px;
+  font-size: 16px;
+}
+.lsn-card-sheet-in p {
+  margin: 0 0 8px;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--lsn-muted);
+}
+.lsn-card-sheet-in dl {
+  margin: 10px 0 0;
+  display: grid;
+  gap: 8px;
+}
+.lsn-card-sheet-in dt {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--lsn-muted);
+}
+.lsn-card-sheet-in dd {
+  margin: 2px 0 0;
+  font-size: 13px;
+  color: var(--lsn-ink);
+}
+.lsn-card-sheet-acts {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  margin-top: 14px;
+}
+
+/* ---------- narrow screens ---------- */
+@media (max-width: 1339px) {
+  .lsn-live .lsn-view-lbl {
+    display: none;
+  }
+  .lsn-live .lsn-view {
+    padding: 0 9px;
+  }
+  .lsn-live .lsn-view-act {
+    padding-left: 10px;
+  }
+}
+
+/* a phone already has Board / Chat / Notes along the bottom: a four-segment
+   layout switch in a 380px header is a collision, not a choice */
+@media (max-width: 1023px) {
+  .lsn-live .lsn-views {
+    display: none;
+  }
+}
+
+@media (max-width: 900px) {
+  .lsn-live .lsn-top {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+  .lsn-live .lsn-top-right {
+    width: 100%;
+    order: 3;
+    overflow-x: auto;
+    padding-bottom: 2px;
+    scrollbar-width: none;
+  }
+  .lsn-live .lsn-top-right::-webkit-scrollbar {
+    display: none;
+  }
+  .lsn-guard {
+    font-size: 11px;
+  }
+  .lsn-guard-link {
+    margin-left: 0;
+  }
+}
+
+@media (max-width: 640px) {
+  .lsn-live .lsn-timer span#clockLabel {
+    display: none;
+  }
+  .lsn-guard b,
+  .lsn-guard span#guardText {
+    font-size: 10.5px;
+  }
+  .lsn-live .lsn-ctl {
+    min-width: 0;
+  }
+}
+
+/* the picture-in-picture cannot carry a four-line overlay: name and
+   nothing else, so the face is not buried under its own labels */
+.lsn-live[data-view="board"] .lsn-ov {
+  padding: 6px;
+  background: linear-gradient(
+    180deg,
+    rgba(4, 12, 9, 0.28) 0%,
+    rgba(4, 12, 9, 0) 34%,
+    rgba(4, 12, 9, 0) 55%,
+    rgba(4, 12, 9, 0.7) 100%
+  );
+}
+.lsn-live[data-view="board"] #ovTsc,
+.lsn-live[data-view="board"] .lsn-quality,
+.lsn-live[data-view="board"] .lsn-speaking {
+  display: none !important;
+}
+.lsn-live[data-view="board"] .lsn-ov-who b {
+  font-size: 11.5px;
+}
+.lsn-live[data-view="board"] .lsn-ov-chip {
+  padding: 2px 7px;
+  font-size: 9.5px;
+}
+.lsn-live[data-view="board"] .lsn-ov-btn {
+  width: 22px;
+  height: 22px;
+}
+
+/* in the corner picture, the name is the only thing that fits: everything else
+   was being clipped by the box it was drawn in */
+.lsn-live[data-view="board"] .lsn-ov-top,
+.lsn-live[data-view="board"] .lsn-ov-flags {
+  display: none;
+}
+
+.lsn-live[data-view="board"] .lsn-ov-foot {
+  padding: 6px;
+  background: linear-gradient(0deg, rgba(4, 12, 9, 0.72), rgba(4, 12, 9, 0));
+}
+
+/* the header cluster never overflows: the timer and the theme button are the
+   last two things that must stay pressable */
+.lsn-live .lsn-top-right {
+  gap: 6px;
+  min-width: 0;
+}
+.lsn-live .lsn-timer {
+  flex: 0 0 auto;
+  height: 32px;
+}
+.lsn-live .lsn-round.lsn-theme {
+  flex: 0 0 auto;
+}
+
+/* the notes pane is an editor with two actions under it: the card scrolls, the
+   actions stay where the thumb is */
+.lsn-live .lsn-pane#paneNotes.is-on {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+}
+
+/* the pane scrolls, the two actions stay pinned to the bottom of it: a button
+   below the fold is a button nobody presses, and a clipping card cuts a tip in
+   half */
+.lsn-live #paneNotes {
+  overflow: auto;
+}
+
+.lsn-live #paneNotes .lsn-note,
+.lsn-live #paneNotes .lsn-textarea {
+  flex: 0 0 auto;
+}
+
+.lsn-live #paneNotes .lsn-note-body {
+  max-height: 84px;
+  overflow: auto;
+}
+
+/* the editor appears when it is needed (Add note, Edit, or a click on the card)
+   and takes the card's place while it is open */
+.lsn-live #paneNotes #notesBox {
+  display: none;
+  flex: 0 0 auto;
+  height: 168px;
+  min-height: 168px;
+  overflow: auto;
+}
+
+.lsn-live #paneNotes.is-editing #notesBox {
+  display: block;
+}
+
+.lsn-live #paneNotes.is-editing .lsn-note-body {
+  max-height: 56px;
+}
+
+.lsn-note-edit {
+  flex: 0 0 auto;
+  border: 0;
+  background: transparent;
+  padding: 0 2px;
+  font: inherit;
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--lsn-muted);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.lsn-note-edit:hover {
+  color: var(--lsn-green-d);
+}
+
+.lsn-live #paneNotes .lsn-note-body {
+  cursor: text;
+}
+
+.lsn-live #paneNotes .lsn-note-acts {
+  flex: 0 0 auto;
+  margin-top: 0;
+}
+
+.lsn-live #paneNotes .lsn-note-acts {
+  flex: 0 0 auto;
+}
+
+/* ============================================================
+   Matching the design: one row of chrome, a corner self-view, a name that
+   carries its own check, and the safeguard block inside the controls
+   ============================================================ */
+
+/* ---- the bar: safeguard block, a rule, then the controls ---- */
+.lsn-live .lsn-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  row-gap: 8px;
+  padding: 8px 12px calc(8px + env(safe-area-inset-bottom));
+}
+
+.lsn-guard {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  flex: 0 1 300px;
+  margin: 0;
+  padding: 6px 10px;
+  border-radius: 12px;
+  border: 1px solid var(--lsn-line);
+  background: var(--lsn-mint);
+  color: var(--lsn-green-d);
+  max-width: 320px;
+}
+
+.lsn-guard .lsn-guard-ico {
+  margin-top: 2px;
+}
+
+.lsn-guard-text {
+  display: block;
+  min-width: 0;
+}
+
+.lsn-guard-text b {
+  display: block;
+  font-size: 11px;
+  line-height: 1.3;
+  color: var(--lsn-ink);
+  letter-spacing: -0.01em;
+}
+
+.lsn-guard-text > span#guardText {
+  display: block;
+  margin-top: 2px;
+  font-size: 10.5px;
+  line-height: 1.35;
+  color: var(--lsn-green-d);
+}
+
+.lsn-guard-link {
+  margin: 3px 0 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--lsn-green-d);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.lsn-bar-sep {
+  width: 1px;
+  align-self: stretch;
+  min-height: 34px;
+  background: var(--lsn-line);
+  margin: 0 2px;
+}
+
+/* ---- the overlay: quality top-left, name with its check, chips bottom-right ---- */
+.lsn-live .lsn-ov {
+  padding: 10px 11px;
+}
+
+.lsn-ov-who b {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+  max-width: 100%;
+}
+
+.lsn-ov-who b #mainVideoNameText {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lsn-name-check {
+  flex: 0 0 auto;
+  width: 15px;
+  height: 15px;
+  padding: 2px;
+  border-radius: 50%;
+  background: var(--lsn-green);
+  stroke: #fff;
+  fill: none;
+  stroke-width: 3.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.lsn-ov-who > span#ovTsc {
+  margin-top: 3px;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.82);
+}
+
+/* "Speaking now" sits on the same line as the number, as the design has it */
+.lsn-speaking {
+  background: transparent;
+  padding: 0;
+  margin-left: 0;
+  color: #bff3d9;
+  font-size: 12px;
+  font-weight: 600;
+}
+.lsn-speaking > span {
+  margin-left: 2px;
+}
+.lsn-speaking i {
+  background: #bff3d9;
+  width: 2px;
+}
+
+.lsn-ov-who {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  flex-wrap: wrap;
+}
+
+/* the number and the speaking pill share a line */
+.lsn-ov-who > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.lsn-ov-flags {
+  align-items: center;
+  gap: 7px;
+}
+
+.lsn-ov-btn.is-wide {
+  width: auto;
+  height: 30px;
+  gap: 6px;
+  padding: 0 11px;
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  border-radius: 9px;
+}
+
+.lsn-ov-btn.is-wide svg {
+  width: 13px;
+  height: 13px;
+}
+
+/* ---- the self view as a picture-in-picture in the video's corner ---- */
+.lsn-live[data-view="split"] .lsn-rail,
+.lsn-live[data-view="gallery"] .lsn-rail {
+  position: relative;
+}
+
+/* only the small self tile lives here in the video call; it sits over the
+   video's top-right corner the way a call app does it */
+.lsn-live[data-view="split"] .lsn-tiles,
+.lsn-live[data-view="gallery"] .lsn-tiles {
+  position: absolute;
+  right: 10px;
+  width: 128px;
+  display: block;
+  z-index: 3;
+  pointer-events: none;
+}
+
+.lsn-live[data-view="split"] .lsn-tiles {
+  top: 58px;
+}
+
+.lsn-live[data-view="gallery"] .lsn-tiles {
+  top: 46px;
+}
+
+.lsn-live[data-view="split"] .lsn-tile,
+.lsn-live[data-view="gallery"] .lsn-tile {
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.28);
+  pointer-events: auto;
+}
+
+/* in board mode the pip column is the rail; the tiles there are noise */
+.lsn-live[data-view="board"] .lsn-tile {
+  border-radius: 10px;
+}
+
+/* ---- the notes card: a title, the lesson's own topic, "Synced" ---- */
+.lsn-note-head {
+  align-items: flex-start;
+  gap: 7px;
+}
+
+.lsn-note-titles {
+  min-width: 0;
+  flex: 1;
+}
+
+.lsn-note-titles b {
+  display: block;
+  font-size: 14px;
+  line-height: 1.3;
+  color: var(--lsn-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lsn-note-titles span {
+  display: block;
+  font-size: 10.5px;
+  color: var(--lsn-muted);
+}
+
+.lsn-note-sync {
+  flex: 0 0 auto;
+  margin-left: 0;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--lsn-mint);
+  color: var(--lsn-green-d);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+/* ---- the chat tab's count ---- */
+.lsn-tab-count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 16px;
+  height: 16px;
+  margin-left: 4px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--lsn-green);
+  color: #fff;
+  font-size: 9.5px;
+  font-weight: 700;
+  vertical-align: 1px;
+}
+
+@media (max-width: 1023px) {
+  .lsn-guard {
+    flex: 1 1 100%;
+    max-width: none;
+  }
+  .lsn-bar-sep {
+    display: none;
+  }
+  .lsn-ov-who b {
+    font-size: 17px;
+  }
+  .lsn-live[data-view="split"] .lsn-tiles,
+  .lsn-live[data-view="gallery"] .lsn-tiles {
+    width: 96px;
+  }
+}
+
+@media (max-width: 640px) {
+  .lsn-guard-text b br {
+    display: none;
+  }
+  .lsn-ov-btn.is-wide span {
+    display: none;
+  }
+  .lsn-ov-btn.is-wide {
+    width: 28px;
+    padding: 0;
+  }
+}
+
+/* the name gets the room it needs: the chips on the right wrap under it rather
+   than squeezing it into "You (demo t…" */
+.lsn-live .lsn-ov-foot {
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  align-items: flex-end;
+}
+
+.lsn-live .lsn-ov-who {
+  flex: 1 1 55%;
+  min-width: 0;
+}
+
+.lsn-live .lsn-ov-flags {
+  flex: 0 0 auto;
+}
+
+/* the number and "Speaking now" share a line, and the chips stay in the corner
+   while a long name shortens rather than pushing them down */
+.lsn-live .lsn-ov-who {
+  display: block;
+  flex: 1 1 auto;
+  min-width: 140px;
+}
+
+.lsn-live .lsn-ov-who > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  vertical-align: middle;
+}
+
+.lsn-live .lsn-ov-foot {
+  justify-content: space-between;
+  align-items: flex-end;
+}
+
+/* ---------- the pre-join card ----------
+   The lobby is the last place before the room, so it has to answer three
+   questions at a glance: who am I here, who is coming, and is my camera on.
+   The two pills under the title carry the first two. */
+.lsn-lobby-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.lsn-rolepill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: var(--lsn-mint);
+  color: var(--lsn-forest);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.lsn-rolepill.is-quiet {
+  background: #fff;
+  border: 1px solid var(--lsn-line);
+  color: var(--lsn-muted);
+  font-weight: 600;
+}
+
+/* ---------- group lessons: seats handed out from the People tab ---------- */
+.lsn-invite {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px;
+  margin-bottom: 10px;
+  border: 1px dashed var(--lsn-line);
+  border-radius: 14px;
+  background: var(--lsn-paper);
+}
+
+.lsn-invite .lsn-sub {
+  margin: 0;
+  font-size: 12px;
+}
+
+/* ---------- the gallery is the call ----------
+   Opening onto faces means the tiles are the room, not a strip under it: a
+   group of four gets a 2 x 2 grid rather than four slivers. */
+.lsn-live[data-view="gallery"] .lsn-rail {
+  gap: 14px;
+}
+
+.lsn-live[data-view="gallery"] .lsn-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+  width: 100%;
+}
+
+.lsn-live[data-view="gallery"] .lsn-tile {
+  flex: none;
+  width: 100%;
+  border-radius: 14px;
+}
+
+/* night */
+[data-theme="dark"] .lsn-rolepill {
+  background: rgba(124, 92, 255, 0.18);
+  color: #cfc4ff;
+}
+
+[data-theme="dark"] .lsn-rolepill.is-quiet {
+  background: rgba(236, 238, 242, 0.06);
+  border-color: rgba(236, 238, 242, 0.14);
+}
+
+/* the invite sheet is a question with one field, so it is narrower than the
+   settlement sheet and it does not pretend to be a document */
+.lsn-sheet.is-narrow {
+  max-width: 460px;
+}
+
+.lsn-sheet .lsn-field {
+  margin-top: 14px;
+}
+
+/* the lobby states the role and the count under the title, so the pill in the
+   header would be the same fact twice */
+.lsn-lobby-head .lsn-pill {
+  display: none;
+}
+
+/* ============================================================
+   Room v2 — the call, drawn the way a call is drawn
+
+   The older room put the board on the left and the person on the right, gave
+   the controls a full-width bar, and put the chat in a drawer that rearranged
+   the picture when it opened. That is a whiteboard with a video attached. This
+   is the other way round:
+
+     top bar   ·  who the lesson is with, the invite, who is in it, the clock
+     stage     ·  the picture. Board beside it, or over it, when you ask.
+     dock      ·  round controls under the picture, thumb-sized
+     notice    ·  one quiet line about the guardian and the law
+     panel     ·  a column that is always there on a wide screen: chat, notes,
+                  people — and it no longer moves the picture when it opens
+
+   Everything below is scoped to .lsn-live, so the lobby, the sheets and the
+   ended screen keep the design they already had.
+   ============================================================ */
+
+/* a column, not a fixed grid: the time bar, the tabs and the notice come and
+   go, and the picture is the one thing that must take the room left over */
+.lsn-live {
+  background: var(--lsn-paper);
+}
+
+.lsn-live.is-on {
+  display: flex;
+  flex-direction: column;
+}
+
+.lsn-live > .lsn-stage {
+  flex: 1 1 auto;
+}
+
+/* ---------- top bar ---------- */
+.lsn-live .lsn-top {
+  height: 62px;
+  padding: 0 16px;
+  gap: 12px;
+  background: var(--lsn-white);
+  border-bottom: 1px solid var(--lsn-line);
+}
+
+.lsn-live .lsn-top-meta b {
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.lsn-live .lsn-top-meta span {
+  font-size: 12px;
+  margin-top: 1px;
+}
+
+.lsn-live .lsn-top-right {
+  gap: 6px;
+}
+
+/* the layout switch: three 34px icons in a well, no words to steal the row */
+.lsn-live .lsn-views {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--lsn-line);
+  border-radius: 12px;
+  background: var(--lsn-paper);
+}
+
+.lsn-live .lsn-view {
+  width: 34px;
+  height: 32px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--lsn-muted);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.lsn-live .lsn-view svg {
+  width: 17px;
+  height: 17px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.lsn-live .lsn-view.is-on {
+  background: var(--lsn-white);
+  color: var(--lsn-green);
+  box-shadow: 0 1px 3px rgba(12, 27, 20, 0.14);
+}
+
+.lsn-live .lsn-view .lsn-view-lbl {
+  display: none;
+}
+
+/* the pills: invite · people · lite · connection */
+.lsn-pillbtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--lsn-line);
+  border-radius: 999px;
+  background: var(--lsn-white);
+  color: var(--lsn-ink);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.lsn-pillbtn svg {
+  width: 16px;
+  height: 16px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.lsn-pillbtn:hover {
+  background: var(--lsn-paper);
+  border-color: #c3d2ca;
+}
+
+.lsn-pillbtn.is-lite[aria-pressed="true"] {
+  background: #fff6e2;
+  border-color: #f0d9a4;
+  color: #855400;
+}
+
+.lsn-pillbtn.is-net .lsn-netdot {
+  display: block;
+  margin: 0;
+}
+
+.lsn-live .lsn-timer {
+  margin-left: 4px;
+  gap: 6px;
+  padding: 0 12px;
+}
+
+/* ---------- the stage ---------- */
+.lsn-live .lsn-stage {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 348px;
+  gap: 12px;
+  padding: 14px 16px 0;
+  min-height: 0;
+  background: var(--lsn-paper);
+}
+
+/* the panel can be closed: then the picture takes its room */
+.lsn-live:not(.is-panel) .lsn-stage {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.lsn-live:not(.is-panel) .lsn-rail {
+  display: none;
+}
+
+.lsn-canvas {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  gap: 12px;
+  min-height: 0;
+  min-width: 0;
+}
+
+/* every child names its own cell: the picture is 1/1 unless there is a board
+   beside it, and nothing is ever auto-placed into a cell it did not ask for */
+.lsn-canvas > #mainVideoBox,
+.lsn-canvas > .lsn-board-wrap {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+.lsn-live .lsn-video-main {
+  position: relative;
+  height: 100%;
+  min-height: 0;
+  aspect-ratio: auto;
+  border-radius: 20px;
+  overflow: hidden;
+  background:
+    radial-gradient(120% 90% at 70% 10%, rgba(255, 255, 255, 0.65), transparent 60%),
+    linear-gradient(160deg, #dfe7e2, #ccd9d2);
+  box-shadow: inset 0 0 0 1px rgba(12, 27, 20, 0.06);
+}
+
+.lsn-live .lsn-video-main video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.lsn-live .lsn-tiles {
+  position: absolute;
+  right: 18px;
+  bottom: 18px;
+  width: 168px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  z-index: 3;
+}
+
+.lsn-live .lsn-tiles:empty {
+  display: none;
+}
+
+.lsn-live .lsn-tile {
+  border-radius: 12px;
+  aspect-ratio: 4 / 3;
+  box-shadow: 0 8px 20px -12px rgba(12, 27, 20, 0.6);
+  border: 1px solid rgba(12, 27, 20, 0.08);
+}
+
+/* the board: beside the picture, or over it — never instead of it by default */
+.lsn-live .lsn-board-wrap {
+  min-height: 0;
+  border-radius: 20px;
+  background: var(--lsn-white);
+  border: 1px solid var(--lsn-line);
+  box-shadow: 0 10px 30px -26px rgba(12, 27, 20, 0.7);
+}
+
+.lsn-live[data-view="gallery"] .lsn-board-wrap {
+  display: none;
+}
+
+.lsn-live[data-view="split"] .lsn-canvas {
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+}
+
+.lsn-live[data-view="split"] .lsn-canvas > .lsn-board-wrap {
+  grid-column: 2;
+}
+
+.lsn-live[data-view="split"] .lsn-tiles {
+  width: 128px;
+}
+
+.lsn-live[data-view="board"] .lsn-canvas {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* full board: the picture steps into the corner rather than disappearing —
+   you can still see the person you are teaching */
+.lsn-live[data-view="board"] #mainVideoBox {
+  position: absolute;
+  right: 16px;
+  bottom: 16px;
+  width: 232px;
+  height: auto;
+  aspect-ratio: 16 / 10;
+  z-index: 5;
+  border-radius: 14px;
+  box-shadow: 0 16px 32px -18px rgba(12, 27, 20, 0.8);
+}
+
+.lsn-live[data-view="board"] #mainVideoBox video {
+  border-radius: 14px;
+}
+
+/* ---------- the waiting card ---------- */
+.lsn-waiting {
+  /* it takes the picture's cell rather than the whole stage: a board beside the
+     picture is not something to cover up */
+  grid-column: 1;
+  grid-row: 1;
+  z-index: 4;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 8px;
+  text-align: center;
+  border-radius: 20px;
+  background:
+    radial-gradient(120% 90% at 70% 10%, rgba(255, 255, 255, 0.65), transparent 60%),
+    linear-gradient(160deg, #dfe7e2, #ccd9d2);
+  z-index: 4;
+  padding: 24px;
+}
+
+.lsn-live[data-view="board"] .lsn-waiting {
+  display: none !important;
+}
+
+.lsn-waiting h3 {
+  margin: 0;
+  font-size: 19px;
+  letter-spacing: -0.01em;
+  color: var(--lsn-ink);
+}
+
+.lsn-waiting p {
+  margin: 0 0 6px;
+  font-size: 13.5px;
+  color: var(--lsn-muted);
+  max-width: 34ch;
+}
+
+/* ---------- the dock ---------- */
+.lsn-dock {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 14px 16px 8px;
+}
+
+.lsn-dock .lsn-ctl {
+  width: 52px;
+  height: 52px;
+  min-height: 0;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid var(--lsn-line);
+  background: var(--lsn-white);
+  color: var(--lsn-ink);
+  display: grid;
+  place-items: center;
+  box-shadow: 0 6px 16px -14px rgba(12, 27, 20, 0.9);
+}
+
+.lsn-dock .lsn-ctl svg {
+  width: 21px;
+  height: 21px;
+}
+
+.lsn-dock .lsn-ctl:hover {
+  background: var(--lsn-mint);
+  border-color: #b9d3c5;
+}
+
+.lsn-dock .lsn-ctl.is-off {
+  background: var(--lsn-red);
+  border-color: var(--lsn-red);
+  color: var(--lsn-white);
+}
+
+.lsn-dock .lsn-ctl.is-hand {
+  background: var(--lsn-sun);
+  border-color: var(--lsn-sun);
+  color: #4a3305;
+}
+
+.lsn-dock .lsn-ctl.is-on {
+  background: var(--lsn-mint);
+  border-color: #b9d3c5;
+  color: var(--lsn-green);
+}
+
+.lsn-dock .lsn-ctl.is-leave {
+  width: 64px;
+  border-radius: 26px;
+  margin-left: 6px;
+}
+
+/* the words stay for a screen reader and for the phone layout */
+.lsn-dock .lbl,
+.lsn-dock .lbl-s {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ---------- the notice ---------- */
+.lsn-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0 16px 12px;
+  padding: 11px 14px;
+  border-radius: 14px;
+  border: 1px solid var(--lsn-line);
+  background: var(--lsn-white);
+}
+
+.lsn-notice-ico {
+  flex: 0 0 auto;
+  width: 26px;
+  height: 26px;
+  border-radius: 9px;
+  display: grid;
+  place-items: center;
+  background: var(--lsn-mint);
+  color: var(--lsn-green);
+}
+
+.lsn-notice-ico svg {
+  width: 15px;
+  height: 15px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.lsn-notice p {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--lsn-muted);
+}
+
+.lsn-notice b {
+  color: var(--lsn-ink);
+}
+
+.lsn-guard-link {
+  border: 0;
+  background: none;
+  padding: 0;
+  margin-left: 6px;
+  font: inherit;
+  font-weight: 700;
+  color: var(--lsn-green);
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* ---------- the panel column ---------- */
+.lsn-live .lsn-rail {
+  display: block;
+  min-height: 0;
+  min-width: 0;
+}
+
+.lsn-live .lsn-panel {
+  height: 100%;
+  min-height: 0;
+  border-radius: 20px;
+  border: 1px solid var(--lsn-line);
+  background: var(--lsn-white);
+  overflow: hidden;
+}
+
+.lsn-live .lsn-tabs {
+  gap: 2px;
+  padding: 8px;
+  /* the close button sits in the same row: the last tab must not run under it */
+  padding-right: 40px;
+  background: var(--lsn-paper);
+  border-bottom: 1px solid var(--lsn-line);
+}
+
+.lsn-live .lsn-panel-x {
+  top: 12px;
+  right: 10px;
+}
+
+/* ---------- the three ways of looking at a lesson ----------
+   video call · board beside the picture · board over the picture. The panel
+   column is independent of all three: it opens and closes on its own. */
+.lsn-live[data-view] .lsn-stage {
+  grid-template-columns: minmax(0, 1fr) 348px;
+}
+
+.lsn-live[data-view]:not(.is-panel) .lsn-stage {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.lsn-live[data-view="gallery"] .lsn-canvas {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.lsn-live[data-view="split"] .lsn-canvas {
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+}
+
+.lsn-live[data-view="split"] .lsn-canvas > .lsn-board-wrap {
+  grid-column: 2;
+}
+
+.lsn-live[data-view="board"] .lsn-canvas {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.lsn-live[data-view="board"] .lsn-board-wrap {
+  display: flex;
+}
+
+/* ---------- phone ---------- */
+@media (max-width: 1023px) {
+  .lsn-live > .lsn-stage {
+    flex: 1 1 auto;
+  }
+
+  .lsn-live .lsn-stage {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    padding: 10px 10px 0;
+    gap: 10px;
+  }
+
+  .lsn-live .lsn-rail {
+    display: none;
+  }
+
+  .lsn-live.is-chat .lsn-rail,
+  .lsn-live.is-notes .lsn-rail,
+  .lsn-live.is-people .lsn-rail {
+    display: block;
+    grid-row: 1 / -1;
+  }
+
+  .lsn-live.is-chat .lsn-canvas,
+  .lsn-live.is-notes .lsn-canvas,
+  .lsn-live.is-people .lsn-canvas {
+    display: none;
+  }
+
+  .lsn-live .lsn-canvas,
+  .lsn-live[data-view="split"] .lsn-canvas,
+  .lsn-live[data-view="board"] .lsn-canvas {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  .lsn-live[data-view="split"] .lsn-board-wrap {
+    display: none;
+  }
+
+  .lsn-live .lsn-tiles {
+    width: 92px;
+    right: 10px;
+    bottom: 10px;
+  }
+
+  .lsn-live[data-view="board"] #mainVideoBox {
+    display: none;
+  }
+
+  .lsn-live[data-view="board"] .lsn-board-wrap {
+    display: flex;
+  }
+
+  .lsn-waiting {
+    border-radius: 16px;
+  }
+
+  /* seven controls have to fit one 390px row: wrapping put the microphone
+     behind the notice and pushed leave off the bottom of the screen */
+  .lsn-dock {
+    gap: 6px;
+    padding: 10px 8px 6px;
+    flex-wrap: nowrap;
+    justify-content: center;
+  }
+
+  .lsn-dock .lsn-ctl {
+    width: 46px;
+    height: 46px;
+    flex: 0 0 auto;
+  }
+
+  .lsn-dock .lsn-ctl.is-leave {
+    width: 54px;
+  }
+
+  /* the guardian line keeps its heading and its two links: the middle sentence
+     is what made the strip three lines tall on a phone */
+  .lsn-notice #guardText {
+    display: none;
+  }
+
+  .lsn-notice {
+    margin: 0 10px 8px;
+    padding: 9px 11px;
+  }
+
+  .lsn-notice p {
+    font-size: 12px;
+  }
+
+  /* the header has one row to work with on a phone: the title keeps one line,
+     the view switch keeps its three icons, and the two shortcuts that already
+     live on the screen (invite, screen share) stand down */
+  .lsn-live #liveMeta {
+    display: none;
+  }
+
+  /* one row, never two: a wrapped header is a clipped header, and the phone
+     header has a fixed 62px */
+  .lsn-live .lsn-top {
+    flex-wrap: nowrap;
+  }
+
+  .lsn-live .lsn-top-meta {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  /* the cluster keeps its own width instead of taking the row's: the title is
+     the part that may shrink, and it does, with an ellipsis */
+  .lsn-live .lsn-top-right {
+    flex: 0 0 auto;
+    width: auto;
+    order: 0;
+    overflow: visible;
+    padding-bottom: 0;
+  }
+
+  .lsn-live #liveTitle {
+    display: block;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  /* the connection pill and the headcount both repeat what the panel says */
+  .lsn-live .lsn-quality,
+  .lsn-live #peoplePill {
+    display: none;
+  }
+
+  .lsn-live .lsn-top {
+    overflow: hidden;
+  }
+
+  .lsn-live #inviteBtn,
+  .lsn-live #segShare {
+    display: none;
+  }
+
+  .lsn-live .lsn-view {
+    width: 26px;
+    min-width: 26px;
+    padding: 0;
+  }
+
+  .lsn-live .lsn-view-lbl {
+    display: none;
+  }
+
+  .lsn-live .lsn-timer {
+    padding: 0 8px;
+  }
+
+  /* the timer counts; the word "left" does not need a third of the header */
+  .lsn-live #clockLabel {
+    display: none;
+  }
+
+  .lsn-live .lsn-view {
+    width: 26px;
+  }
+
+  /* on a phone the three layouts are not a choice anybody makes: the canvas is
+     the picture, and the Board/Chat/Notes row is how you leave it */
+  .lsn-live .lsn-views {
+    display: none;
+  }
+
+  .lsn-pillbtn span {
+    display: none;
+  }
+
+  .lsn-pillbtn {
+    width: 36px;
+    padding: 0;
+    justify-content: center;
+  }
+}
+
+/* a toast in a call belongs above the controls, not on top of the notice */
+.lsn:has(#liveScreen.is-on) #toasts {
+  bottom: 172px;
+}
+
+/* on a phone the controls own the bottom of the screen, so the toast moves to
+   the top where nothing is being pressed */
+@media (max-width: 1023px) {
+  .lsn:has(#liveScreen.is-on) #toasts {
+    top: 74px;
+    bottom: auto;
+  }
+}
+
+/* the overlay on the picture: bigger type, quieter controls, and the one chip
+   that was doing nothing (the subject) out of the way of the name */
+.lsn-live .lsn-ov {
+  padding: 14px 16px;
+  background: linear-gradient(
+    180deg,
+    rgba(4, 12, 9, 0.28) 0%,
+    rgba(4, 12, 9, 0) 22%,
+    rgba(4, 12, 9, 0) 58%,
+    rgba(4, 12, 9, 0.62) 100%
+  );
+}
+
+.lsn-live .lsn-ov-who b {
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.lsn-live .lsn-ov-who span {
+  font-size: 11.5px;
+  margin-top: 2px;
+}
+
+.lsn-live #ovSubject,
+.lsn-live #ovBoard {
+  display: none;
+}
+
+.lsn-live .lsn-quality {
+  background: rgba(255, 255, 255, 0.92);
+  border-color: transparent;
+  color: #0c1b14;
+}
+
+.lsn-live .lsn-ov-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.16);
+  border-color: rgba(255, 255, 255, 0.28);
+}
+
+/* ---------- night ---------- */
+:root[data-theme="dark"] .lsn-live .lsn-video-main,
+:root[data-theme="dark"] .lsn-waiting {
+  background:
+    radial-gradient(120% 90% at 70% 10%, rgba(255, 255, 255, 0.06), transparent 60%),
+    linear-gradient(160deg, #1b2620, #131a17);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+}
+
+:root[data-theme="dark"] .lsn-pillbtn,
+:root[data-theme="dark"] .lsn-live .lsn-view.is-on {
+  background: #1d2622;
+  border-color: rgba(255, 255, 255, 0.12);
+}
+
+:root[data-theme="dark"] .lsn-live .lsn-view {
+  color: #9fb0a8;
+}
+
+:root[data-theme="dark"] .lsn-live .lsn-view.is-on {
+  color: #7fe0c0;
+}
+
+:root[data-theme="dark"] .lsn-pillbtn.is-lite[aria-pressed="true"] {
+  background: #3a2f12;
+  border-color: #6b561f;
+  color: #f0d59a;
+}
+
+:root[data-theme="dark"] .lsn-dock .lsn-ctl {
+  background: #1d2622;
+  border-color: rgba(255, 255, 255, 0.12);
+  color: #e8f1ec;
+}
+
+:root[data-theme="dark"] .lsn-notice {
+  background: #161d1a;
+}
+
+:root[data-theme="dark"] .lsn-notice-ico {
+  background: rgba(127, 224, 192, 0.14);
+  color: #7fe0c0;
+}

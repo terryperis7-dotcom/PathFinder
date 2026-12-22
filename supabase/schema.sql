@@ -104,9 +104,131 @@ create table if not exists public.bookings (
   slot_time   text,
   mode        text,
   note        text,
-  status      public.booking_status not null default 'Requested',
+  status      text not null default 'Requested',
+  -- the timer: the tutor agrees the length when confirming, the session runs
+  -- between started_at and ended_at, and the fee follows the minutes used
+  minutes     integer not null default 60,
+  extra_minutes integer not null default 0,
+  started_at  timestamptz,
+  ended_at    timestamptz,
   created_at  timestamptz not null default now()
 );
+
+-- databases created before the timer existed: the same columns, added in place
+alter table public.bookings add column if not exists minutes integer not null default 60;
+alter table public.bookings add column if not exists extra_minutes integer not null default 0;
+alter table public.bookings add column if not exists started_at timestamptz;
+alter table public.bookings add column if not exists ended_at timestamptz;
+do $$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'bookings_extra_range') then
+    alter table public.bookings
+      add constraint bookings_extra_range check (extra_minutes between 0 and 240);
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'bookings_minutes_range') then
+    alter table public.bookings
+      add constraint bookings_minutes_range check (minutes between 15 and 240);
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'bookings_timer_order') then
+    alter table public.bookings
+      add constraint bookings_timer_order
+      check (ended_at is null or started_at is null or ended_at >= started_at);
+  end if;
+end $$;
+
+alter table public.bookings add column if not exists paid_at       timestamptz;
+alter table public.bookings add column if not exists completed_at  timestamptz;
+alter table public.bookings add column if not exists cancelled_at  timestamptz;
+alter table public.bookings add column if not exists cancel_reason text;
+alter table public.bookings add column if not exists fee_kes       integer;
+do $$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'bookings_status_check') then
+    alter table public.bookings
+      add constraint bookings_status_check check (
+        status in ('Requested', 'Confirmed', 'Running', 'Ended', 'Paid', 'Completed', 'Declined', 'Cancelled')
+      );
+  end if;
+end $$;
+
+-- ---------- the session lifecycle: one vocabulary ----------
+--   Requested → Confirmed → Running → Ended → Paid → Completed
+--                    ↘ Declined        ↘ Cancelled (before Running)
+create table if not exists public.session_events (
+  id          bigserial primary key,
+  booking_id  bigint not null references public.bookings on delete cascade,
+  actor_id    uuid references public.profiles on delete set null,
+  actor_role  text,
+  from_status text,
+  to_status   text not null,
+  minutes     integer,
+  fee_kes     integer,
+  note        text,
+  created_at  timestamptz not null default now()
+);
+create index if not exists session_events_booking_idx on public.session_events (booking_id, created_at desc);
+create index if not exists session_events_actor_idx   on public.session_events (actor_id, created_at desc);
+
+create or replace function public.pf_transition_ok(from_s text, to_s text)
+returns boolean language sql immutable as $$
+  select case coalesce(from_s, '')
+    when 'Requested' then to_s in ('Confirmed', 'Declined', 'Cancelled')
+    when 'Confirmed' then to_s in ('Running', 'Ended', 'Cancelled')
+    when 'Running'   then to_s in ('Ended', 'Cancelled')
+    when 'Ended'     then to_s in ('Paid', 'Completed')
+    when 'Paid'      then to_s in ('Completed')
+    else false
+  end;
+$$;
+-- Who may make each move. Same table as canTransition() in rules.ts.
+create or replace function public.pf_transition_actor(from_s text, to_s text)
+returns text language sql immutable as $$
+  select case
+    when from_s = 'Requested' and to_s in ('Confirmed', 'Declined') then 'tutor'
+    when from_s = 'Requested' and to_s = 'Cancelled'                   then 'learner'
+    when from_s = 'Ended'     and to_s = 'Paid'                        then 'system'
+    when to_s = 'Completed'                                            then 'tutor'
+    else 'both'
+  end;
+$$;
+
+-- The price of a session, in one place. Mirrors amountForSession() in
+-- supabase/functions/_shared/rules.ts: an hourly rate, minutes actually used,
+-- rounded to 10 KES with a 10 KES floor, capped at the agreed length plus any
+-- extension plus a 15 minute grace. A session that never started owes its slot.
+create or replace function public.pf_session_fee(
+  p_rate      integer,
+  p_agreed    integer,
+  p_extra     integer,
+  p_started   timestamptz,
+  p_ended     timestamptz
+) returns integer language plpgsql immutable as $$
+declare
+  rate   integer := coalesce(p_rate, 0);
+  agreed integer := least(240, greatest(15, coalesce(nullif(p_agreed, 0), 60)));
+  extra  integer := least(240, greatest(0, coalesce(p_extra, 0)));
+  used   integer := 0;
+  billed integer;
+begin
+  if rate < 10 then return 0; end if;
+  if p_started is not null and p_ended is not null and p_ended > p_started then
+    used := round(extract(epoch from (p_ended - p_started)) / 60)::int;
+  end if;
+  if p_started is not null then
+    billed := least(greatest(used, 1), agreed + extra + 15);
+  else
+    billed := agreed;
+  end if;
+  return greatest(10, least(100000, round((rate::numeric * billed) / 60 / 10) * 10))::int;
+end $$;
+
+create or replace function public.pf_actor_role()
+returns text language sql stable security definer set search_path = public as $$
+  select case
+    when current_setting('pf.system', true) = '1' then 'system'
+    else coalesce((select role::text from public.profiles where id = auth.uid()), 'system')
+  end;
+$$;
 
 create table if not exists public.messages (
   id         bigserial primary key,
@@ -364,6 +486,19 @@ create policy "booking update" on public.bookings for update
          or tutor_id in (select id from public.tutor_profiles where profile_id = auth.uid())
          or public.is_admin());
 
+-- session_events: the two participants and the admin can read the trail
+alter table public.session_events enable row level security;
+drop policy if exists "session event read" on public.session_events;
+create policy "session event read" on public.session_events for select
+  using (
+    booking_id in (
+      select b.id from public.bookings b
+       where b.learner_id = auth.uid()
+          or b.tutor_id in (select id from public.tutor_profiles where profile_id = auth.uid())
+    )
+    or public.is_admin()
+  );
+
 -- messages: only the two parties on that booking
 create policy "message read" on public.messages for select using (
   booking_id in (select id from public.bookings b
@@ -576,20 +711,105 @@ create trigger tutor_profiles_guard before insert or update on public.tutor_prof
   for each row execute function public.guard_tutor_profile();
 
 -- A learner can edit the note on a request but cannot approve it or re-route it.
+-- The lifecycle trigger owns status; this guard only freezes what a browser
+-- must never rewrite: who is on the session, when it began, what it costs.
 create or replace function public.guard_booking() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
   if auth.uid() is not null and not public.is_admin() then
-    new.learner_id := old.learner_id; new.tutor_id := old.tutor_id;
-    if not exists (select 1 from public.tutor_profiles t where t.id = old.tutor_id and t.profile_id = auth.uid()) then
-      new.status := old.status;
-    end if;
+    new.learner_id    := old.learner_id;
+    new.tutor_id      := old.tutor_id;
+    new.created_at    := old.created_at;
+    new.fee_kes       := old.fee_kes;
+    new.paid_at       := old.paid_at;
+    new.completed_at  := old.completed_at;
+    new.cancelled_at  := old.cancelled_at;
   end if;
   return new;
 end $$;
 drop trigger if exists bookings_guard on public.bookings;
 create trigger bookings_guard before update on public.bookings
   for each row execute function public.guard_booking();
+
+-- The lifecycle guard: legal moves only, timestamps stamped, every move recorded
+-- in session_events and announced to the other person.
+-- The lifecycle guard: legal moves only, price derived, every move recorded in
+-- session_events, and the other person told. This is the one place a session
+-- changes phase; no page and no edge function writes status on its own.
+create or replace function public.bookings_lifecycle()
+returns trigger language plpgsql security definer set search_path = public as $$
+declare
+  role_now text := public.pf_actor_role();
+  allowed  text;
+  who      text;
+  to_id    uuid;
+  tell     boolean := false;
+  rate     integer;
+begin
+  if tg_op = 'INSERT' then
+    new.status := coalesce(new.status, 'Requested');
+    return new;
+  end if;
+  if new.status is not distinct from old.status then return new; end if;
+
+  if not public.pf_transition_ok(old.status, new.status) then
+    raise exception 'A % session cannot become %', lower(old.status), lower(new.status)
+      using errcode = 'check_violation';
+  end if;
+  allowed := public.pf_transition_actor(old.status, new.status);
+  if role_now <> 'admin' and role_now <> 'system' and allowed <> 'both' and allowed <> role_now then
+    raise exception 'Only the % can move this session to %', allowed, lower(new.status)
+      using errcode = 'insufficient_privilege';
+  end if;
+
+  /* stamps, so no page has to remember to set them */
+  if new.status = 'Running'   then new.started_at   := coalesce(new.started_at, now());   end if;
+  if new.status = 'Ended'     then new.ended_at     := coalesce(new.ended_at, now());     end if;
+  if new.status = 'Paid'      then new.paid_at      := coalesce(new.paid_at, now());      end if;
+  if new.status = 'Completed' then new.completed_at := coalesce(new.completed_at, now()); end if;
+  if new.status = 'Cancelled' then new.cancelled_at := coalesce(new.cancelled_at, now()); end if;
+
+  /* the price is worked out here, from the tutor's published rate */
+  if new.status = 'Ended' then
+    select coalesce(t.rate_kes, 0) into rate from public.tutor_profiles t where t.id = new.tutor_id;
+    new.fee_kes := public.pf_session_fee(rate, new.minutes, new.extra_minutes, new.started_at, new.ended_at);
+  end if;
+
+  /* pf.quiet is set by the lesson room, which moves a request through two
+     states in one go; it writes its own single event and its own one note. */
+  if coalesce(current_setting('pf.quiet', true), '') <> '1' then
+  insert into public.session_events (booking_id, actor_id, actor_role, from_status, to_status, fee_kes, note)
+  values (new.id, auth.uid(), role_now, old.status, new.status, new.fee_kes, null);
+
+  /* one row for the other person — money is announced by notify_payment() */
+  if new.status <> 'Paid' then
+    who := case new.status
+             when 'Confirmed' then 'Session confirmed'
+             when 'Running'   then 'Session started'
+             when 'Ended'     then 'Session finished'
+             when 'Completed' then 'Session completed'
+             when 'Declined'  then 'Request declined'
+             when 'Cancelled' then 'Session cancelled'
+             else 'Session updated' end;
+    if role_now = 'tutor' then
+      to_id := new.learner_id; tell := true;
+    elsif role_now = 'learner' then
+      select t.profile_id into to_id from public.tutor_profiles t where t.id = new.tutor_id;
+      tell := to_id is not null;
+    end if;
+    if tell then
+      insert into public.notifications (profile_id, kind, sender, title, body, link)
+      values (to_id, 'request', 'PathFinder', who,
+              coalesce(new.subject, 'Session') || ' · ' || lower(new.status), 'sessions');
+    end if;
+  end if;
+  end if;
+
+  return new;
+end $$;
+drop trigger if exists bookings_lifecycle on public.bookings;
+create trigger bookings_lifecycle before insert or update on public.bookings
+  for each row execute function public.bookings_lifecycle();
 
 -- ---------- promote your admin ----------
 -- update public.profiles set role = 'admin' where email = 'you@example.com';
@@ -769,11 +989,94 @@ create policy "payment read own" on public.payments for select
     or tutor_id in (select id from public.tutor_profiles where profile_id = auth.uid())
     or public.is_admin()
   );
--- No insert, no update, no delete policy: the edge functions hold the service key
--- and are the only writers. See supabase/functions/mpesa-*.
-revoke insert, update, delete on public.payments from authenticated;
+alter table public.payments add column if not exists mode text not null default 'mpesa';
+alter table public.payments add column if not exists fee_kes integer;
+do $$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'payments_mode_check') then
+    alter table public.payments add constraint payments_mode_check check (mode in ('mpesa', 'demo'));
+  end if;
+end $$;
+
+/** A successful payment settles its session: Ended → Paid, once. */
+create or replace function public.payments_settle()
+returns trigger language plpgsql security definer set search_path = public as $$
+declare b public.bookings;
+begin
+  if new.status = 'success' and (tg_op = 'INSERT' or old.status is distinct from 'success') then
+    select * into b from public.bookings where id = new.booking_id for update;
+    if found and b.status = 'Ended' then
+      perform set_config('pf.system', '1', true);
+      update public.bookings
+         set status = 'Paid',
+             paid_at = coalesce(paid_at, now()),
+             fee_kes = coalesce(fee_kes, new.amount_kes)
+       where id = new.booking_id;
+    end if;
+  end if;
+  return new;
+end $$;
+drop trigger if exists payments_settle on public.payments;
+create trigger payments_settle after insert or update on public.payments
+  for each row execute function public.payments_settle();
+
+-- The demo simulator writes its own row from the browser, so the row is pinned
+-- to what a demo can be. The real Daraja path writes with the service key and
+-- never passes through here. No amount is ever taken from the page: it is asked
+-- of the session, by the same function the lifecycle trigger uses.
+create or replace function public.guard_payment() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare b public.bookings;
+begin
+  if auth.uid() is null or public.is_admin() then return new; end if;
+  select * into b from public.bookings where id = new.booking_id;
+  if not found then
+    raise exception 'That session does not exist.' using errcode = 'check_violation';
+  end if;
+  if b.learner_id <> auth.uid() then
+    raise exception 'Only the learner on this session can pay for it.' using errcode = 'insufficient_privilege';
+  end if;
+  if b.status is distinct from 'Ended' then
+    raise exception 'This session is %. It can be paid for once it has ended.', lower(b.status)
+      using errcode = 'check_violation';
+  end if;
+  new.mode       := 'demo';
+  new.status     := 'success';
+  new.learner_id := b.learner_id;
+  new.tutor_id   := b.tutor_id;
+  new.fee_kes    := coalesce(b.fee_kes, public.pf_session_fee(
+                     (select t.rate_kes from public.tutor_profiles t where t.id = b.tutor_id),
+                     b.minutes, b.extra_minutes, b.started_at, b.ended_at));
+  new.amount_kes := new.fee_kes;
+  new.mpesa_receipt       := coalesce(nullif(new.mpesa_receipt, ''), 'DEMO' || to_char(now(), 'YYMMDDHH24MISS'));
+  new.checkout_request_id := coalesce(new.checkout_request_id, 'demo-' || gen_random_uuid()::text);
+  new.result_code := 0;
+  new.result_desc := 'Demo payment. No money moved.';
+  return new;
+end $$;
+drop trigger if exists payments_guard on public.payments;
+create trigger payments_guard before insert on public.payments
+  for each row execute function public.guard_payment();
+
+drop policy if exists "payment demo insert" on public.payments;
+create policy "payment demo insert" on public.payments for insert to authenticated
+  with check (mode = 'demo' and learner_id = auth.uid());
+
+-- a session is paid for once
+drop index if exists public.payments_paid_once;
+create unique index if not exists payments_paid_once on public.payments (booking_id) where status = 'success';
+
+create index if not exists payments_created_idx on public.payments (created_at desc);
+create index if not exists payments_status_idx  on public.payments (status);
+create index if not exists bookings_status_idx  on public.bookings (status);
+
+-- Writes: a learner may write one thing — a demo payment on their own session
+-- that has ended (policy "payment demo insert", guarded by guard_payment). Every
+-- other row comes from the edge functions, which hold the service key. See
+-- supabase/functions/mpesa-*.
+revoke update, delete on public.payments from authenticated;
 revoke insert, update, delete on public.payments from anon;
-grant select on public.payments to authenticated;
+grant select, insert on public.payments to authenticated;
 
 create index if not exists payments_booking_idx on public.payments (booking_id, created_at desc);
 create index if not exists payments_checkout_idx on public.payments (checkout_request_id);
@@ -789,7 +1092,7 @@ create trigger payments_touch before update on public.payments
 create or replace function public.notify_payment() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
-  if new.status is distinct from old.status and new.status in ('success','failed') then
+  if new.status in ('success','failed') and (tg_op = 'INSERT' or new.status is distinct from old.status) then
     insert into public.notifications (profile_id, kind, sender, title, body)
     values (
       new.learner_id, 'system', 'M-Pesa',
@@ -812,5 +1115,693 @@ begin
 end $$;
 
 drop trigger if exists payment_notify on public.payments;
-create trigger payment_notify after update on public.payments
+create trigger payment_notify after insert or update on public.payments
   for each row execute function public.notify_payment();
+
+-- ============================================================
+--  The live lesson room
+--
+--  A lesson is a booking (bookings is the session table, and it is not being
+--  renamed for this). The room hangs off it: the conversation, the notes, the
+--  whiteboard and the raised hands are all keyed on booking_id, so they belong
+--  to that lesson and are deleted with it.
+--
+--  Two rules run through everything here:
+--    * the browser never decides who it is. lesson_role() reads the booking and
+--      answers "tutor", "learner" or nothing, and every other function asks it.
+--    * the browser never writes these tables directly. Reads are row-level
+--      filtered; writes go through the functions below, which check identity,
+--      size and rate first.
+-- ============================================================
+
+create table if not exists public.lesson_messages (
+  id          uuid primary key default gen_random_uuid(),
+  booking_id  bigint not null references public.bookings on delete cascade,
+  sent_by     uuid not null references public.profiles on delete cascade,
+  author_name text not null check (char_length(author_name) between 1 and 60),
+  body        text not null check (char_length(btrim(body)) between 1 and 500),
+  created_at  timestamptz not null default now()
+);
+create index if not exists lesson_messages_booking_idx on public.lesson_messages (booking_id, created_at);
+
+create table if not exists public.lesson_notes (
+  booking_id  bigint primary key references public.bookings on delete cascade,
+  body        text not null default '' check (char_length(body) <= 4000),
+  updated_by  uuid references public.profiles on delete set null,
+  updated_at  timestamptz not null default now()
+);
+
+create table if not exists public.lesson_boards (
+  booking_id  bigint primary key references public.bookings on delete cascade,
+  strokes     jsonb not null default '[]'::jsonb,
+  updated_by  uuid references public.profiles on delete set null,
+  updated_at  timestamptz not null default now(),
+  constraint lesson_boards_is_list check (jsonb_typeof(strokes) = 'array'),
+  constraint lesson_boards_size check (pg_column_size(strokes) < 400000)
+);
+
+create table if not exists public.lesson_hands (
+  booking_id  bigint not null references public.bookings on delete cascade,
+  person_id   uuid not null references public.profiles on delete cascade,
+  raised      boolean not null default true,
+  raised_at   timestamptz not null default now(),
+  primary key (booking_id, person_id)
+);
+
+-- ---------- who am I in this lesson ----------
+-- The single source of truth for role. Returns null for anyone not connected to
+-- the booking, which is what turns a stranger away from the room and from every
+-- function below.
+create or replace function public.lesson_role(p_booking bigint) returns text
+language sql stable security definer set search_path = public as $$
+  select case
+    when b.learner_id = auth.uid() then 'learner'
+    when exists (
+      select 1 from public.tutor_profiles t
+       where t.id = b.tutor_id and t.profile_id = auth.uid()
+    ) then 'tutor'
+    else null
+  end
+  from public.bookings b
+  where b.id = p_booking
+$$;
+
+-- Everything the lobby needs to draw itself, or null when the lesson is not the
+-- caller's. The browser uses the role from here for its buttons; it does not
+-- guess, and it cannot send a role back.
+create or replace function public.lesson_brief(p_booking bigint) returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare
+  me    uuid := auth.uid();
+  b     public.bookings;
+  r     text;
+  tname text;
+  lname text;
+  rate  int;
+  fee   int;
+  st    public.lesson_settlements;
+begin
+  if me is null then return null; end if;
+
+  select * into b from public.bookings where id = p_booking;
+  if not found then return null; end if;
+
+  select p.name, t.rate_kes into tname, rate
+    from public.tutor_profiles t
+    join public.profiles p on p.id = t.profile_id
+   where t.id = b.tutor_id;
+  select p.name into lname from public.profiles p where p.id = b.learner_id;
+
+  r := public.lesson_role(p_booking);
+  if r is null then return null; end if;
+
+  select * into st from public.lesson_settlements where booking_id = p_booking;
+
+  fee := coalesce(b.fee_kes, public.pf_session_fee(coalesce(rate, 450), b.minutes, b.extra_minutes, b.started_at, coalesce(b.ended_at, now())));
+
+  return jsonb_build_object(
+    'booking_id',   b.id,
+    'role',         r,
+    'state',        b.status,
+    'subject',      b.subject,
+    'slot_label',   nullif(concat_ws(' · ', b.slot_day, b.slot_time), ''),
+    'mode_label',   case coalesce(b.mode, 'online') when 'inperson' then 'In person' else 'Online' end,
+    'minutes',      b.minutes,
+    'extra_minutes', coalesce(b.extra_minutes, 0),
+    'duration_label', b.minutes || ' min',
+    'started_at',   b.started_at,
+    'ended_at',     b.ended_at,
+    'server_now',   now(),
+    'rate_kes',     coalesce(rate, 0),
+    'fee_kes',      fee,
+    'tutor_name',   tname,
+    'learner_name', lname,
+    'my_id',        me,
+    'my_name',      case when r = 'tutor' then tname else lname end,
+    'people_total', 2,
+    'fee_label',    'KSh ' || to_char(fee, 'FM999,999'),
+    'paid',         b.paid_at is not null,
+    'settlement',   case when st.booking_id is null then null
+                    else jsonb_build_object(
+                      'amount_kes', st.amount_kes,
+                      'minutes_billed', st.minutes_billed,
+                      'rate_kes', st.rate_kes,
+                      'tutor_signed_at', st.tutor_signed_at,
+                      'learner_signed_at', st.learner_signed_at,
+                      'tutor_name', st.tutor_name,
+                      'learner_name', st.learner_name,
+                      'agreed_at', st.agreed_at) end
+  );
+end $$;
+
+-- The room as it stands: what a late joiner missed.
+create or replace function public.lesson_state(p_booking bigint) returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare
+  r  text;
+  b  public.bookings;
+  st public.lesson_settlements;
+begin
+  r := public.lesson_role(p_booking);
+  if r is null then return null; end if;
+  select * into b from public.bookings where id = p_booking;
+  select * into st from public.lesson_settlements where booking_id = p_booking;
+
+  return jsonb_build_object(
+    'chat', coalesce((
+      select jsonb_agg(jsonb_build_object(
+               'id', m.id, 'name', m.author_name, 'body', m.body,
+               'from_id', m.sent_by, 'at', m.created_at) order by m.created_at)
+        from (select * from public.lesson_messages
+               where booking_id = p_booking
+               order by created_at desc limit 200) m), '[]'::jsonb),
+    'notes', coalesce((select body from public.lesson_notes where booking_id = p_booking), ''),
+    'strokes', coalesce((select strokes from public.lesson_boards where booking_id = p_booking), '[]'::jsonb),
+    'hands', coalesce((
+      select jsonb_agg(jsonb_build_object('person_id', h.person_id, 'raised', h.raised))
+        from public.lesson_hands h
+       where h.booking_id = p_booking and h.raised), '[]'::jsonb),
+    /* the clock, so a rejoin lands on the same second as everyone else */
+    'timer', jsonb_build_object(
+      'state', b.status,
+      'minutes', b.minutes,
+      'extra_minutes', coalesce(b.extra_minutes, 0),
+      'started_at', b.started_at,
+      'ended_at', b.ended_at,
+      'server_now', now()),
+    'settlement', case when st.booking_id is null then null
+                   else jsonb_build_object(
+                     'amount_kes', st.amount_kes,
+                     'minutes_billed', st.minutes_billed,
+                     'rate_kes', st.rate_kes,
+                     'tutor_signed_at', st.tutor_signed_at,
+                     'learner_signed_at', st.learner_signed_at,
+                     'tutor_name', st.tutor_name,
+                     'learner_name', st.learner_name,
+                     'agreed_at', st.agreed_at) end
+  );
+end $$;
+
+-- ---------- writes ----------
+-- A message in the room: same server-side filter as the inbox, same reason for
+-- it. A live room is exactly where a phone number gets typed, so a message that
+-- shares contact details is stopped and filed rather than quietly sent.
+create or replace function public.lesson_chat(p_booking bigint, p_body text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare
+  me     uuid := auth.uid();
+  r      text;
+  name   text;
+  flags  text[];
+  recent int;
+  out_row jsonb;
+begin
+  if me is null then raise exception 'Sign in first' using errcode = '42501'; end if;
+  r := public.lesson_role(p_booking);
+  if r is null then raise exception 'That lesson is not yours' using errcode = '42501'; end if;
+  if p_body is null or btrim(p_body) = '' then raise exception 'Write a message first'; end if;
+  if char_length(p_body) > 500 then raise exception 'Messages are limited to 500 characters'; end if;
+
+  flags := public.pf_text_flags(p_body);
+  if coalesce(array_length(flags, 1), 0) > 0 then
+    insert into public.safety_log (profile_id, excerpt, reasons)
+    values (me, left(p_body, 160), flags);
+    raise exception 'That message was not sent: it looks like it shares %', array_to_string(flags, ', ');
+  end if;
+
+  select count(*) into recent
+    from public.lesson_messages
+   where sent_by = me and created_at > now() - interval '1 minute';
+  if recent >= 30 then
+    raise exception 'Slow down — thirty messages a minute' using errcode = '53400';
+  end if;
+
+  select p.name into name from public.profiles p where p.id = me;
+
+  insert into public.lesson_messages (booking_id, sent_by, author_name, body)
+  values (p_booking, me, coalesce(nullif(btrim(name), ''), 'Someone'), btrim(p_body))
+  returning jsonb_build_object(
+    'id', id, 'name', author_name, 'body', body, 'from_id', sent_by, 'at', created_at)
+  into out_row;
+
+  return out_row;
+end $$;
+
+-- Shared notes, one row per lesson, last writer wins. Both people may write.
+create or replace function public.lesson_notes_save(p_booking bigint, p_body text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare
+  me  uuid := auth.uid();
+  r   text;
+  out_row jsonb;
+begin
+  if me is null then raise exception 'Sign in first' using errcode = '42501'; end if;
+  r := public.lesson_role(p_booking);
+  if r is null then raise exception 'That lesson is not yours' using errcode = '42501'; end if;
+  if char_length(coalesce(p_body, '')) > 4000 then
+    raise exception 'Notes are limited to 4000 characters';
+  end if;
+
+  insert into public.lesson_notes (booking_id, body, updated_by, updated_at)
+  values (p_booking, coalesce(p_body, ''), me, now())
+  on conflict (booking_id) do update
+    set body = excluded.body, updated_by = excluded.updated_by, updated_at = now()
+  returning jsonb_build_object('body', body, 'updated_at', updated_at) into out_row;
+
+  return out_row;
+end $$;
+
+-- A raised hand is a row, not a broadcast: a tutor looking at the people list
+-- after a reconnect still sees who is waiting.
+create or replace function public.lesson_hand(p_booking bigint, p_raised boolean) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare
+  me uuid := auth.uid();
+  r  text;
+begin
+  if me is null then raise exception 'Sign in first' using errcode = '42501'; end if;
+  r := public.lesson_role(p_booking);
+  if r is null then raise exception 'That lesson is not yours' using errcode = '42501'; end if;
+
+  insert into public.lesson_hands (booking_id, person_id, raised, raised_at)
+  values (p_booking, me, coalesce(p_raised, true), now())
+  on conflict (booking_id, person_id) do update
+    set raised = excluded.raised, raised_at = now();
+
+  return jsonb_build_object('person_id', me, 'raised', coalesce(p_raised, true));
+end $$;
+
+-- Saving the board. Bounded, so one lesson cannot fill the database with a
+-- scribble, and validated, so the canvas cannot be handed something it will
+-- choke on when it repaints.
+create or replace function public.lesson_board_save(p_booking bigint, p_strokes jsonb) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare
+  me uuid := auth.uid();
+  r  text;
+begin
+  if me is null then raise exception 'Sign in first' using errcode = '42501'; end if;
+  r := public.lesson_role(p_booking);
+  if r is null then raise exception 'That lesson is not yours' using errcode = '42501'; end if;
+  if p_strokes is null or jsonb_typeof(p_strokes) <> 'array' then
+    raise exception 'The board must be a list of strokes';
+  end if;
+  if jsonb_array_length(p_strokes) > 400 then
+    raise exception 'The board is full — clear it before drawing more';
+  end if;
+  if pg_column_size(p_strokes) >= 400000 then
+    raise exception 'The board is too large to save';
+  end if;
+
+  insert into public.lesson_boards (booking_id, strokes, updated_by, updated_at)
+  values (p_booking, p_strokes, me, now())
+  on conflict (booking_id) do update
+    set strokes = excluded.strokes, updated_by = excluded.updated_by, updated_at = now();
+
+  return jsonb_build_object('strokes', jsonb_array_length(p_strokes));
+end $$;
+
+-- Only the tutor clears the board. The button is hidden for a learner, and this
+-- is what makes that a rule rather than a request.
+create or replace function public.lesson_board_clear(p_booking bigint) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare
+  me uuid := auth.uid();
+  r  text;
+begin
+  if me is null then raise exception 'Sign in first' using errcode = '42501'; end if;
+  r := public.lesson_role(p_booking);
+  if r is null then raise exception 'That lesson is not yours' using errcode = '42501'; end if;
+  if r <> 'tutor' then
+    raise exception 'Only the tutor can clear the board' using errcode = '42501';
+  end if;
+
+  insert into public.lesson_boards (booking_id, strokes, updated_by, updated_at)
+  values (p_booking, '[]'::jsonb, me, now())
+  on conflict (booking_id) do update
+    set strokes = '[]'::jsonb, updated_by = excluded.updated_by, updated_at = now();
+
+  return jsonb_build_object('strokes', 0);
+end $$;
+
+-- ---------- row level security ----------
+-- Read: only the two people on the lesson. Write: nobody, directly — the
+-- functions above are the only door, and they are granted to signed-in users.
+alter table public.lesson_messages enable row level security;
+alter table public.lesson_notes    enable row level security;
+alter table public.lesson_boards   enable row level security;
+alter table public.lesson_hands    enable row level security;
+
+drop policy if exists "lesson messages read" on public.lesson_messages;
+create policy "lesson messages read" on public.lesson_messages for select
+  using (public.lesson_role(booking_id) is not null);
+
+drop policy if exists "lesson notes read" on public.lesson_notes;
+create policy "lesson notes read" on public.lesson_notes for select
+  using (public.lesson_role(booking_id) is not null);
+
+drop policy if exists "lesson board read" on public.lesson_boards;
+create policy "lesson board read" on public.lesson_boards for select
+  using (public.lesson_role(booking_id) is not null);
+
+drop policy if exists "lesson hands read" on public.lesson_hands;
+create policy "lesson hands read" on public.lesson_hands for select
+  using (public.lesson_role(booking_id) is not null);
+
+revoke insert, update, delete on public.lesson_messages from anon, authenticated;
+revoke insert, update, delete on public.lesson_notes    from anon, authenticated;
+revoke insert, update, delete on public.lesson_boards   from anon, authenticated;
+revoke insert, update, delete on public.lesson_hands    from anon, authenticated;
+
+grant select on public.lesson_messages, public.lesson_notes, public.lesson_boards, public.lesson_hands to authenticated;
+
+grant execute on function public.lesson_role(bigint)         to authenticated;
+grant execute on function public.lesson_brief(bigint)        to authenticated;
+grant execute on function public.lesson_state(bigint)        to authenticated;
+grant execute on function public.lesson_chat(bigint, text)   to authenticated;
+grant execute on function public.lesson_notes_save(bigint, text) to authenticated;
+grant execute on function public.lesson_hand(bigint, boolean) to authenticated;
+grant execute on function public.lesson_board_save(bigint, jsonb) to authenticated;
+grant execute on function public.lesson_board_clear(bigint)  to authenticated;
+
+-- ============================================================
+--  The settlement: when the clock runs out, both sides agree and sign
+--
+--  A lesson ends with a number. Before the money moves, both people see the
+--  same figure — the tutor's published rate applied to the minutes actually
+--  used, which is the rule pf_session_fee() already applies — and both sign it.
+--  The signatures are the record that neither side was surprised.
+--
+--  The amount is computed on the server from the booking's own timestamps, so
+--  the figure cannot be talked up or down by a browser.
+-- ============================================================
+
+create table if not exists public.lesson_settlements (
+  booking_id        bigint primary key references public.bookings on delete cascade,
+  amount_kes        integer not null check (amount_kes between 0 and 100000),
+  minutes_billed    integer not null default 0 check (minutes_billed between 0 and 600),
+  rate_kes          integer not null default 0 check (rate_kes between 0 and 100000),
+  opened_by         uuid references public.profiles on delete set null,
+  opened_at         timestamptz not null default now(),
+  tutor_id          uuid references public.profiles on delete set null,
+  tutor_name        text,
+  tutor_signed_at   timestamptz,
+  tutor_signature   jsonb,
+  learner_id        uuid references public.profiles on delete set null,
+  learner_name      text,
+  learner_signed_at timestamptz,
+  learner_signature jsonb,
+  agreed_at         timestamptz,
+  constraint lesson_settlements_tutor_sig check (
+    tutor_signature is null or jsonb_typeof(tutor_signature) = 'object'
+  ),
+  constraint lesson_settlements_learner_sig check (
+    learner_signature is null or jsonb_typeof(learner_signature) = 'object'
+  )
+);
+
+-- Extending the clock. Either person may do it, before the session is priced.
+create or replace function public.lesson_extend(p_booking bigint, p_minutes integer default 15)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare
+  me    uuid := auth.uid();
+  r     text;
+  add   integer := least(60, greatest(5, coalesce(p_minutes, 15)));
+  b     public.bookings;
+begin
+  if me is null then raise exception 'Sign in first' using errcode = '42501'; end if;
+  r := public.lesson_role(p_booking);
+  if r is null then raise exception 'That lesson is not yours' using errcode = '42501'; end if;
+
+  select * into b from public.bookings where id = p_booking for update;
+  if not found then raise exception 'No such lesson'; end if;
+  if b.status in ('Ended', 'Paid', 'Completed', 'Cancelled', 'Declined') then
+    raise exception 'This lesson has finished, so it cannot be extended';
+  end if;
+  if coalesce(b.extra_minutes, 0) + add > 240 then
+    raise exception 'That is as long as a lesson can be extended';
+  end if;
+
+  update public.bookings
+     set extra_minutes = coalesce(extra_minutes, 0) + add
+   where id = p_booking
+  returning * into b;
+
+  return jsonb_build_object(
+    'extra_minutes', b.extra_minutes,
+    'minutes', b.minutes,
+    'ends_at', case when b.started_at is null then null
+                    else b.started_at + make_interval(mins => b.minutes + b.extra_minutes) end
+  );
+end $$;
+
+-- Opening (or refreshing) the settlement. The figure is the server's.
+create or replace function public.lesson_settle_open(p_booking bigint)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare
+  me      uuid := auth.uid();
+  r       text;
+  b       public.bookings;
+  rate    integer := 0;
+  amount  integer := 0;
+  used    integer := 0;
+  tname   text;
+  lname   text;
+  tid     uuid;
+  lid     uuid;
+  row_out public.lesson_settlements;
+begin
+  if me is null then raise exception 'Sign in first' using errcode = '42501'; end if;
+  r := public.lesson_role(p_booking);
+  if r is null then raise exception 'That lesson is not yours' using errcode = '42501'; end if;
+
+  select * into b from public.bookings where id = p_booking;
+  if not found then raise exception 'No such lesson'; end if;
+
+  select t.rate_kes, t.profile_id, p.name into rate, tid, tname
+    from public.tutor_profiles t join public.profiles p on p.id = t.profile_id
+   where t.id = b.tutor_id;
+  select p.name into lname from public.profiles p where p.id = b.learner_id;
+  lid := b.learner_id;
+
+  amount := public.pf_session_fee(rate, b.minutes, b.extra_minutes, b.started_at, coalesce(b.ended_at, now()));
+  if b.started_at is not null then
+    used := least(
+      greatest(round(extract(epoch from (coalesce(b.ended_at, now()) - b.started_at)) / 60)::int, 1),
+      b.minutes + coalesce(b.extra_minutes, 0) + 15
+    );
+  else
+    used := b.minutes;
+  end if;
+
+  insert into public.lesson_settlements as s
+    (booking_id, amount_kes, minutes_billed, rate_kes, opened_by, tutor_id, tutor_name, learner_id, learner_name)
+  values (p_booking, amount, used, coalesce(rate, 0), me, tid, tname, lid, lname)
+  on conflict (booking_id) do update
+    set amount_kes     = case when s.agreed_at is null then excluded.amount_kes else s.amount_kes end,
+        minutes_billed = case when s.agreed_at is null then excluded.minutes_billed else s.minutes_billed end,
+        rate_kes       = case when s.agreed_at is null then excluded.rate_kes else s.rate_kes end,
+        tutor_name     = coalesce(s.tutor_name, excluded.tutor_name),
+        learner_name   = coalesce(s.learner_name, excluded.learner_name)
+  returning * into row_out;
+
+  return to_jsonb(row_out);
+end $$;
+
+-- Signing: one row per side. When both are in, the figure is pinned to the
+-- booking, so the payment page and the M-Pesa request cannot ask for anything else.
+create or replace function public.lesson_sign(p_booking bigint, p_signature jsonb, p_name text default null)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare
+  me      uuid := auth.uid();
+  r       text;
+  sig     jsonb := p_signature;
+  d       text;
+  ticked  boolean;
+  name    text := left(coalesce(nullif(btrim(p_name), ''), ''), 60);
+  row_out public.lesson_settlements;
+begin
+  if me is null then raise exception 'Sign in first' using errcode = '42501'; end if;
+  r := public.lesson_role(p_booking);
+  if r is null then raise exception 'That lesson is not yours' using errcode = '42501'; end if;
+
+  if sig is null or jsonb_typeof(sig) <> 'object' then
+    raise exception 'A signature is needed before the amount is agreed';
+  end if;
+  d := coalesce(sig->>'d', '');
+  /* a device with no finger or mouse agrees by ticking instead; the record has
+     to say which of the two it was, because one carries ink and one does not */
+  ticked := coalesce((sig->>'ticked')::boolean, false);
+  if not ticked and char_length(d) < 8 then
+    raise exception 'That signature looks empty — sign again, or tick to agree';
+  end if;
+  if char_length(d) > 20000 then
+    raise exception 'That signature is too large to store';
+  end if;
+  /* keep only what a signature needs: a path, its box, and whether it was a tick */
+  sig := jsonb_build_object('v', 1, 'd', d, 'box', coalesce(sig->>'box', '0 0 600 200'));
+  if ticked then
+    sig := sig || jsonb_build_object('ticked', true);
+  end if;
+
+  insert into public.lesson_settlements as s (booking_id, amount_kes, minutes_billed, rate_kes, opened_by)
+  values (p_booking, 0, 0, 0, me)
+  on conflict (booking_id) do nothing;
+
+  if r = 'tutor' then
+    update public.lesson_settlements
+       set tutor_signature = sig,
+           tutor_signed_at = now(),
+           tutor_name = coalesce(nullif(name, ''), tutor_name)
+     where booking_id = p_booking
+    returning * into row_out;
+  else
+    update public.lesson_settlements
+       set learner_signature = sig,
+           learner_signed_at = now(),
+           learner_name = coalesce(nullif(name, ''), learner_name)
+     where booking_id = p_booking
+    returning * into row_out;
+  end if;
+
+  /* both signed: the amount becomes the lesson's price */
+  if row_out.tutor_signature is not null and row_out.learner_signature is not null and row_out.agreed_at is null then
+    update public.lesson_settlements set agreed_at = now() where booking_id = p_booking
+    returning * into row_out;
+    update public.bookings set fee_kes = row_out.amount_kes where id = p_booking;
+  end if;
+
+  return to_jsonb(row_out);
+end $$;
+
+-- ---------- the settlement's own door ----------
+alter table public.lesson_settlements enable row level security;
+
+drop policy if exists "lesson settlement read" on public.lesson_settlements;
+create policy "lesson settlement read" on public.lesson_settlements for select
+  using (public.lesson_role(booking_id) is not null);
+
+revoke insert, update, delete on public.lesson_settlements from anon, authenticated;
+grant select on public.lesson_settlements to authenticated;
+
+grant execute on function public.lesson_extend(bigint, integer)         to authenticated;
+grant execute on function public.lesson_settle_open(bigint)             to authenticated;
+grant execute on function public.lesson_sign(bigint, jsonb, text)       to authenticated;
+
+-- ---------- the clock starts when the first person walks in ----------
+-- Every session is a video session, including one the tutor has not confirmed
+-- yet, so the room itself is what makes a lesson real: the first person to join
+-- starts the clock. A request becomes confirmed and then running, quietly — the
+-- person joining should not get three notifications for clicking Join.
+create or replace function public.lesson_start(p_booking bigint)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare
+  me  uuid := auth.uid();
+  b   public.bookings;
+begin
+  if me is null then raise exception 'Sign in first' using errcode = '42501'; end if;
+  if public.lesson_role(p_booking) is null then
+    raise exception 'That lesson is not yours' using errcode = '42501';
+  end if;
+
+  select * into b from public.bookings where id = p_booking for update;
+  if not found then raise exception 'No such lesson'; end if;
+  if b.status in ('Ended', 'Paid', 'Completed', 'Cancelled', 'Declined') then
+    raise exception 'This lesson has already finished';
+  end if;
+
+  perform set_config('pf.quiet', '1', true);
+  if b.status = 'Requested' then
+    update public.bookings set status = 'Confirmed' where id = p_booking returning * into b;
+  end if;
+  if b.status = 'Confirmed' then
+    update public.bookings
+       set status = 'Running', started_at = coalesce(started_at, now()), ended_at = null
+     where id = p_booking
+    returning * into b;
+  elsif b.started_at is null then
+    update public.bookings set started_at = now() where id = p_booking returning * into b;
+  end if;
+  perform set_config('pf.quiet', '0', true);
+
+  return jsonb_build_object(
+    'state', b.status,
+    'started_at', b.started_at,
+    'minutes', b.minutes,
+    'extra_minutes', coalesce(b.extra_minutes, 0),
+    'ends_at', case when b.started_at is null then null
+                    else b.started_at + make_interval(mins => b.minutes + coalesce(b.extra_minutes, 0)) end
+  );
+end $$;
+
+-- ---------- and it stops when either of them says so ----------
+-- At 00:00 either person may finish. The clock stops, the fee becomes final,
+-- and the settlement opens — the room stays up so the two of them can sign and
+-- say goodbye instead of being cut off mid-sentence.
+create or replace function public.lesson_finish(p_booking bigint, p_started_at timestamptz default null)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare
+  me      uuid := auth.uid();
+  r       text;
+  b       public.bookings;
+  rate    integer := 0;
+  fee     integer;
+  other   uuid;
+  title   text;
+begin
+  if me is null then raise exception 'Sign in first' using errcode = '42501'; end if;
+  r := public.lesson_role(p_booking);
+  if r is null then raise exception 'That lesson is not yours' using errcode = '42501'; end if;
+
+  select * into b from public.bookings where id = p_booking for update;
+  if not found then raise exception 'No such lesson'; end if;
+  if b.status in ('Cancelled', 'Declined') then
+    raise exception 'This lesson was called off, so there is nothing to settle';
+  end if;
+
+  if b.status in ('Ended', 'Paid', 'Completed') then
+    /* already finished: opening the settlement again is a read, not a move */
+    return public.lesson_settle_open(p_booking);
+  end if;
+
+  select coalesce(t.rate_kes, 0) into rate from public.tutor_profiles t where t.id = b.tutor_id;
+  fee := public.pf_session_fee(rate, b.minutes, b.extra_minutes,
+                               coalesce(b.started_at, p_started_at, now()), now());
+
+  perform set_config('pf.quiet', '1', true);
+  if b.status = 'Requested' then
+    update public.bookings set status = 'Confirmed' where id = p_booking returning * into b;
+  end if;
+  if b.status = 'Confirmed' then
+    update public.bookings
+       set status = 'Running', started_at = coalesce(started_at, p_started_at, now())
+     where id = p_booking
+    returning * into b;
+  end if;
+  update public.bookings
+     set status = 'Ended',
+         started_at = coalesce(started_at, p_started_at, now()),
+         ended_at = now(),
+         fee_kes = fee
+   where id = p_booking
+  returning * into b;
+  perform set_config('pf.quiet', '0', true);
+
+  insert into public.session_events (booking_id, actor_id, actor_role, from_status, to_status, fee_kes, note)
+  values (p_booking, me, r, 'Running', 'Ended', fee, 'Finished in the lesson room');
+
+  if r = 'tutor' then
+    other := b.learner_id;
+  else
+    select t.profile_id into other from public.tutor_profiles t where t.id = b.tutor_id;
+  end if;
+  title := 'Session finished';
+  if other is not null then
+    insert into public.notifications (profile_id, kind, sender, title, body, link)
+    values (other, 'request', 'PathFinder', title,
+            coalesce(b.subject, 'Session') || ' — agree the fee of KSh ' ||
+            to_char(fee, 'FM999,999') || ' and pay from your sessions page', 'sessions');
+  end if;
+
+  return public.lesson_settle_open(p_booking);
+end $$;

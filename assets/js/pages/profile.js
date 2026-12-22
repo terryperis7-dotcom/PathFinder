@@ -209,7 +209,7 @@ function paintLocker() {
   const rows = lockerRows();
   box.innerHTML = `
     <div class="sec-head"><div><h3>Document locker</h3>
-      <p class="tiny muted">What this account holds. Files stay in this browser — nothing is uploaded to a server in this build.</p></div>
+      <p class="tiny muted">Held in this browser, not on a server.</p></div>
       <span class="chip">${rows.filter((x) => x.ok).length}/${rows.length} held</span></div>
     <div class="doc-grid">
       ${rows
@@ -228,12 +228,12 @@ function paintLocker() {
       <div class="doc-card add">
         <div class="doc-top"><span class="doc-ic">${ic("i-upload", "sm")}</span></div>
         <b class="doc-title">Add a document</b>
-        <p class="tiny muted">A photo of the slip, or a PDF. Images up to 700 KB are kept and previewed; anything else is recorded by name.</p>
+        <p class="tiny muted">Photo or PDF, up to 700 KB.</p>
         <label class="btn btn-line btn-sm" for="docFile">${ic("i-upload", "sm")} Choose a file</label>
         <input type="file" id="docFile" accept="image/*,application/pdf" class="sr-file">
       </div>
     </div>
-    <p class="tiny muted" style="margin-top:12px">Statuses here describe this device, not an official verification. No government portal is connected, and nothing on this page can confirm a certificate is genuine.</p>`;
+    <p class="tiny muted" style="margin-top:12px">This device only — no government portal is connected.</p>`;
 
   const file = $("#docFile", box);
   if (file)
@@ -312,7 +312,7 @@ function paintShare() {
     ${sw("guardian", "Keep a guardian summary", "Lets the tracker build a summary you can hand over.", S.share.guardian)}
     ${sw("packProgress", "Put my grades in the session pack", "Adds a one-line academic summary to the pack you download.", S.share.packProgress)}
     ${sw("packNotes", "Put my notes in the session pack", "Turn this off and the pack carries the focus list only.", S.share.packNotes)}
-    <p class="tiny muted" style="margin-top:10px">Nothing is emailed, texted or shared to another account in this build — these switches shape the file you download.</p>`;
+    <p class="tiny muted" style="margin-top:10px">These switches shape the file you download. Nothing is sent to anyone.</p>`;
   $$("[data-share]", box).forEach((cb) =>
     cb.addEventListener("change", () => {
       S.share[cb.dataset.share] = cb.checked;
@@ -330,7 +330,7 @@ function paintDanger() {
     <div class="sec-head"><div><h3>Data on this device</h3><p class="tiny muted">Data Protection Act 2019 — take it, or clear it.</p></div></div>
     <button class="btn btn-line btn-block" id="jsonExport2">${ic("i-download", "sm")} Download everything (JSON)</button>
     <button class="btn btn-ghost btn-block" id="pfWipe" style="margin-top:10px">${ic("i-x", "sm")} Clear this device</button>
-    <p class="tiny muted" style="margin-top:10px">Clearing removes the profile, grades, sessions and documents held in this browser. It cannot be undone, and it does not touch an account on a server because this build has none.</p>`;
+    <p class="tiny muted" style="margin-top:10px">Removes the profile, grades, sessions and documents in this browser. Not reversible.</p>`;
   $("#jsonExport2", box).addEventListener("click", () => {
     const all = {
       profile: S.profile,

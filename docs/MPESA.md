@@ -245,19 +245,67 @@ supabase secrets set MPESA_ENV=production MPESA_SHORTCODE=<paybill> MPESA_PASSKE
 
 ## 8. What each function refuses, and why
 
-| Response | Code              | Meaning                                                                  |
-| -------- | ----------------- | ------------------------------------------------------------------------ |
-| 501      | `not_configured`  | secrets missing; `missing[]` names them                                  |
-| 401      | `unauthenticated` | no or expired Supabase JWT                                               |
-| 400      | `bad_phone`       | not a Safaricom number after normalising                                 |
-| 409      | `not_payable`     | not your session, not Confirmed, already paid, or the tutor is suspended |
-| 429      | `rate_limited`    | three prompts in ten minutes                                             |
-| 502      | `daraja_error`    | Safaricom refused; the message is Safaricom's own                        |
+| Response | Code              | Meaning                                                                                           |
+| -------- | ----------------- | ------------------------------------------------------------------------------------------------- |
+| 501      | `not_configured`  | secrets missing; `missing[]` names them                                                           |
+| 401      | `unauthenticated` | no or expired Supabase JWT                                                                        |
+| 400      | `bad_phone`       | not a Safaricom number after normalising                                                          |
+| 409      | `not_payable`     | not your session, still running, not Confirmed/Completed, already paid, or the tutor is suspended |
+| 429      | `rate_limited`    | three prompts in ten minutes                                                                      |
+| 502      | `daraja_error`    | Safaricom refused; the message is Safaricom's own                                                 |
 
 Amounts are never taken from the request. `mpesa-stk` reads
-`tutor_profiles.rate_kes` — a column with a 350–600 check constraint — and a
-callback that reports a different amount than the row is recorded as **failed**
-with the mismatch in `result_desc`, not accepted.
+`tutor_profiles.rate_kes` — a column with a 350–600 check constraint — and the
+session's own timestamps, and works the price out on the server:
+
+```
+amount = rate_kes × minutes used / 60,  rounded to the nearest 10 KES
+```
+
+where the minutes come from `bookings.started_at` and `bookings.ended_at`, the
+billing ceiling is `minutes + extra_minutes + 15`, and a session that never ran is
+billed at its agreed length. A callback that reports a different amount than the
+row is recorded as **failed** with the mismatch in `result_desc`, not accepted.
+
+Because the clock decides the price, payment opens **after** the session ends:
+`canPay` refuses a booking whose `started_at` is set and `ended_at` is not
+(`"The session is still running — end it first"`). The browser shows the same
+figure from `pfSessFee()` and never sends it.
+
+## 8a. Without Daraja secrets: the simulator
+
+A deployment with no `MPESA_*` secrets still needs to show what paying is like, so
+it shows exactly that and says so. `pfPayMode()` in `assets/js/mpesa.js` answers
+`live`, `demo` or `asking`, and the card is drawn from that answer:
+
+- **live** — `mpesa-stk` is called, Safaricom sends the prompt, `mpesa-status` is
+  polled, and the receipt on the card is the one Safaricom returned.
+- **demo** — the same three beats (ask, wait, answer) on a timer. The receipt is
+  `DEMO…`, the card and the success screen say **DEMO**, `payments.mode` is
+  `demo`, and no request leaves the page. The session still moves `Ended → Paid`,
+  because the flow being demonstrated is the real one.
+
+The demo is not a fake success in the ledger: a demo row is labelled in the admin
+console, counted separately from money, and `guard_payment()` in
+`supabase/schema.sql` pins a browser-written payment to `mode = 'demo'`, takes the
+amount from the session (`pf_session_fee`), generates the receipt itself, and
+refuses anything that is not an `Ended` session of the person paying.
+
+When the secrets are added, the same button charges for real: nothing in the page
+has to change, because the page never decided the amount in the first place.
+
+## 8b. The ledger
+
+`admin/payments.html` is a read-only ledger: every attempt, its mode, its masked
+phone, its receipt, the learner, the tutor, the minutes billed and the amount,
+with totals that keep real money and demo receipts apart. It reads
+`public.payments` with the admin's own token (RLS allows an admin to `select` every
+row) and merges anything this device recorded. Filters: mode, status, free text
+(learner, tutor, receipt, masked phone). CSV export is the same rows.
+
+There is no refund, waive or edit control, on purpose: a button in this console
+cannot move money back, so a refund is a reversal in the M-Pesa portal and a note
+in the report queue.
 
 ## 9. What is not built (say this out loud)
 

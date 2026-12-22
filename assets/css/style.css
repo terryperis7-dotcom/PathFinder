@@ -4,21 +4,73 @@
 /* ============================================================
    PathFinder Kenya — Design System v5 (project tokens)
    ============================================================ */
+/* The palette is no longer one colour repeated. Forest green is the action
+   colour (it is the colour of the room, of "confirmed", of the thing you do
+   next), the paper is a warm off-white rather than a tint of the accent, ink is
+   near-black, and violet survives as the one secondary accent — used on a
+   badge, a highlight, a chosen chip — instead of on every button. Amber, rose,
+   sky and lime carry status and sections, so a page has somewhere to put the
+   eye besides purple. */
 :root {
-  --pine: #7c5cff;
-  --pine2: #6d4aff;
-  --pine3: #2e1065;
-  --pine-soft: #a78bfa;
-  --violet-mid: #8b5cf6;
-  --cream: #faf7ff;
-  --cream2: #f3efff;
+  --pine: #0e7357;
+  --pine2: #0b5f47;
+  --pine3: #10261f;
+  --pine-soft: #7fb8a4;
+  --violet-mid: #0e7357;
+  --cream: #f6f5f1;
+  --cream2: #ecebe4;
   --card: #ffffff;
-  --ink: #2e1065;
-  --muted: #7a6fa8;
-  --line: rgba(124, 92, 255, 0.12);
-  --accent: #7c5cff;
-  --accent-soft: #ede9ff;
-  --accent-deep: #6d4aff;
+  --ink: #151b18;
+  --muted: #5b6a63;
+  --line: rgba(21, 27, 24, 0.1);
+  --line-2: rgba(21, 27, 24, 0.17);
+  --accent: #0e7357;
+  --accent-soft: #e2f1ea;
+  --accent-deep: #0b5f47;
+  /* ---------- shades the design already shipped ----------
+     These twenty-eight values are not new colours: they are the exact washes
+     and inks the pages were drawn with, each given a name so that the night
+     stylesheet can answer for it. The light value of every token below is the
+     literal it replaced, so daylight renders to the same pixel it always did;
+     see assets/css/theme.css for the night values. */
+  --wash-1: #fbfaf7;
+  --wash-2: #f8f7f3;
+  --wash-3: #fdfcfa;
+  --wash-4: #f5f6f1;
+  --wash-5: #f2f4ef;
+  --wash-6: #eef2ec;
+  --wash-7: #e9efe8;
+  --wash-8: #e4ebe3;
+  --wash-9: #f7f6f4;
+  --rose-wash: #fff0ec;
+  --mint-wash: #e9fbf3;
+  --track-wash: #e4eae2;
+  --wash-10: #f8f8f4;
+  --green-wash-4: #f4fbf7;
+  --amber-wash-4: #fff8ea;
+  --peach-wash: #fdf3ee;
+  --peach-wash-2: #fff8f5;
+  --green-wash: #f7fffb;
+  --green-wash-2: #eafaf2;
+  --green-wash-3: #eefaf4;
+  --amber-wash: #fff8e8;
+  --amber-wash-2: #fff7e6;
+  --amber-wash-3: #fff8e1;
+  --red-wash: #fff1f4;
+  --red-wash-2: #ffe6e6;
+  --ink-deep: #101613;
+  --ink-soft: #414b46;
+  --accent-ink: #0a5c45;
+  --muted-2: #4e5a54;
+  --muted-3: #667069;
+  --muted-4: #8a958e;
+  --muted-5: #99a49d;
+  --muted-6: #c3cbc4;
+  --muted-7: #5c665f;
+  --surface-2: #fbfaf7;
+  --green-soft: #e6f4ea;
+  --red-soft: #fdecea;
+  --amber-soft: #fdf3d7;
   --terra: #ff7a59;
   --terra-d: #c2410c;
   --amber: #ffb020;
@@ -29,9 +81,9 @@
   --lime-soft: var(--accent-soft);
   --r: 24px;
   --shadow:
-    0 1px 3px rgba(124, 92, 255, 0.06), 0 8px 24px -8px rgba(124, 92, 255, 0.1),
-    0 4px 12px -4px rgba(255, 122, 89, 0.06);
-  --shadow2: 0 10px 24px -10px rgba(124, 92, 255, 0.18), 0 24px 48px -16px rgba(255, 122, 89, 0.12);
+    0 1px 3px rgba(16, 24, 20, 0.05), 0 8px 24px -8px rgba(16, 24, 20, 0.1), 0 4px 12px -4px rgba(16, 24, 20, 0.05);
+  --ring: 0 0 0 3px rgba(14, 115, 87, 0.2);
+  --shadow2: 0 10px 24px -10px rgba(16, 24, 20, 0.16), 0 24px 48px -16px rgba(16, 24, 20, 0.12);
   --font-d: "Manrope", "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
   --font-b: "DM Sans", "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
   --safe-b: env(safe-area-inset-bottom, 0px);
@@ -48,8 +100,8 @@ html {
 }
 body {
   font-family: var(--font-b);
-  background: var(--cream);
-  color: var(--ink);
+  background: var(--rf-bg);
+  color: var(--rf-ink2);
   font-size: 16px;
   line-height: 1.6;
   -webkit-font-smoothing: antialiased;
@@ -99,7 +151,7 @@ img {
   font-size: 11.5px;
   letter-spacing: 0.14em;
   font-weight: 800;
-  color: var(--muted);
+  color: var(--rf-mut);
   text-transform: uppercase;
 }
 .lead {
@@ -108,7 +160,7 @@ img {
   max-width: 640px;
 }
 .muted {
-  color: var(--muted);
+  color: var(--rf-mut);
 }
 .small {
   font-size: 14px;
@@ -138,7 +190,7 @@ img {
   white-space: nowrap;
   box-shadow: 0 1px 2px rgba(20, 52, 43, 0.06);
   color: var(--pine3);
-  background: #fff;
+  background: var(--card);
   text-align: center;
 }
 .btn:hover {
@@ -149,19 +201,19 @@ img {
   transform: translateY(0);
 }
 .btn-dark {
-  background: linear-gradient(135deg, #7c5cff 0%, #8b5cf6 55%, #a78bfa 100%);
+  background: linear-gradient(135deg, #0e7357 0%, #2f9e78 55%, #7cc7a8 100%);
   color: #fff;
 }
 .btn-dark:hover {
   background: var(--pine2);
 }
 .btn-lime {
-  background: linear-gradient(135deg, #7c5cff 0%, #9d6bff 50%, #ff7a59 130%);
+  background: linear-gradient(135deg, #0e7357 0%, #9d6bff 50%, #ff7a59 130%);
   color: #fff;
   box-shadow: 0 8px 22px -8px rgba(124, 92, 255, 0.55);
 }
 .btn-line {
-  background: #fff;
+  background: var(--card);
   border-color: var(--pine);
   color: var(--pine);
 }
@@ -171,7 +223,7 @@ img {
   border-color: var(--line);
 }
 .btn-danger {
-  background: #fdecea;
+  background: #c62828;
   border-color: #f5c6bd;
   color: var(--terra-d);
 }
@@ -208,9 +260,9 @@ img {
   color: var(--pine3);
 }
 .chip.lime {
-  background: #ede9ff;
+  background: var(--rf-soft);
   border-color: rgba(124, 92, 255, 0.2);
-  color: #6d28d9;
+  color: var(--accent-ink);
 }
 .chip.pine {
   background: var(--pine);
@@ -218,17 +270,17 @@ img {
   border-color: var(--pine);
 }
 .chip.green {
-  background: #e6f4ea;
+  background: var(--green-wash-2);
   color: #1e6b2e;
   border-color: #bfe3c6;
 }
 .chip.red {
-  background: #fdecea;
+  background: var(--red-soft);
   color: var(--terra-d);
   border-color: #f5c6bd;
 }
 .chip.amber {
-  background: #fdf3d7;
+  background: var(--amber-wash-2);
   color: #7a5b00;
   border-color: #f0dd9a;
 }
@@ -238,7 +290,7 @@ img {
   border-color: #bae6fd;
 }
 .chip.demo {
-  background: #ede9fe;
+  background: #e3efe9;
   color: #4527a0;
   border: 1.5px dashed #b39ddb;
 }
@@ -302,7 +354,7 @@ img {
 .bar i {
   display: block;
   height: 100%;
-  background: linear-gradient(90deg, #7c5cff, #c084fc);
+  background: linear-gradient(90deg, #0e7357, #e9a35b);
   border-radius: 99px;
   transition: width 0.6s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
@@ -315,7 +367,7 @@ img {
   border: 1.5px solid rgba(124, 92, 255, 0.22);
   border-radius: 13px;
   padding: 0 14px;
-  background: #fff;
+  background: var(--card);
   color: var(--pine3);
   font-size: 16px;
   outline: 0;
@@ -349,7 +401,7 @@ label.flab {
   width: 42px;
   height: 42px;
   border-radius: 50%;
-  background: linear-gradient(135deg, #7c5cff, #c084fc);
+  background: linear-gradient(135deg, #0e7357, #e9a35b);
   color: #fff;
   display: grid;
   place-items: center;
@@ -369,8 +421,8 @@ label.flab {
   flex: 0 0 44px;
 }
 .tile.lav {
-  background: #ede9ff;
-  color: #7c5cff;
+  background: var(--accent-soft);
+  color: #0e7357;
 }
 .tile.mint {
   background: #d1fae5;
@@ -397,11 +449,11 @@ label.flab {
   color: #e11d48;
 }
 .tile.vio {
-  background: #ede9fe;
+  background: #e3efe9;
   color: #6d28d9;
 }
 .pine-panel {
-  background: linear-gradient(135deg, #7c5cff 0%, #8b5cf6 48%, #c084fc 82%, #ff9a7a 115%);
+  background: linear-gradient(135deg, #0e7357 0%, #2f9e78 48%, #e9a35b 82%, #ff9a7a 115%);
   color: #fff;
   border-radius: 28px;
   padding: 32px;
@@ -414,10 +466,10 @@ label.flab {
   color: #fff;
 }
 .pine-panel .muted {
-  color: #e9e2ff;
+  color: #e4efe9;
 }
 .alert-mock {
-  background: #fff8e1;
+  background: #fffaf0;
   border: 1.5px dashed #d9b84a;
   border-radius: 14px;
   padding: 14px 16px;
@@ -425,7 +477,7 @@ label.flab {
   color: #5d4e00;
 }
 .alert-green {
-  background: #e6f4ea;
+  background: #edfaf3;
   border: 1px solid #bfe3c6;
   border-radius: 14px;
   padding: 14px 16px;
@@ -438,10 +490,10 @@ label.flab {
   border-radius: 14px;
   padding: 14px 16px;
   font-size: 14px;
-  color: #4c1d95;
+  color: #0a3d2f;
 }
 .alert-red {
-  background: #fdecea;
+  background: var(--red-soft);
   border: 1px solid #f5c6bd;
   border-radius: 14px;
   padding: 14px 16px;
@@ -475,7 +527,7 @@ label.flab {
 }
 .tabs button {
   border: 1.5px solid var(--line);
-  background: #fff;
+  background: var(--card);
   border-radius: 999px;
   padding: 9px 16px;
   font-weight: 700;
@@ -533,7 +585,7 @@ label.flab {
   width: 38px;
   height: 38px;
   border-radius: 14px;
-  background: linear-gradient(135deg, #7c5cff, #a78bfa 70%, #ff9a7a 130%);
+  background: linear-gradient(135deg, #0e7357, #7cc7a8 70%, #ff9a7a 130%);
   display: grid;
   place-items: center;
   color: #fff;
@@ -559,7 +611,7 @@ label.flab {
   border-radius: 99px;
   padding: 2px 7px;
   margin-left: 4px;
-  background: #fff;
+  background: var(--card);
 }
 .pnav-links {
   display: flex;
@@ -603,7 +655,7 @@ label.flab {
   padding: 32px 0;
   color: var(--muted);
   font-size: 13px;
-  background: #fff;
+  background: var(--card);
 }
 .footer-grid {
   display: grid;

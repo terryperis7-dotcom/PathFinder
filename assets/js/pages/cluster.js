@@ -11,7 +11,7 @@ function cpRing(score) {
   const len = Math.max(0, Math.min(1, score / 48)) * C;
   return `<div class="cp-ring"><svg viewBox="0 0 160 160" role="img" aria-label="Weighted cluster points ${score.toFixed(2)} out of 48">
     <circle class="dn-track" cx="80" cy="80" r="${R}" fill="none" stroke-width="16"/>
-    <circle cx="80" cy="80" r="${R}" fill="none" stroke="#7c5cff" stroke-width="16" stroke-linecap="round"
+    <circle cx="80" cy="80" r="${R}" fill="none" stroke="#0e7357" stroke-width="16" stroke-linecap="round"
       stroke-dasharray="${len.toFixed(2)} ${(C - len).toFixed(2)}" transform="rotate(-90 80 80)"/>
     <text class="dn-big" x="80" y="78" text-anchor="middle">${score.toFixed(2)}</text>
     <text class="dn-sub" x="80" y="96" text-anchor="middle">of 48</text></svg>
@@ -161,7 +161,10 @@ function renderClusterView() {
         <thead><tr><th>#</th><th>Course cluster</th><th>Best combination</th><th style="text-align:right">Weighted</th><th style="width:140px">Strength</th></tr></thead>
         <tbody>${rows
           .map(
-            (r, i) => `<tr><td style="font-family:var(--font-d);font-weight:800;color:${i === 0 ? "var(--pine)" : "var(--muted)"}">${i + 1}</td>
+            (
+              r,
+              i
+            ) => `<tr><td style="font-family:var(--font-d);font-weight:800;color:${i === 0 ? "var(--pine)" : "var(--muted)"}">${i + 1}</td>
             <td><b style="color:var(--pine3)">${esc(r.n)}</b></td>
             <td><div class="prog-chips" style="margin:0">${r.chosen.map((x) => `<span class="chip tiny">${esc(x)} ${esc(S.grades[x] || "—")}</span>`).join("")}</div></td>
             <td style="text-align:right;font-family:var(--font-d);font-weight:800;font-size:16px">${r.weighted.toFixed(1)}</td>

@@ -15,7 +15,24 @@ import {
   stateFor,
   stkPassword,
 } from "./daraja.ts";
-import { amountForRate, canPay, descriptionFor, referenceFor, tooManyAttempts } from "./rules.ts";
+import {
+  PHASES,
+  agreedMinutes,
+  amountForRate,
+  amountForSession,
+  canPay,
+  canTransition,
+  isConfirmed,
+  isFinished,
+  isOpen,
+  isPaid,
+  phaseOf,
+  descriptionFor,
+  referenceFor,
+  running,
+  tooManyAttempts,
+  usedMinutes
+} from "./rules.ts";
 
 Deno.test("timestamp is Nairobi time, not UTC", () => {
   /* 2026-03-01 21:30:45 UTC is 2026-03-02 00:30:45 in Nairobi */
@@ -149,15 +166,18 @@ Deno.test("a description is safe text, not free input", () => {
   assert(descriptionFor("x".repeat(200)).length <= 60);
 });
 
-Deno.test("only the learner can pay, and only a confirmed session", () => {
-  const b = { id: 1, learner_id: "L", tutor_id: "T", subject: "Physics", status: "Confirmed" };
+Deno.test("only the learner can pay, and only for a session that has finished", () => {
+  const b = { id: 1, learner_id: "L", tutor_id: "T", subject: "Physics", status: "Ended" };
   assertEquals(canPay(b, "L", false).ok, true);
   assertEquals(canPay(b, "SOMEONE", false).ok, false);
   assertEquals(canPay(b, "L", true).ok, false);
   assert((canPay(b, "L", true).why || "").includes("already paid"));
   assert((canPay({ ...b, status: "Requested" }, "L", false).why || "").includes("not confirmed"));
-  assert((canPay({ ...b, status: "Declined" }, "L", false).why || "").includes("declined"));
-  assert((canPay({ ...b, status: "Confirmed", tutor_id: null }, "L", false).why || "").includes("no tutor"));
+  assert((canPay({ ...b, status: "Confirmed" }, "L", false).why || "").includes("nothing to pay yet"));
+  assert((canPay({ ...b, status: "Declined" }, "L", false).why || "").includes("nothing to pay"));
+  assert((canPay({ ...b, status: "Ended", tutor_id: null }, "L", false).why || "").includes("no tutor"));
+  /* an ended-and-paid session cannot be paid twice */
+  assertEquals(canPay({ ...b, status: "Paid" }, "L", false).ok, false);
   assertEquals(canPay(null, "L", false).ok, false);
 });
 
@@ -282,4 +302,126 @@ Deno.test("the status query sends the checkout id and nothing else personal", as
   assertEquals(body.CheckoutRequestID, "ws_CO_1");
   assertEquals(body.BusinessShortCode, "174379");
   assertEquals(Object.keys(body).sort().join(","), "BusinessShortCode,CheckoutRequestID,Password,Timestamp");
+});
+
+/* ---------- the session timer decides the price ----------
+ * These are the same cases tests/session.test.js runs against pfSessFee() in the
+ * browser. If the two ever disagree, the page would quote one number and
+ * Safaricom would be asked for another. */
+const T0 = Date.parse("2026-11-19T09:00:00Z");
+const at = (mins: number) => new Date(T0 + mins * 60000).toISOString();
+
+Deno.test("agreed minutes default to an hour and stay inside the slot range", () => {
+  assertEquals(agreedMinutes(null), 60);
+  assertEquals(agreedMinutes(0), 60);
+  assertEquals(agreedMinutes(45), 45);
+  assertEquals(agreedMinutes(5), 15);
+  assertEquals(agreedMinutes(9000), 240);
+});
+
+Deno.test("minutes used are read from the timestamps, never from the browser", () => {
+  assertEquals(usedMinutes({ started_at: null, ended_at: null }), 0);
+  assertEquals(usedMinutes({ started_at: T0 as unknown as string, ended_at: null }), 0);
+  assertEquals(usedMinutes({ started_at: at(0), ended_at: at(37) }), 37);
+  assertEquals(usedMinutes({ started_at: at(30), ended_at: at(10) }), 0);
+  assertEquals(running({ started_at: at(0), ended_at: null }), true);
+  assertEquals(running({ started_at: at(0), ended_at: at(5) }), false);
+});
+
+Deno.test("the price is the hourly rate applied to the minutes used", () => {
+  assertEquals(amountForSession(500, 60, 0, 60, true), 500);
+  assertEquals(amountForSession(500, 60, 0, 30, true), 250);
+  assertEquals(amountForSession(500, 90, 0, 90, true), 750);
+  assertEquals(amountForSession(450, 60, 0, 45, true), 340);
+});
+
+Deno.test("a session that never ran is billed at its agreed length", () => {
+  assertEquals(amountForSession(500, 60, 0, 0, false), 500);
+  assertEquals(amountForSession(500, 30, 0, 0, false), 250);
+});
+
+Deno.test("starting and stopping inside a minute costs one minute", () => {
+  assertEquals(amountForSession(500, 60, 0, 0, true), 10);
+  assertEquals(amountForSession(500, 60, 0, 1, true), 10);
+});
+
+Deno.test("an extension raises the ceiling; a forgotten tab cannot", () => {
+  /* 60 agreed + 15 grace = 75 minutes of billing, however long the tab stayed open */
+  assertEquals(amountForSession(500, 60, 0, 600, true), amountForSession(500, 60, 0, 75, true));
+  assertEquals(amountForSession(500, 60, 15, 90, true), 750);
+  assertEquals(amountForSession(500, 60, 15, 600, true), amountForSession(500, 60, 15, 90, true));
+});
+
+Deno.test("a nonsense rate or length never produces a charge", () => {
+  assertEquals(amountForSession(0, 60, 0, 60, true), 0);
+  assertEquals(amountForSession(null, 60, 0, 60, true), 0);
+  assertEquals(amountForSession(500, 60, 0, 1, true), 10);
+});
+
+Deno.test("the figure both people signed off wins over the clock", () => {
+  /* a settlement pins the amount on the booking; a browser that thinks the
+     lesson ran an hour longer cannot inflate it */
+  assertEquals(amountForSession(500, 60, 0, 60, true, 250), 250);
+  assertEquals(amountForSession(500, 60, 0, 600, true, 250), 250);
+  assertEquals(amountForSession(500, 60, 0, 30, true, 500), 500);
+  /* a missing or nonsense pin falls back to the clock */
+  assertEquals(amountForSession(500, 60, 0, 30, true, null), 250);
+  assertEquals(amountForSession(500, 60, 0, 30, true, 0), 250);
+  /* and a pin is still bounded the way money is bounded everywhere else */
+  assertEquals(amountForSession(500, 60, 0, 60, true, 999999), 100000);
+  assertEquals(amountForSession(500, 60, 0, 60, true, 1), 10);
+});
+
+Deno.test("a running session cannot be paid for yet", () => {
+  const live = {
+    id: 1,
+    learner_id: "u1",
+    tutor_id: "t1",
+    subject: "Maths",
+    status: "Running",
+    minutes: 60,
+    started_at: at(0),
+    ended_at: null
+  };
+  const check = canPay(live, "u1", false);
+  assertEquals(check.ok, false);
+  assert(String(check.why).includes("still running"), String(check.why));
+  assertEquals(canPay({ ...live, status: "Ended", ended_at: at(60) }, "u1", false).ok, true);
+});
+
+/* ---------- the lifecycle ---------- */
+
+Deno.test("the phases are one vocabulary, in one order", () => {
+  assertEquals(PHASES.join(" "), "Requested Confirmed Running Ended Paid Completed");
+  assertEquals(phaseOf("nonsense"), "Requested");
+  assertEquals(phaseOf(null), "Requested");
+});
+
+Deno.test("confirmed means the tutor accepted, and it stays true through the run", () => {
+  for (const s of ["Confirmed", "Running", "Ended", "Paid", "Completed"]) assertEquals(isConfirmed(s), true);
+  for (const s of ["Requested", "Declined", "Cancelled"]) assertEquals(isConfirmed(s), false);
+  assertEquals(isFinished("Running"), false);
+  assertEquals(isFinished("Ended"), true);
+  assertEquals(isPaid("Ended"), false);
+  assertEquals(isPaid("Paid"), true);
+  assertEquals(isOpen("Running"), true);
+  assertEquals(isOpen("Ended"), false);
+});
+
+Deno.test("each phase only moves where it is allowed to", () => {
+  assertEquals(canTransition("Requested", "Confirmed", "tutor").ok, true);
+  assertEquals(canTransition("Requested", "Confirmed", "learner").ok, false);
+  assertEquals(canTransition("Requested", "Running", "tutor").ok, false);
+  assertEquals(canTransition("Confirmed", "Running", "learner").ok, true);
+  assertEquals(canTransition("Confirmed", "Declined", "tutor").ok, false);
+  /* finished without a clock: allowed, and billed at the agreed length */
+  assertEquals(canTransition("Confirmed", "Ended", "tutor").ok, true);
+  assertEquals(canTransition("Running", "Ended", "tutor").ok, true);
+  assertEquals(canTransition("Running", "Paid", "system").ok, false);
+  assertEquals(canTransition("Ended", "Paid", "system").ok, true);
+  assertEquals(canTransition("Ended", "Completed", "tutor").ok, true);
+  assertEquals(canTransition("Paid", "Completed", "learner").ok, false);
+  assertEquals(canTransition("Completed", "Paid", "admin").ok, false);
+  assertEquals(canTransition("Cancelled", "Running", "admin").ok, false);
+  assert(String(canTransition("Requested", "Paid", "tutor").why).includes("cannot become"));
 });

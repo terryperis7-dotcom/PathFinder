@@ -1,8 +1,10 @@
 # Migrations: what to run on an existing database
 
 If your Supabase project was created before server-side moderation shipped, it is
-missing two things: moderation and telemetry, and the `payments` table. This page is
-the whole update. Nothing here deletes a row.
+missing four things: moderation and telemetry, the `payments` table, the session
+timer columns on `bookings`, and the **session lifecycle** — the phase vocabulary,
+the `session_events` trail, the triggers that price and settle a session, and the
+demo-payment path. This page is the whole update. Nothing here deletes a row.
 
 ---
 
@@ -34,13 +36,17 @@ function`, `drop policy if exists` before every `create policy`, `alter table �
 column if not exists`. Running it on an up-to-date database changes nothing; running
 it on an old one brings it up to date. No table is dropped, no row is touched.
 
-### Option B — the two delta files, in order
+### Option B — the delta files, in order
 
 If you prefer to apply only what is new:
 
 ```
 supabase/migrations/20261119090000_moderation_and_telemetry.sql
 supabase/migrations/20261119090100_mpesa_payments.sql
+supabase/migrations/20261119090200_session_timer.sql
+supabase/migrations/20261119090300_session_lifecycle.sql
+supabase/migrations/20261119090400_lesson_room.sql
+supabase/migrations/20261119090500_lesson_settlement.sql
 ```
 
 Paste them into the SQL editor one after the other, **in that order**, or with the
@@ -58,6 +64,7 @@ supabase db push          # applies migrations in filename order
 > ```bash
 > supabase migration repair --status applied 20261119090000
 > supabase migration repair --status applied 20261119090100
+> supabase migration repair --status applied 20261119090200
 > ```
 
 Either way, finish with:
@@ -71,7 +78,69 @@ notify pgrst, 'reload schema';
 the manual fallback for the case where `/rest/v1/payments` answers `404` while the
 table plainly exists.)
 
-## 3. What each migration does
+## 3. What the lifecycle migration adds
+
+| Object                                                                     | What it does                                                                                                                        |
+| -------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `bookings.status`                                                          | enum → `text` + `bookings_status_check`: `Requested`, `Confirmed`, `Running`, `Ended`, `Paid`, `Completed`, `Declined`, `Cancelled` |
+| `bookings.paid_at / completed_at / cancelled_at / cancel_reason / fee_kes` | when each phase happened, why a session was cancelled, and what it cost                                                             |
+| `public.session_events`                                                    | one row per phase change: who, from, to, fee. RLS: the two participants and the admin                                               |
+| `pf_transition_ok()` / `pf_transition_actor()` / `pf_actor_role()`         | the move table, on the server, so a browser cannot invent a transition                                                              |
+| `pf_session_fee(rate, agreed, extra, started, ended)`                      | the price: rate × minutes used, rounded to 10 KES, floor 10, cap 100000                                                             |
+| `bookings_lifecycle` trigger                                               | validates the move, stamps the timestamp, prices an `Ended` session, writes `session_events`, notifies the other person             |
+| `payments.mode` (`mpesa` \| `demo`) + `payments.fee_kes`                   | how the row was paid, and what the session was priced at                                                                            |
+| `payments_guard` trigger                                                   | a browser insert can only be a **demo** row: mode forced, amount taken from the session, receipt generated, `Ended` required        |
+| `payments_settle` trigger                                                  | a successful payment moves `Ended → Paid`, once                                                                                     |
+| `payments_paid_once`                                                       | a unique index: one successful payment per session                                                                                  |
+| `notify_payment`                                                           | now fires on insert as well as update, so a demo row is announced like a real one                                                   |
+
+The migrate-then-roll-back recipe below is the safe way to try it. `verify.sql`
+gained eleven checks for these objects; all twenty-eight rows should read `ok`
+(five more cover the lesson room).
+
+## 3b. What the lesson room migration adds
+
+`20261119090400_lesson_room.sql` is the live lesson (`lesson/index.html`). It is
+`if not exists` / `create or replace` throughout, so running it twice is a no-op.
+
+| Object                                                 | What it does                                                                                                |
+| ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
+| `public.lesson_messages`                               | the room's chat: booking, sender, author name frozen at send time, body ≤ 500                               |
+| `public.lesson_notes`                                  | one shared note per lesson (last writer wins)                                                               |
+| `public.lesson_boards`                                 | the strokes as JSON: an array, ≤ 400 strokes, < 400 kB                                                      |
+| `public.lesson_hands`                                  | one row per raised hand, so a reconnect does not lose it                                                    |
+| `public.lesson_role(booking)`                          | **the** answer to "who am I in this lesson": `tutor`, `learner`, or null. Every policy and function asks it |
+| `public.lesson_brief(booking)`                         | everything the lobby draws, or null for a stranger                                                          |
+| `public.lesson_state(booking)`                         | chat + notes + board + hands, for a late joiner                                                             |
+| `public.lesson_chat / lesson_notes_save / lesson_hand` | the writes, with the `pf_text_flags()` filter and a 30/minute ceiling                                       |
+| `public.lesson_board_save / lesson_board_clear`        | bounded saves; clearing is tutor-only on the server                                                         |
+| RLS                                                    | read for the two people on the booking only; `revoke insert, update, delete` from `anon, authenticated`     |
+
+The Agora secrets are not in SQL: they are edge-function secrets. See
+[`docs/LESSON.md`](../docs/LESSON.md) §3.
+
+## 3c. What the settlement migration adds
+
+`20261119090500_lesson_settlement.sql` is the timed call: the clock, the
+extension, and the figure both people sign before any money moves. It runs after
+3b and is safe to run twice.
+
+| Object                                   | What it does                                                                                                              |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `public.lesson_settlements`              | one row per lesson: amount, minutes billed, rate, both signatures, `agreed_at`. Read by the two people, written by nobody |
+| `public.lesson_start(booking)`           | the clock starts on the first join; a request becomes confirmed → running quietly, so one action is one notification      |
+| `public.lesson_extend(booking, minutes)` | either person adds 5–60 minutes, up to four hours in total, and the end time moves                                        |
+| `public.lesson_finish(booking, started)` | either person stops the clock; `pf_session_fee()` prices the lesson, one event and one note are written                   |
+| `public.lesson_settle_open(booking)`     | opens (or refreshes) the settlement at the server's figure                                                                |
+| `public.lesson_sign(booking, sig, name)` | one signature per side, ≤ 20 kB of path; when both are in, `agreed_at` is set and `bookings.fee_kes` is pinned            |
+| `lesson_brief()` / `lesson_state()`      | replaced: they also carry `started_at`, `ends_at`, `extra_minutes`, `rate_kes`, `fee_kes` and the settlement              |
+| `bookings_lifecycle()`                   | replaced: one addition, `pf.quiet`, so the lesson room's two-step move does not send three notifications                  |
+
+The amount is never sent from the browser. `mpesa-stk` charges the pinned
+`fee_kes` when there is one, and `amountForSession()` prefers it over its own
+arithmetic — the signature, not the clock, is the last word.
+
+## 4. What each migration does
 
 ### Moderation on the server, and two signals
 
@@ -96,7 +165,7 @@ The four functions in `supabase/functions/` still have to be deployed and given
 their secrets — the table alone takes no money. That is
 [`docs/MPESA.md`](../docs/MPESA.md) §3–4.
 
-## 4. The dashboard settings that are not SQL
+## 5. The dashboard settings that are not SQL
 
 Do these once, in this order:
 
@@ -112,7 +181,7 @@ Do these once, in this order:
 | **Database → Extensions**              | nothing to install                                                                                                              | `gen_random_uuid()` is core in PG13+; no `pgcrypto` needed                                                              |
 | **Auth → Rate limits**                 | leave the email limits on                                                                                                       | the recovery endpoint is public by design and cannot be used to enumerate users, but the mail cap is the brake on abuse |
 
-## 5. Order of operations
+## 6. Order of operations
 
 1. **SQL** — Option A or B above, then `notify pgrst, 'reload schema';`
 2. **Verify** — paste `supabase/verify.sql`; every row should say `ok`.
@@ -122,7 +191,7 @@ Do these once, in this order:
    the M-Pesa panel should say `sandbox` or `live`, not "not configured".
 6. **Money test** — `docs/MPESA.md` §6, with `0708 374 149`.
 
-## 6. What this does to your data
+## 7. What this does to your data
 
 Nothing. Neither migration drops, truncates or rewrites a row:
 
@@ -137,7 +206,7 @@ exists` before re-creating — the old insert policy is the thing being removed 
 you do, it truncates and refills only the **reference** tables (institutions,
 scholarships, counties, clusters, funding bands, pathways) — never a learner row.
 
-## 7. If you need to back out
+## 8. If you need to back out
 
 Payments, in this order (this **does** delete receipts — export first):
 
@@ -160,7 +229,7 @@ create policy "message create" on public.messages for insert with check (sender_
 grant insert on public.messages to authenticated;
 ```
 
-## 8. What has been checked
+## 9. What has been checked
 
 These files were not written and left untested:
 
@@ -175,5 +244,5 @@ These files were not written and left untested:
   inserts, a phone number is stored `blocked` with `safety_log` +1, someone else's
   booking is refused, a direct insert gets `permission denied`.
 - `verify.sql` was run against both a complete and a deliberately broken database:
-  it reports `ok` for eleven checks when current, and names the exact migration when
+  it reports `ok` for every check when current, and names the exact migration when
   an object is missing — including when `payments` does not exist at all.

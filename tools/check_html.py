@@ -9,7 +9,8 @@ Verifies that each HTML file:
   * only links local pages that actually exist
   * has no duplicate element ids
   * uses only icon ids that are defined in assets/js/icons.js
-  * declares a known data-page and the expected script order
+  * declares a known data-page and the expected script order — or, for a page
+    that is its own shell (data-standalone="1"), brings its own modules in order
   * ships no inline event handlers and no inline <script> blocks
 Exits non-zero on the first category of failure.
 """
@@ -20,8 +21,8 @@ ICONS = (ROOT / "assets/js/icons.js").read_text(encoding="utf-8")
 SPRITE_IDS = set(re.findall(r'<symbol id=\\?"([^"\\]+)', ICONS)) or set(re.findall(r'id=\\"(i-[a-z0-9-]+)\\"', ICONS))
 SHELL = (ROOT / "assets/js/shell.js").read_text(encoding="utf-8")
 KNOWN_PAGES = set(re.findall(r'"?([a-z-]+)"?:\s*"[a-z0-9/.\-]+\.html"', SHELL))
-CORE_ORDER = ["icons", "supabase-config", "data", "stages", "core", "camera", "charts", "notify", "avatar", "supabase", "safety",
-              "chat",
+CORE_ORDER = ["theme", "icons", "supabase-config", "data", "stages", "core", "camera", "charts", "notify", "avatar", "supabase", "safety",
+              "chat", "session",
     "inbox", "onboarding", "cluster", "recommend", "motion", "locked", "shell", "auth", "profcard", "mpesa"]
 
 pages = sorted(p for p in ROOT.rglob("*.html") if "node_modules" not in p.parts)
@@ -68,13 +69,24 @@ for page in pages:
     if missing: bad(f"undefined icons: {missing}")
 
     # --- data-page + script order
+    standalone = bool(re.search(r'<body[^>]*data-standalone="1"', html))
     m = re.search(r'<body[^>]*data-page="([^"]+)"', html)
     if not m: bad("missing data-page on <body>")
     elif m.group(1) not in KNOWN_PAGES: bad(f'data-page "{m.group(1)}" is not in shell.js URLS')
     scripts = re.findall(r'assets/js/(?:pages/)?([a-z\-]+)\.js', html)
-    if scripts[:len(CORE_ORDER)] != CORE_ORDER:
-        bad(f"shared script order wrong: {scripts[:len(CORE_ORDER)]}")
-    if len(scripts) <= len(CORE_ORDER): bad("no page script")
+    local_scripts = [t for t in re.findall(r'<script[^>]+src="([^"]+)"', html) if not t.startswith(("http", "data:", "#"))]
+
+    if standalone:
+        # Its own shell: the shared core is not loaded, but the page still has to
+        # bring its modules, and it still has to be in the service worker.
+        if len(local_scripts) < 3:
+            bad("a standalone page needs its own module scripts")
+        if not any("supabase-config.js" in t for t in local_scripts):
+            bad("a standalone page that talks to Supabase must load supabase-config.js first")
+    else:
+        if scripts[:len(CORE_ORDER)] != CORE_ORDER:
+            bad(f"shared script order wrong: {scripts[:len(CORE_ORDER)]}")
+        if len(scripts) <= len(CORE_ORDER): bad("no page script")
 
     # --- no inline handlers or inline scripts
     if re.search(r'\son(click|load|error|change|submit|input)=', html): bad("inline event handler")

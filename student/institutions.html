@@ -3,7 +3,8 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#7c5cff" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#0e7357" />
     <title>Institutions — PathFinder Kenya</title>
     <meta
       name="description"
@@ -26,6 +27,9 @@
     />
     <link rel="stylesheet" href="../assets/css/style.css" />
     <link rel="stylesheet" href="../assets/css/app.css" />
+    <link rel="stylesheet" href="../assets/css/theme.css" />
+    <!-- light or dark, decided before the first paint — see the theme script -->
+    <script src="../assets/js/theme.js"></script>
   </head>
   <body data-page="institutions" data-root="../">
     <div class="app" id="appShell">
@@ -97,8 +101,11 @@
             </select>
           </div>
           <div class="inst-range">
-            <label for="instMax"><b>Maximum entry points</b> <span class="tiny muted">hide anything you cannot reach</span></label>
-            <input type="range" id="instMax" min="24" max="48" step="1" value="48" aria-label="Maximum entry points">
+            <label for="instMax">
+              <b>Maximum entry points</b>
+              <span class="tiny muted">hide anything you cannot reach</span>
+            </label>
+            <input type="range" id="instMax" min="24" max="48" step="1" value="48" aria-label="Maximum entry points" />
             <b id="instMaxOut">48</b>
           </div>
           <div class="tabs scroll-x" id="instTabs" style="margin: 12px 0 4px">
@@ -171,6 +178,8 @@
     <script src="../assets/js/supabase.js"></script>
     <script src="../assets/js/safety.js"></script>
     <script src="../assets/js/chat.js"></script>
+
+    <script src="../assets/js/session.js"></script>
     <script src="../assets/js/inbox.js"></script>
     <script src="../assets/js/onboarding.js"></script>
     <script src="../assets/js/cluster.js"></script>

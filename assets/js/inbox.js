@@ -40,28 +40,68 @@ function myBookings() {
   return all.filter((b) => b.mine || b.learner === name || !b.learner);
 }
 
-/* ---------- threads ---------- */
+/* ---------- threads: one per person ----------
+   A conversation is a person, not a booking. If you have had three sessions
+   with the same tutor there is one thread, one message history and one place
+   the next session appears; the older sessions live inside it as history.
+
+   Messages are stored per booking (S.msgs[bookingId], and the messages table is
+   keyed the same way), so a person's thread is the merge of their bookings' rows
+   in date order. A new message is written into the session currently on the
+   table, or into the newest one if none is open. That keeps the database
+   unchanged while the reading surface behaves the way people expect. */
+function personKeyOf(name) {
+  return String(name || "unknown")
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, "-");
+}
+/* The booking this thread is about: the one still moving, else the newest. */
+function pfCurrentBooking(bookings) {
+  const live = bookings.filter((b) => !pfIsClosed(b) && !pfIs(b, ["Paid", "Completed"]));
+  const pick = (live.length ? live : bookings).slice().sort((x, y) => (y.ts || 0) - (x.ts || 0));
+  return pick[0] || null;
+}
 function myThreads() {
   const role = meRole();
+  const byPerson = new Map();
   const rows = [];
 
-  /* booking threads */
   myBookings().forEach((b) => {
     const t = (PF_TUTORS || []).find((x) => x.id === b.tutorId);
     if (!t) return;
-    const msgs = (S.msgs && S.msgs[b.id]) || [];
+    const name = role === "tutor" ? b.learner || "Learner" : t.name;
+    const key = role === "tutor" ? "n-" + personKeyOf(name) : "t-" + t.id;
+    if (!byPerson.has(key)) byPerson.set(key, { key, name, tutorId: t.id, tutor: t, bookings: [] });
+    byPerson.get(key).bookings.push(b);
+  });
+
+  byPerson.forEach((entry) => {
+    const bookings = entry.bookings.slice().sort((x, y) => (x.ts || 0) - (y.ts || 0));
+    const msgs = [];
+    bookings.forEach((b) => {
+      ((S.msgs && S.msgs[b.id]) || []).forEach((m) => msgs.push(Object.assign({ bookingId: b.id }, m)));
+    });
+    msgs.sort((x, y) => (x.ts || 0) - (y.ts || 0));
+    const current = pfCurrentBooking(bookings);
+    const mine = role === "tutor" ? "me" : "tutor";
     rows.push({
-      id: "b" + b.id,
-      kind: "booking",
-      bookingId: b.id,
-      tutorId: t.id,
-      name: role === "tutor" ? b.learner || "Learner" : t.name,
-      subject: b.subject || "Session",
-      meta: b.slot || "",
-      status: b.status || "Requested",
+      id: "p" + entry.key,
+      kind: "person",
+      key: entry.key,
+      name: entry.name,
+      tutorId: entry.tutorId,
+      tutor: entry.tutor,
+      bookings,
+      current,
+      bookingId: current ? current.id : "",
+      subject: current ? current.subject || "Session" : "Session",
+      meta: current ? current.slot || "" : "",
+      phase: current ? pfPhase(current) : "",
+      status: current ? pfPhase(current) : "",
       msgs,
-      unread: msgs.filter((m) => m.from === (role === "tutor" ? "me" : "tutor") && !m.read).length,
-      ts: msgs.length ? msgs[msgs.length - 1].ts : b.ts || 0
+      unread: msgs.filter((m) => m.from === mine && !m.read && m.from !== "sys").length,
+      ts: msgs.length ? msgs[msgs.length - 1].ts : (current && current.ts) || 0
     });
   });
 
@@ -78,7 +118,10 @@ function myThreads() {
         subject: th.subject || "Message from the team",
         meta: th.withRole === "tutor" ? "Tutor support" : "Learner support",
         status: "",
-        msgs: msgs,
+        phase: "",
+        bookings: [],
+        current: null,
+        msgs,
         unread: msgs.filter((m) => msgSide(m, "person") === "them" && !m.read).length,
         ts: msgs.length ? msgs[msgs.length - 1].ts : 0
       });
@@ -237,27 +280,55 @@ function submitReport(r) {
    the two panes take turns: the list, then the thread, with a back chip. */
 let PF_MS_OPEN = "";
 
+function msListSub() {
+  const unread = myUnread();
+  const n = myThreads().length;
+  /* the count is useful; "Nothing unread" is a sentence about nothing */
+  return [unread ? unread + " unread" : "", n + " conversation" + (n === 1 ? "" : "s")].filter(Boolean).join(" · ");
+}
 function msCountsHTML() {
   const unread = myUnread();
   const n = myThreads().length;
   return `<span class="chip ${unread ? "amber" : "green"}">${unread ? unread + " unread" : "All read"}</span>
     <span class="chip">${n} thread${n === 1 ? "" : "s"}</span>`;
 }
+/* A time you can read at a glance: the hour for today, a day or a date older. */
+function msWhen(ts) {
+  if (!ts) return "";
+  const d = new Date(ts);
+  const now = new Date();
+  const sameDay = d.toDateString() === now.toDateString();
+  if (sameDay) return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+  const yest = new Date(now.getTime() - 864e5);
+  if (d.toDateString() === yest.toDateString()) return "Yesterday";
+  return d.toLocaleDateString([], { day: "numeric", month: "short" });
+}
+/* One conversation in the rail: who it is with, what the session is doing, the
+   last line they wrote, and how long ago. */
+/* One row in the list, the way a messaging app draws it and not the way a
+   case file does: a face, a name, the last thing that was said, when, and a
+   count if it is waiting for you. The session this thread is about is on the
+   header of the conversation, where it belongs, not stapled to every row. */
 function msRowHTML(t) {
   const last = lastOf(t);
-  const when = last.ts ? new Date(last.ts).toLocaleDateString([], { day: "numeric", month: "short" }) : "";
   const label = t.kind === "team" ? "the PathFinder team" : t.name;
-  return `<article class="inbox-row ms-row${t.unread ? " unread" : ""}" data-thread-open="${esc(t.id)}" role="button" tabindex="0" aria-label="Open the conversation with ${esc(label)}">
-      <span class="inbox-av ms-av${t.kind === "team" ? " ms-av-team" : ""}">${t.kind === "team" ? ic("i-shield", "lg") : esc(initials(t.name))}</span>
-      <div class="inbox-mid">
-        <div class="inbox-top"><b>${esc(t.name)}</b>${t.kind === "team" ? '<span class="chip lav" style="font-size:9.5px">Team</span>' : ""}${t.unread ? `<span class="chip amber" style="font-size:9.5px">${t.unread} new</span>` : ""}</div>
-        <span class="inbox-sub">${esc(t.subject)}${t.meta ? " · " + esc(t.meta) : ""}</span>
-        <span class="inbox-last">${esc(pfChatPreview(last)).slice(0, 96)}</span>
-      </div>
-      <div class="inbox-acts">
-        <span class="ms-when">${esc(when)}</span>
-        <button class="btn btn-ghost btn-sm" data-report-row="${esc(t.id)}" aria-label="Report ${esc(label)}" title="Report">${ic("i-flag", "sm")}</button>
-      </div>
+  const n = Number(t.unread) || 0;
+  return `<article class="ms-row${n ? " unread" : ""}${PF_MS_OPEN === t.id ? " sel" : ""}" data-thread-open="${esc(
+    t.id
+  )}" role="button" tabindex="0" aria-label="Open the conversation with ${esc(label)}${n ? ", " + n + " unread" : ""}">
+      <span class="ms-av${t.kind === "team" ? " ms-av-team" : ""}">${
+        t.kind === "team" ? ic("i-shield", "sm") : esc(initials(t.name))
+      }</span>
+      <span class="ms-row-mid">
+        <span class="ms-row-top"><b>${esc(t.name)}</b><time class="ms-when">${esc(msWhen(last.ts))}</time></span>
+        <span class="ms-row-bottom">
+          <span class="ms-row-last">${esc(pfChatPreview(last)).slice(0, 120)}</span>
+          ${n ? `<span class="ms-badge" aria-hidden="true">${n > 99 ? "99+" : n}</span>` : ""}
+        </span>
+      </span>
+      <button class="ms-row-flag" data-report-row="${esc(t.id)}" type="button" aria-label="Report ${esc(
+        label
+      )}" title="Report ${esc(label)}">${ic("i-flag", "sm")}</button>
     </article>`;
 }
 function msRowsHTML() {
@@ -268,25 +339,37 @@ function msRowsHTML() {
 function msConvoHTML() {
   const role = meRole();
   const rows = myThreads();
+  const sess = role === "tutor" ? "tutor" : "learner";
   return `<div class="ms-empty">
-      ${ic("i-chat")}
-      <b>${rows.length ? "Pick a conversation" : "No messages yet"}</b>
-      <p>${rows.length ? "Your threads are on the left. A booking thread carries documents and links for the session; a team thread is support." : `A thread appears the moment you ${role === "tutor" ? "accept a learner's request" : "request a session"}, or when the PathFinder team writes to you.`}</p>
-      ${rows.length ? "" : `<button class="btn btn-lime" data-nav="${role === "tutor" ? "tutor-students" : "tutors"}">${role === "tutor" ? "See my students" : "Find a tutor"}</button>`}
+      <span class="ms-empty-ic">${ic("i-chat", "lg")}</span>
+      <b>${rows.length ? "Pick a conversation" : "No conversations yet"}</b>
+      <p>${
+        rows.length
+          ? `One conversation per person. Inside it you find the messages, any documents, and the ${sess === "tutor" ? "learner's" : "tutor's"} next session — a video call you join from there.`
+          : `A conversation starts the moment you ${role === "tutor" ? "accept a learner's request" : "ask a tutor for a session"}, or when the PathFinder team writes to you.`
+      }</p>
+      ${
+        rows.length
+          ? ""
+          : `<button class="btn btn-lime" data-nav="${role === "tutor" ? "tutor-students" : "tutors"}">${
+              role === "tutor" ? "See my students" : "Find a tutor"
+            }</button>`
+      }
     </div>`;
 }
 function inboxHTML() {
   const rows = myThreads();
-  const role = meRole();
   return `<div class="ms-wrap" id="msWrap">
       <section class="ms-list" aria-label="Conversations">
-        <div class="ms-list-head">
-          <b>Messages</b>
-          <span class="page-sub ms-counts">${msCountsHTML()}</span>
-        </div>
+        <header class="ms-list-head">
+          <div><b>Messages</b><span class="ms-list-sub">${msListSub()}</span></div>
+        </header>
         <label class="ms-search">${ic("i-search", "sm")}<input id="msSearch" placeholder="Search a person or a subject" aria-label="Search conversations" autocomplete="off"></label>
-        <div class="ms-rows" id="msRows">${rows.length ? rows.map(msRowHTML).join("") : `<p class="ms-hint" style="padding:16px 12px">No conversations yet.</p>`}</div>
-        <p class="ms-note">${ic("i-shield", "sm")} Filtered before sending — no phone numbers, chat-app links or abuse.</p>
+        <div class="ms-rows" id="msRows">${
+          rows.length
+            ? rows.map(msRowHTML).join("")
+            : `<p class="ms-hint"><span>${ic("i-chat", "sm")}</span> No conversations yet.</p>`
+        }</div>
       </section>
       <section class="ms-convo" id="msConvo" aria-label="Conversation">${msConvoHTML()}</section>
     </div>`;
@@ -338,7 +421,7 @@ function msReport(id) {
     kind: meRole() === "tutor" ? "learner" : "tutor",
     id: th.tutorId,
     name: th.name,
-    bookingId: th.bookingId
+    bookingId: th.current ? th.current.id : ""
   });
 }
 function msOpen(id) {
@@ -352,8 +435,8 @@ function msOpen(id) {
   if (vb) vb.classList.add("ms-reading");
   $$(".ms-row", document).forEach((r) => r.classList.toggle("sel", r.dataset.threadOpen === th.id));
   /* the thread marked itself read — refresh the counts and the row badges */
-  const counts = $(".ms-counts");
-  if (counts) counts.innerHTML = msCountsHTML();
+  const sub = $(".ms-list-sub");
+  if (sub) sub.textContent = msListSub();
   const rows = $("#msRows");
   if (rows) rows.innerHTML = msRowsHTML();
   $$(".ms-row").forEach((r) => r.classList.toggle("sel", r.dataset.threadOpen === th.id));
@@ -372,96 +455,177 @@ function msOpen(id) {
 function openMyThread(th) {
   if (!th) return;
   const host = $("#msConvo") ? "#msConvo" : undefined; /* undefined → the page itself */
-  if (th.kind === "booking") {
+  if (th.kind === "person") {
     const side = meRole() === "tutor" ? "tutor" : "learner";
-    (S.msgs[th.bookingId] || []).forEach((m) => {
+    const b = th.current || th.bookings[th.bookings.length - 1];
+    if (!b) return;
+    /* the thread is the person, so opening it reads everything they ever sent —
+       not only the rows that happen to belong to the session on the table */
+    (th.bookings || []).forEach((bk) => {
+      ((S.msgs && S.msgs[bk.id]) || []).forEach((m) => {
+        if (m.from === (side === "tutor" ? "me" : "tutor")) m.read = true;
+      });
+    });
+    th.msgs.forEach((m) => {
       if (m.from === (side === "tutor" ? "me" : "tutor")) m.read = true;
     });
     save();
-    return openChat(th.bookingId, side, host);
+    return openChat(b.id, side, host);
   }
   openTeamThread(th.threadId, host);
 }
-/* messages.html?b=<bookingId> or ?t=<threadId> opens straight into that thread,
-   so a "Chat" button anywhere in the app can point at the page itself. */
+/* messages.html?b=<bookingId> or ?p=<person> opens straight into that
+   conversation, so a "open the conversation" button anywhere in the app can
+   point at the page itself. A booking link finds the person who owns it — the
+   conversation is the person, the booking is just the session in it. */
 function msDeepLink() {
   try {
     const q = new URLSearchParams(location.search || "");
     const b = q.get("b");
     const t = q.get("t");
-    const id = b ? "b" + b : t ? "t" + t : "";
-    if (!id) return;
-    const th = myThreads().find((x) => String(x.id) === String(id));
-    if (th) msOpen(id);
+    const p = q.get("p");
+    const rows = myThreads();
+    let th = null;
+    if (b) th = rows.find((x) => (x.bookings || []).some((bk) => String(bk.id) === String(b)));
+    if (!th && p) th = rows.find((x) => x.key === p || x.id === "p" + p);
+    if (!th && t) th = rows.find((x) => String(x.id) === "t" + t);
+    if (th) msOpen(th.id);
   } catch (e) {
     /* no URL parsing in this environment — the list is still usable */
   }
 }
 
 /* ---------- scheduled sessions (the learner's side) ---------- */
-function sessionCards() {
+/* One session card. The card is a statement of where the session stands plus
+   one primary door — the call — and, underneath, the quiet things you might
+   want: the conversation, a new slot, a rating, a report. */
+function sessCardHTML(b) {
   const role = meRole();
-  return myBookings()
+  const t = (PF_TUTORS || []).find((x) => x.id === b.tutorId) || { name: b.tutor || "Tutor", rate: 450 };
+  const phase = pfPhase(b);
+  const tone = pfPhaseTone(phase);
+  const other = role === "tutor" ? b.learner || "Learner" : t.name;
+  const msgs = (S.msgs && S.msgs[b.id]) || [];
+  const unread = msgs.filter(
+    (m) => (role === "tutor" ? m.from === "me" : m.from === "tutor") && !m.read && m.from !== "sys"
+  ).length;
+  const review = (S.reviews || []).find((r) => r.bookingId === b.id);
+  const st = pfSessState(b);
+  const thread =
+    typeof urlFor === "function" ? urlFor(role === "tutor" ? "tutor-messages" : "messages", { b: b.id }) : "";
+  const call =
+    typeof urlFor === "function" ? urlFor("lesson", { b: b.id }) : "../lesson/index.html?b=" + encodeURIComponent(b.id);
+  const closed = pfIsClosed(b);
+
+  /* the one door */
+  const door = closed
+    ? `<a class="btn btn-ghost btn-sm" href="${thread}">${ic("i-chat", "sm")} Conversation</a>`
+    : st === "ended"
+      ? pfIsPaid(b)
+        ? `<button class="btn btn-ghost btn-sm" type="button" data-receipt="${b.id}">${ic(
+            "i-file",
+            "sm"
+          )} Open the receipt</button>`
+        : `<a class="btn btn-lime btn-sm" href="${call}">${ic("i-coins", "sm")} Agree the fee</a>`
+      : st === "running" || st === "overtime"
+        ? `<a class="btn btn-dark btn-sm" href="${call}">${ic("i-video", "sm")} Return to the call</a>`
+        : st === "idle" && pfSessCanStart(b)
+          ? `<a class="btn btn-lime btn-sm" href="${call}">${ic("i-video", "sm")} Join the call</a>`
+          : "";
+
+  return `<article class="sess-card" data-session="${b.id}">
+      <header class="sess-head">
+        <span class="sess-av">${role === "tutor" ? esc(initials(other)) : tutorAvatar(t, 38)}</span>
+        <div class="sess-who">
+          <div class="sess-title"><b>${esc(b.subject || "Session")}</b><span class="chip ${tone}">${esc(
+            pfPhaseWord(phase)
+          )}</span>
+            ${unread ? `<span class="chip lime">${unread} new</span>` : ""}</div>
+          <span class="sess-meta">${esc(other)} · ${esc(b.slot || "Slot TBC")} · ${esc(b.mode || "Online")}</span>
+        </div>
+        <span class="sess-rate">KES ${esc(typeof pfSessRate === "function" ? pfSessRate(b) : t.rate)}<small>/hr</small></span>
+      </header>
+      ${typeof pfSessStripHTML === "function" ? pfSessStripHTML(b, { door: false }) : ""}
+      ${
+        /* while the call runs the strip already says everything; the payment
+           line appears once there is a figure to settle */
+        typeof pfPayPanel === "function" && pfPhase(b) !== "Running" ? pfPayPanel(b) : ""
+      }
+      ${b.note ? `<p class="sess-note">${ic("i-file", "sm")} ${esc(b.note)}</p>` : ""}
+      <div class="tutor-actions">
+        ${door}
+        <a class="btn btn-ghost btn-sm" href="${thread}">${ic("i-chat", "sm")} ${unread ? "Reply" : "Conversation"}</a>
+        ${role === "tutor" && pfIs(b, "Requested") ? `<button class="btn btn-lime btn-sm" data-accept-here="${b.id}">${ic("i-check", "sm")} Accept</button>` : ""}
+        ${role === "student" && phase === "Requested" ? `<button class="btn btn-ghost btn-sm" data-resched="${b.id}">${ic("i-refresh", "sm")} Change slot</button>` : ""}
+        ${phase === "Completed" && role === "student" ? `<button class="btn btn-lime btn-sm" data-review="${b.id}">${ic("i-star", "sm")} ${review ? "Your rating: ★" + review.stars : "Leave a review"}</button>` : ""}
+        ${phase === "Paid" && role === "tutor" ? `<button class="btn btn-lime btn-sm" data-sess-complete="${b.id}">${ic("i-check", "sm")} Mark completed</button>` : ""}
+        <button class="btn btn-ghost btn-sm" data-sess-report="${b.id}">${ic("i-flag", "sm")} Report</button>
+      </div>
+    </article>`;
+}
+function sessionCards(list) {
+  return (
+    list ||
+    myBookings()
+      .slice()
+      .sort((a, b) => (b.ts || 0) - (a.ts || 0))
+  ).map(sessCardHTML);
+}
+/* Four groups, because a list of ten identical cards answers no question.
+   What is in the call right now, what is next, what is waiting on somebody,
+   and what is finished. */
+function sessionGroups() {
+  const all = myBookings()
     .slice()
-    .sort((a, b) => (b.ts || 0) - (a.ts || 0))
-    .map((b) => {
-      const t = (PF_TUTORS || []).find((x) => x.id === b.tutorId) || { name: b.tutor || "Tutor", rate: 450 };
-      const msgs = (S.msgs && S.msgs[b.id]) || [];
-      const unread = msgs.filter((m) => m.from === "tutor" && !m.read).length;
-      const review = (S.reviews || []).find((r) => r.bookingId === b.id);
-      const tone =
-        b.status === "Confirmed"
-          ? "green"
-          : b.status === "Declined"
-            ? "red"
-            : b.status === "Completed"
-              ? "lav"
-              : "amber";
-      return `<article class="sess-card">
-        <div class="sess-top">
-          <span class="inbox-av">${esc(initials(role === "tutor" ? b.learner || "L" : t.name))}</span>
-          <div style="flex:1;min-width:0">
-            <div class="inbox-top"><b>${esc(b.subject || "Session")}</b><span class="chip ${tone}" style="font-size:9.5px">${esc(b.status || "Requested")}</span>
-              ${unread ? `<span class="chip lime" style="font-size:9.5px">${unread} new</span>` : ""}</div>
-            <span class="inbox-sub">${role === "tutor" ? esc(b.learner || "Learner") : esc(t.name)} · ${esc(b.slot || "Slot TBC")} · ${esc(b.mode || "Online")}</span>
-          </div>
-        </div>
-        ${typeof pfPayPanel === "function" ? pfPayPanel(b) : ""}
-        ${b.note ? `<p class="tiny muted" style="margin-top:6px">“${esc(b.note)}”</p>` : ""}
-        <div class="tutor-actions">
-          <button class="btn btn-dark btn-sm" data-chat="${b.id}" data-side="${role === "tutor" ? "tutor" : "learner"}">${ic("i-chat", "sm")} ${unread ? "Reply" : "Chat"}</button>
-          ${b.status === "Declined" ? "" : `<a class="btn btn-ghost btn-sm" href="${urlFor("room", { b: b.id })}">${ic("i-pulse", "sm")} Open room</a>`}
-          ${role === "student" && b.status === "Requested" ? `<button class="btn btn-ghost btn-sm" data-resched="${b.id}">${ic("i-refresh", "sm")} Change slot</button>` : ""}
-          ${role === "student" && b.status === "Completed" ? `<button class="btn btn-lime btn-sm" data-review="${b.id}">${ic("i-star", "sm")} ${review ? "Your rating: ★" + review.stars : "Leave a review"}</button>` : ""}
-          <button class="btn btn-ghost btn-sm" data-sess-report="${b.id}">${ic("i-flag", "sm")} Report</button>
-        </div>
-      </article>`;
-    });
+    .sort((a, b) => (b.ts || 0) - (a.ts || 0));
+  const live = all.filter((b) => pfIs(b, "Running"));
+  const next = all.filter((b) => pfIs(b, "Confirmed") && !pfSessRunning(b));
+  const wait = all.filter((b) => pfIs(b, "Requested"));
+  const done = all.filter((b) => pfIs(b, ["Ended", "Paid", "Completed"]));
+  const closed = all.filter((b) => pfIsClosed(b));
+  return [
+    [
+      "live",
+      "In the call now",
+      live,
+      "The clock is running. Join the call to see it, extend it, or finish and settle."
+    ],
+    ["next", "Next up", next, "Agreed and waiting for the day. The clock starts when the first of you joins the call."],
+    ["wait", "Waiting", wait, "Not confirmed yet — the tutor sets the length when they accept."],
+    ["done", "Finished", done, "Sessions that ran. A fee is agreed and signed in the call; payment follows."],
+    ["closed", "Closed", closed, "Declined or cancelled. Nothing is due."]
+  ];
 }
 function renderMySessions() {
   const box = $("#sessionsBox");
   if (!box) return;
   const role = meRole();
   const all = myBookings();
-  const conf = all.filter((b) => b.status === "Confirmed").length;
-  const pend = all.filter((b) => !b.status || b.status === "Requested").length;
-  const done = all.filter((b) => b.status === "Completed").length;
-  const cards = sessionCards();
+  const conf = all.filter((b) => pfIs(b, ["Confirmed", "Running"])).length;
+  const pend = all.filter((b) => pfIs(b, "Requested")).length;
+  const done = all.filter((b) => pfIs(b, ["Paid", "Completed"])).length;
+  const groups = sessionGroups().filter((g) => g[2].length);
+  const total = all.length;
   box.innerHTML = `<div class="page-head">
-      <div><span class="eyebrow">${role === "tutor" ? "Teaching" : "Plan"}</span><h2 class="page-title">Scheduled sessions</h2>
-        <p class="page-sub"><span class="chip lime">${conf} confirmed</span><span class="chip amber">${pend} waiting</span><span class="chip">${done} completed</span></p></div>
-      <div class="page-acts"><button class="btn btn-lime btn-sm" data-nav="${role === "tutor" ? "tutor-students" : "tutors"}">${ic("i-cal", "sm")} ${role === "tutor" ? "Open requests" : "Book another session"}</button></div>
+      <div><span class="eyebrow">${role === "tutor" ? "Teaching" : "Plan"}</span><h2 class="page-title">Sessions &amp; calls</h2>
+        <p class="page-sub"><span class="chip lime">${conf} confirmed</span><span class="chip amber">${pend} waiting</span><span class="chip">${done} settled</span></p></div>
+      <div class="page-acts"><a class="btn btn-ghost btn-sm" href="${urlFor(role === "tutor" ? "tutor-messages" : "messages")}">${ic("i-chat", "sm")} Messages</a>
+        <button class="btn btn-lime btn-sm" data-nav="${role === "tutor" ? "tutor-students" : "tutors"}">${ic("i-cal", "sm")} ${role === "tutor" ? "Open requests" : "Book another session"}</button></div>
     </div>
-    <div class="alert-mock" style="margin-bottom:14px">${ic("i-info", "sm")} Slots are the weekly windows the tutor published, so “Sat · 9:00–11:00” means every Saturday. A confirmed session shows its published rate: ${
-      sb.enabled() && !(typeof PF_PAY !== "undefined" && PF_PAY.cfg && PF_PAY.cfg.configured === false)
-        ? "you pay it by M-Pesa from this page, and the receipt lands here"
-        : "nothing is charged on this deployment, and no prompt is sent"
-    }.</div>
+    <div class="alert-mock" style="margin-bottom:14px">${ic("i-video", "sm")} Every session is a video call. It opens in this browser — no install, works on a phone — and the clock starts when the first of you joins. Slots are the weekly windows the tutor published, so “Sat · 9:00–11:00” means every Saturday.</div>
     ${
-      cards.length
-        ? `<div class="sess-grid">${cards.join("")}</div>`
-        : `<div class="empty">${ic("i-cal")}<b style="display:block;color:var(--pine3);font-family:var(--font-d);margin-bottom:6px">No sessions yet</b>
-        <p class="small" style="max-width:420px;margin:0 auto 16px">${role === "tutor" ? "Accept a request and the session appears here." : "Request a session with a verified tutor and track it here."}</p>
+      total
+        ? groups
+            .map(
+              (g) => `<section class="sess-group" data-group="${g[0]}">
+          <div class="sec-head" style="margin-bottom:8px"><div><h3>${esc(g[1])}</h3><p class="tiny muted">${esc(g[3])}</p></div>
+            <span class="chip">${g[2].length}</span></div>
+          <div class="sess-grid">${sessionCards(g[2]).join("")}</div>
+        </section>`
+            )
+            .join("")
+        : `<div class="empty">${ic("i-video")}<b style="display:block;color:var(--pine3);font-family:var(--font-d);margin-bottom:6px">No sessions yet</b>
+        <p class="small" style="max-width:420px;margin:0 auto 16px">${role === "tutor" ? "Accept a request and the call opens here." : "Ask a verified tutor for a session and it appears here, ready to join on the day."}</p>
         <button class="btn btn-lime" data-nav="${role === "tutor" ? "tutor-students" : "tutors"}">${role === "tutor" ? "See requests" : "Find a tutor"}</button></div>`
     }`;
   wireSessionBox($("#sessionsBox"));
@@ -473,16 +637,28 @@ function renderMySessions() {
 function wireSessionBox(box) {
   if (!box) return;
   if (typeof pfPayWire === "function") pfPayWire(box);
-  $$("[data-chat]", box).forEach((b) =>
-    b.addEventListener("click", () => openChat(b.dataset.chat, b.dataset.side || "learner"))
-  );
-  $$("[data-sess-report]", box).forEach((b) =>
+  if (typeof pfSessWire === "function") pfSessWire(box);
+  /* one report flow for both directions, from any page that shows a session */
+  $$("[data-report], [data-sess-report]", box).forEach((b) =>
     b.addEventListener("click", () => {
-      const bk = S.bookings.find((x) => String(x.id) === String(b.dataset.sessReport));
+      const id = b.dataset.sessReport || b.dataset.report;
+      const bk = S.bookings.find((x) => String(x.id) === String(id));
       if (!bk) return;
       const t = (PF_TUTORS || []).find((x) => x.id === bk.tutorId);
       if (meRole() === "tutor") reportPersonModal({ kind: "learner", name: bk.learner || "Learner", bookingId: bk.id });
       else reportPersonModal({ kind: "tutor", id: bk.tutorId, name: t ? t.name : "Tutor", bookingId: bk.id });
+    })
+  );
+  $$("[data-resched]", box).forEach((b) => b.addEventListener("click", () => rescheduleModal(+b.dataset.resched)));
+  $$("[data-review]", box).forEach((b) => b.addEventListener("click", () => reviewModal(+b.dataset.review)));
+  $$("[data-sess-complete]", box).forEach((b) =>
+    b.addEventListener("click", () => {
+      const bk = (S.bookings || []).find((x) => String(x.id) === String(b.dataset.sessComplete));
+      if (!bk) return;
+      if (pfMove(bk, "Completed")) {
+        toast("Session completed", "i-check");
+        pfSessionPageRepaint();
+      }
     })
   );
 }
@@ -498,8 +674,127 @@ function myUnreadCount() {
 }
 function myConfirmedCount() {
   try {
-    return myBookings().filter((b) => b.status === "Confirmed").length;
+    return myBookings().filter((b) => pfIs(b, ["Confirmed", "Running"])).length;
   } catch (e) {
     return 0;
   }
+}
+
+/* After a shared modal changes a booking, whichever page is open repaints. */
+function pfSessionPageRepaint() {
+  /* renderTutors repaints whatever container this page uses, so it is asked
+     without a selector of its own */
+  if (typeof renderTutors === "function") renderTutors();
+  if (typeof renderMySessions === "function" && document.getElementById("sessionsBox")) renderMySessions();
+  if (typeof renderInbox === "function" && document.getElementById("inboxBox")) renderInbox();
+  if (typeof renderRoom === "function" && document.getElementById("roomBox")) renderRoom();
+}
+
+/* ---------- learner reviews + reschedule ----------
+   A review can only exist for a session the tutor marked complete, and it is
+   shown back to the learner (never merged into the tutor's published rating). */
+const reviewOf = (b) => (S.reviews || []).find((r) => String(r.bookingId) === String(b.id));
+
+function reviewModal(id) {
+  const b = S.bookings.find((x) => x.id === id);
+  const t = b && PF_TUTORS.find((x) => x.id === b.tutorId);
+  if (!b || !t) return;
+  if (b.status !== "Completed") {
+    toast("You can review a session once it is marked complete", "i-info");
+    return;
+  }
+  const prev = reviewOf(b);
+  openModal(`<div style="display:flex;gap:12px;align-items:center;margin-bottom:8px">${tutorAvatar(t, 44)}
+      <div style="flex:1;min-width:0"><h3 style="font-size:18px">How was the session?</h3><p class="tiny muted">${esc(b.subject)} · ${esc(t.name)} · ${esc(b.slot)}</p></div>
+      <button class="modal-x" data-close>${ic("i-x")}</button></div><div class="divider"></div>
+    <label class="flab">Your rating</label>
+    <div class="prog-chips" id="rvStars" style="margin-bottom:6px">${[1, 2, 3, 4, 5].map((n) => `<button class="quiz-opt${prev && prev.stars === n ? " sel" : ""}" data-star="${n}" aria-label="${n} star${n > 1 ? "s" : ""}">★ ${n}</button>`).join("")}</div>
+    <label class="flab" for="rvText" style="margin-top:10px">Anything other learners should know? (optional)</label>
+    <textarea class="input" id="rvText" rows="3" maxlength="200" placeholder="Was the explanation clear? Did they keep time?">${esc(prev ? prev.text : "")}</textarea>
+    <div class="alert-mock" style="margin-top:12px;font-size:12.5px">${ic("i-info", "sm")} Reviews are shown to you and kept on this device. They never include contact details, and ratings stay separate from the tutor's published score until a moderator reviews them.</div>
+    <div style="display:flex;gap:10px;margin-top:16px"><button class="btn btn-ghost" data-close>Cancel</button>
+      <button class="btn btn-lime" id="rvSave" style="margin-left:auto">${ic("i-check", "sm")} Save review</button></div>`);
+  let stars = prev ? prev.stars : 0;
+  $$("#rvStars [data-star]").forEach((btn) =>
+    btn.addEventListener("click", () => {
+      stars = +btn.dataset.star;
+      $$("#rvStars [data-star]").forEach((x) => x.classList.toggle("sel", x === btn));
+    })
+  );
+  $("#rvSave").addEventListener("click", () => {
+    if (!stars) {
+      toast("Pick a rating first", "i-info");
+      return;
+    }
+    S.reviews = (S.reviews || []).filter((r) => String(r.bookingId) !== String(b.id));
+    S.reviews.unshift({
+      id: "r" + Date.now(),
+      bookingId: b.id,
+      tutorId: b.tutorId,
+      stars,
+      text: $("#rvText").value.trim(),
+      ts: Date.now()
+    });
+    if (typeof push === "function") push("review", S.reviews[0]);
+    save();
+    closeModal();
+    pfSessionPageRepaint();
+    if (typeof addNote === "function")
+      addNote({
+        to: "tutor",
+        kind: "message",
+        from: "Learner review",
+        title: `${stars}★ review from ${b.learner || "a learner"}`,
+        body: ($("#rvText").value.trim() || "(no comment)") + " · " + b.subject,
+        link: "tspace"
+      });
+    toast("Review saved", "i-star");
+  });
+}
+
+function rescheduleModal(id) {
+  const b = S.bookings.find((x) => x.id === id);
+  const t = b && PF_TUTORS.find((x) => x.id === b.tutorId);
+  if (!b || !t) return;
+  const slots = t.slots || [];
+  openModal(`<div style="display:flex;gap:12px;align-items:center;margin-bottom:8px">${tutorAvatar(t, 44)}
+      <div style="flex:1;min-width:0"><h3 style="font-size:18px">Change the slot</h3><p class="tiny muted">${esc(b.subject)} · ${esc(t.name)}</p></div>
+      <button class="modal-x" data-close>${ic("i-x")}</button></div><div class="divider"></div>
+    <label class="flab">Pick another published slot</label>
+    <div class="prog-chips" id="rsSlots" style="margin-bottom:4px">${slots.map((s, i) => `<button class="quiz-opt${s.d === (b.slot || "").slice(0, 3) && i === 0 ? " sel" : ""}" data-rs="${i}">${esc(s.d)} · ${esc(s.t)}</button>`).join("")}</div>
+    <p class="tiny muted" style="margin-top:8px">Your request goes back to ${esc(t.name.split(" ")[0])} for approval. The chat and your note stay exactly as they are.</p>
+    <div style="display:flex;gap:10px;margin-top:16px"><button class="btn btn-ghost" data-close>Keep current slot</button>
+      <button class="btn btn-lime" id="rsSave" style="margin-left:auto">${ic("i-check", "sm")} Request change</button></div>`);
+  let pick = -1;
+  $$("#rsSlots [data-rs]").forEach((btn) =>
+    btn.addEventListener("click", () => {
+      pick = +btn.dataset.rs;
+      $$("#rsSlots [data-rs]").forEach((x) => x.classList.toggle("sel", x === btn));
+    })
+  );
+  $("#rsSave").addEventListener("click", () => {
+    if (pick < 0) {
+      toast("Pick a slot first", "i-info");
+      return;
+    }
+    const label = `${slots[pick].d} ${slots[pick].t}`;
+    b.slot = label;
+    b.status = "Requested";
+    b.ts = Date.now();
+    S.msgs[b.id] = S.msgs[b.id] || [];
+    S.msgs[b.id].push({ from: "me", text: `Could we move the session to ${label}?`, ts: Date.now() });
+    save();
+    closeModal();
+    pfSessionPageRepaint();
+    if (typeof addNote === "function")
+      addNote({
+        to: "tutor",
+        kind: "request",
+        from: "Learner · " + (b.learner || "Learner"),
+        title: "Slot change requested",
+        body: `${b.subject} · now ${label}. Approve or decline it in your workspace.`,
+        link: "tspace"
+      });
+    toast("Slot change requested", "i-refresh");
+  });
 }

@@ -42,7 +42,7 @@ jobs:
 
       - name: Syntax check every module
         run: |
-          for f in assets/js/*.js assets/js/pages/*.js tests/*.js tools/*.js tools/*.mjs sw.js; do
+          for f in assets/js/*.js assets/js/pages/*.js assets/js/lesson/*.js tests/*.js tools/*.js tools/*.mjs sw.js; do
             node --check "$f" || exit 1
           done
 
@@ -74,6 +74,23 @@ jobs:
 
       - name: M-Pesa from the page's side
         run: node tests/mpesa.test.js
+
+      - name: The session timer, start to payment
+        run: node tests/session.test.js
+
+      - name: The live lesson room (roles, media, board, clock, settlement, leave)
+        run: node tests/lesson.test.js
+
+      - name: How people talk (one thread per person, one room per session)
+        run: node tests/communication.test.js
+
+      - name: TSC verification, from upload to review
+        run: node tests/verification.test.js
+
+      - name: Light and dark on every page
+        run: |
+          python3 tools/theme_mirror.py --check
+          node tests/theme.test.js
 
       - uses: denoland/setup-deno@v2
         with:

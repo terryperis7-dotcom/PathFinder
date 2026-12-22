@@ -250,7 +250,7 @@ function renderTracker() {
         <div class="kpi-lab">Aggregate mean</div>
         <div class="kpi-num">${mean ? mean.toFixed(1) + "<small>%</small>" : "—"}</div>
         <div class="kpi-foot ${delta > 0 ? "good" : ""}">${traj.length > 1 ? `${delta >= 0 ? "+" : ""}${delta} pts against the score before it` : "The trend starts with your second score"}</div>
-        ${trackSpark(traj, "#7c5cff")}
+        ${trackSpark(traj, "#0e7357")}
       </div>
       <div class="card kpi">
         <div class="kpi-lab">${isKCSE() ? "Strongest cluster" : "Best-seven aggregate"}</div>

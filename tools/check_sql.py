@@ -131,11 +131,18 @@ for name, t in policies:
 # --- money: the browser must never be able to write it
 if "create table if not exists public.payments" not in schema:
     bad("public.payments is missing: a payment would have nowhere to land")
-for role in ("authenticated", "anon"):
-    if not re.search(r"revoke\s+insert,\s*update,\s*delete\s+on\s+public\.payments\s+from\s+" + role, schema):
-        bad(f"public.payments still lets {role} write rows; only the edge functions may")
-if re.search(r'create policy\s+"payment (create|insert|write)', schema):
-    bad("payments has a client write policy again; the edge functions own that table")
+if not re.search(r"revoke\s+insert,\s*update,\s*delete\s+on\s+public\.payments\s+from\s+anon", schema):
+    bad("public.payments still lets anon write rows; a signed-out visitor may never pay")
+if not re.search(r"revoke\s+update,\s*delete\s+on\s+public\.payments\s+from\s+authenticated", schema):
+    bad("public.payments still lets a signed-in browser update or delete a payment")
+# The one client insert is the demo simulator, and it is pinned to a demo row on
+# the learner's own ended session. Anything wider is a hole, not a feature.
+for m in re.finditer(r'create policy\s+"([^"]+)"\s+on\s+public\.payments\s+for\s+insert(.*?);', schema, re.S):
+    body = m.group(2)
+    if "mode = 'demo'" not in body or "learner_id = auth.uid()" not in body:
+        bad(f'insert policy "{m.group(1)}" on public.payments is wider than a demo row')
+if re.search(r'create policy\s+"payment demo insert"', schema) and "payments_guard" not in schema:
+    bad("a demo payment can be inserted without guard_payment() deciding the amount and the receipt")
 if not re.search(r"checkout_request_id\s+text\s+unique", schema):
     bad("payments.checkout_request_id must be unique, or a callback could match two rows")
 if not re.search(r"msisdn_masked", schema):

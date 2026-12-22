@@ -12,8 +12,9 @@ const path = require("path");
 const ROOT = __dirname + "/..";
 
 function inline(p) {
-  var dir = path.dirname(path.join(ROOT, p));
-  var h = fs.readFileSync(path.join(ROOT, p), "utf8").replace(/<link[^>]*fonts\.(googleapis|gstatic)[^>]*>/g, "");
+  var file = p.split("?")[0];
+  var dir = path.dirname(path.join(ROOT, file));
+  var h = fs.readFileSync(path.join(ROOT, file), "utf8").replace(/<link[^>]*fonts\.(googleapis|gstatic)[^>]*>/g, "");
   return h.replace(/<script src="([^"]+)"><\/script>/g, function (m, s) {
     return (
       "<script>" + fs.readFileSync(path.resolve(dir, s), "utf8").replace(/<\/script>/g, "<\\/script>") + "</script>"
@@ -155,6 +156,7 @@ const PAGES = [
   ["student/sessions.html", STU, STU_STATE],
   ["student/checkout.html", STU, STU_STATE],
   ["student/room.html", STU, ROOM_STATE],
+  ["lesson/index.html?b=7", STU, ROOM_STATE],
   ["student/tracker.html", STU, STU_STATE],
   ["student/profile.html", STU, STU_STATE],
   ["student/welcome.html", STU, STU_STATE],
@@ -172,6 +174,7 @@ const PAGES = [
   ["admin/dashboard.html", ADMIN, ADM_STATE],
   ["admin/requests.html", ADMIN, ADM_STATE],
   ["admin/sessions.html", ADMIN, ADM_STATE],
+  ["admin/payments.html", ADMIN, ADM_STATE],
   ["admin/messages.html", ADMIN, ADM_STATE],
   ["admin/users.html", ADMIN, ADM_STATE],
   ["admin/safety.html", ADMIN, ADM_STATE],
@@ -189,7 +192,11 @@ function run(page, sess, state) {
     });
     vc.on("error", (...a) => {
       const t = a.map(String).join(" ");
-      if (!/Not implemented/.test(t)) errs.push(t.slice(0, 140));
+      /* jsdom has no camera, microphone or WebRTC: media errors are the
+         environment talking, not the page. The call handles them with a banner
+         (tests/lesson.test.js covers that path). */
+      if (/Not implemented|enumerateDevices|getUserMedia|mediaDevices|AgoraRTCError/i.test(t)) return;
+      errs.push(t.slice(0, 140));
     });
     const dom = new JSDOM(inline(page), {
       runScripts: "dangerously",
@@ -206,7 +213,8 @@ function run(page, sess, state) {
         d = w.document;
       const els = [
         ...d.querySelectorAll(
-          "#viewBody button, #viewBody [data-adact], #adBox button, #adBox [data-adact], #tsBox button, #tutorBox button, #trackerBox button, #dashBox button"
+          "#viewBody button, #viewBody [data-adact], #adBox button, #adBox [data-adact], #tsBox button, #tutorBox button, #trackerBox button, #dashBox button, " +
+            "#lobbyScreen button, #liveScreen button, #endedScreen button, #checks button"
         )
       ];
       let clicked = 0;

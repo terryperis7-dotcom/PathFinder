@@ -11,9 +11,11 @@ const AD_TABS = [
   { k: "users", label: "Users & roles", short: "Users", icon: "i-users", page: "admin-users" },
   { k: "requests", label: "Requests", short: "Requests", icon: "i-cal", page: "admin-requests" },
   { k: "sessions", label: "Scheduled sessions", short: "Sessions", icon: "i-clock", page: "admin-sessions" },
+  { k: "payments", label: "Payments", short: "Payments", icon: "i-coins", page: "admin-payments" },
   { k: "messages", label: "Messaging", short: "Messages", icon: "i-chat", page: "admin-messages" },
   { k: "safety", label: "Safety", short: "Safety", icon: "i-flag", page: "admin-safety" },
   { k: "data", label: "Data audit", short: "Data", icon: "i-file", page: "admin-data" },
+  { k: "inst", label: "Institutions", short: "Schools", icon: "i-grid", page: "admin-institutions" },
   { k: "deploy", label: "Deployment", short: "Deploy", icon: "i-server", page: "admin-deployment" },
   { k: "dpa", label: "Data protection", short: "DPA", icon: "i-db", page: "admin-dpa" }
 ];
@@ -21,13 +23,24 @@ const AD_SECTION = {
   dash: ["Console overview", "What needs a human decision right now, counted from this device."],
   requests: ["Learning requests", "Reviewed before any contact detail reaches a tutor."],
   sessions: ["Scheduled sessions", "Every confirmed, requested and finished session across the pilot, in one diary."],
+  payments: [
+    "Payments",
+    "Every attempt, its receipt and how it settled. Read-only: money is reconciled in the M-Pesa portal."
+  ],
   messages: [
     "Messaging",
     "Moderated threads with learners and tutors. Contact details are blocked before they are saved."
   ],
-  users: ["Users & roles", "Roles are changed here, never self-assigned at sign-up."],
+  users: [
+    "Users & roles",
+    "A role is set at registration and is permanent — this page can ban an account, not promote it."
+  ],
   safety: ["Safety queue", "Learner reports first. Suspension is a decision, not an automatic ban."],
   data: ["Reference data audit", "What is loaded, what is stale, and where the official source lives."],
+  inst: [
+    "Institution directory",
+    "Edit the listings learners search: name, county, cut-off and photo. Shipped data stays one Reset away."
+  ],
   deploy: ["Deployment centre", "Live checks for this build plus the path to hosted auth."],
   dpa: ["Data protection", "Kenya Data Protection Act 2019 — posture, inventory and gaps."]
 };
@@ -36,7 +49,7 @@ const AD_SECTION = {
 const adTab = () => (AD_TABS.some((t) => t.k === S.adTab) ? S.adTab : "dash");
 const adBookings = () => (Array.isArray(S.bookings) ? S.bookings : []);
 const adReports = () => (Array.isArray(S.reports) ? S.reports : []);
-const adPending = () => adBookings().filter((b) => b.status === "Requested");
+const adPending = () => adBookings().filter((b) => pfIs(b, "Requested"));
 const adOpenReports = () => adReports().filter((r) => r.status === "open");
 const adResolved = () => adReports().filter((r) => r.status !== "open");
 const adSuspendedIds = () => Object.keys(S.suspended || {}).filter((k) => S.suspended[k]);
@@ -45,7 +58,7 @@ const adUnverified = () => PF_TUTORS.filter((t) => checksOf(t).filter(Boolean).l
 const adHref = (pageKey) => PF_ROOT + (URLS[pageKey] || "admin/dashboard.html");
 const adTabCount = (k) => {
   if (k === "requests") return adPending().length;
-  if (k === "sessions") return adBookings().filter((b) => b.status === "Confirmed").length;
+  if (k === "sessions") return adBookings().filter((b) => pfIs(b, ["Confirmed", "Running"])).length;
   if (k === "messages")
     return adThreads().filter((t) => t.msgs.some((m) => msgSide(m, "admin") === "them" && !m.read)).length;
   if (k === "safety") return adOpenReports().length;
@@ -144,8 +157,11 @@ const AD_FILTERS = {
     ["all", "All"],
     ["Requested", "Awaiting"],
     ["Confirmed", "Confirmed"],
+    ["Running", "Running"],
+    ["Ended", "Ended"],
+    ["Paid", "Paid"],
     ["Completed", "Completed"],
-    ["Declined", "Cancelled"]
+    ["Cancelled", "Cancelled"]
   ],
   safety: [
     ["all", "All"],
@@ -319,24 +335,16 @@ function adDash() {
     <div class="ac-panel">
       <div class="ac-sec" style="margin:0 0 6px"><div><h2 style="font-size:15px">What needs attention</h2><p>Real counts from this browser plus labelled demo data.</p></div><span class="chip ${live ? "green" : "amber"}" style="font-size:10px">${live ? "Live data" : "Local demo"}</span></div>
       <div class="ac-list">
-        <div class="ac-li"><span class="ac-dot ${pend ? "amber" : "green"}">${ic(pend ? "i-cal" : "i-check")}</span><div class="ac-mid"><b>Learning requests: ${pend}</b><span>Reviewed before contact details are shared.</span></div><a class="btn ${pend ? "btn-dark" : "btn-ghost"} btn-sm" href="${adHref("admin-requests")}">Review</a></div>
-        <div class="ac-li"><span class="ac-dot ${open ? "rose" : "green"}">${ic(open ? "i-flag" : "i-check")}</span><div class="ac-mid"><b>Open safety reports: ${open}</b><span>High-risk reports need a human decision.</span></div><a class="btn ${open ? "btn-danger" : "btn-ghost"} btn-sm" href="${adHref("admin-safety")}">Open</a></div>
-        <div class="ac-li"><span class="ac-dot ${app ? "amber" : "green"}">${ic(app ? "i-clock" : "i-check")}</span><div class="ac-mid"><b>Tutor applications: ${app}</b><span>Verify documents before any badge goes live.</span></div><a class="btn btn-ghost btn-sm" href="${adHref("admin-users")}">Verify</a></div>
-        <div class="ac-li"><span class="ac-dot sky">${ic("i-file")}</span><div class="ac-mid"><b>Reference data: ${PF_INST.length} listings</b><span>${PF_INST.filter((i) => Number(i.minPts) > 0).length} carry a cluster cut-off; the rest are directory entries with their county only. ${advisories} advisories.</span></div><a class="btn btn-ghost btn-sm" href="${adHref("admin-data")}">Audit</a></div>
-        <div class="ac-li"><span class="ac-dot amber">${ic("i-shield")}</span><div class="ac-mid"><b>Live verification flow</b><span>Not built yet. The demo must not claim otherwise. ${thin} tutor${thin === 1 ? "" : "s"} pending checks.</span></div><a class="btn btn-ghost btn-sm" href="${adHref("admin-deployment")}">Inspect</a></div>
+        <div class="ac-li"><span class="ac-dot ${pend ? "amber" : "green"}">${ic(pend ? "i-cal" : "i-check")}</span><div class="ac-mid"><b>Learning requests</b><span>${pend} awaiting a decision</span></div><a class="btn ${pend ? "btn-dark" : "btn-ghost"} btn-sm" href="${adHref("admin-requests")}">Review</a></div>
+        <div class="ac-li"><span class="ac-dot ${open ? "rose" : "green"}">${ic(open ? "i-flag" : "i-check")}</span><div class="ac-mid"><b>Safety reports</b><span>${open} open</span></div><a class="btn ${open ? "btn-danger" : "btn-ghost"} btn-sm" href="${adHref("admin-safety")}">Open</a></div>
+        <div class="ac-li"><span class="ac-dot ${app ? "amber" : "green"}">${ic(app ? "i-clock" : "i-check")}</span><div class="ac-mid"><b>Tutor applications</b><span>${app} to review</span></div><a class="btn btn-ghost btn-sm" href="${adHref("admin-users")}">Verify</a></div>
+        <div class="ac-li"><span class="ac-dot sky">${ic("i-file")}</span><div class="ac-mid"><b>Institution directory</b><span>${PF_INST.length} listings · ${Object.keys(S.instEdit || {}).length} edited · ${PF_INST.filter((i) => !i.photo).length} without a photo</span></div><a class="btn btn-ghost btn-sm" href="${adHref("admin-institutions")}">Edit</a></div>
+        <div class="ac-li"><span class="ac-dot amber">${ic("i-shield")}</span><div class="ac-mid"><b>Live verification</b><span>not built · ${thin} pending checks</span></div><a class="btn btn-ghost btn-sm" href="${adHref("admin-deployment")}">Inspect</a></div>
       </div>
       <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px">
         <button class="btn btn-ghost btn-sm" data-adact="seed-request">${ic("i-spark", "sm")} Seed request</button>
         <button class="btn btn-ghost btn-sm" data-adact="seed-report">${ic("i-flag", "sm")} Seed report</button>
         <a class="btn btn-ghost btn-sm" href="${adHref("admin-deployment")}">Deployment</a>
-      </div>
-    </div>
-    <div class="ac-panel"><h3>Honesty rules</h3>
-      <div class="ac-list">
-        <div class="ac-li"><span class="ac-dot green">${ic("i-check")}</span><div class="ac-mid"><b>A badge follows a record</b><span>No check is marked verified until a reviewer recorded it.</span></div></div>
-        <div class="ac-li"><span class="ac-dot green">${ic("i-check")}</span><div class="ac-mid"><b>Cut-offs stay indicative</b><span>Every score screen links out to KUCCPS.</span></div></div>
-        <div class="ac-li"><span class="ac-dot green">${ic("i-check")}</span><div class="ac-mid"><b>Demo data is labelled</b><span>Seeded rows carry DEMO so nobody mistakes them for real learners.</span></div></div>
-        <div class="ac-li"><span class="ac-dot green">${ic("i-check")}</span><div class="ac-mid"><b>No payment, ever</b><span>PathFinder takes no fee for placement, HEF or HELB.</span></div></div>
       </div>
     </div>
   </div>
@@ -356,15 +364,10 @@ function adRequestCard(b) {
   const tutor = PF_TUTORS.find((t) => t.id === b.tutorId);
   const shown = S.adReveal && S.adReveal[b.id];
   const contact = adContact(b);
-  const tone = b.status === "Confirmed" ? "conf" : b.status === "Declined" ? "dec" : "req";
-  const label =
-    b.status === "Confirmed"
-      ? "Confirmed"
-      : b.status === "Declined"
-        ? "Declined"
-        : b.status === "In review"
-          ? "In review"
-          : "Requested";
+  const phase = pfPhase(b);
+  const tone = phase === "Confirmed" ? "conf" : pfIsClosed(b) ? "dec" : "req";
+  /* "in review" is a flag on a request, so it is said next to the phase */
+  const label = pfIs(b, "Requested") && b.review ? "In review" : pfPhaseWord(phase);
   return `<article class="ac-req">
     <div class="ac-req-top">
       ${tutor ? tutorAvatar(tutor, 40) : `<span class="avatar" style="width:40px;height:40px;flex-basis:40px">${esc(initials(b.learner || "L"))}</span>`}
@@ -381,10 +384,10 @@ function adRequestCard(b) {
     <div style="margin-top:8px"><span class="ac-mask">${esc(shown ? contact : adMask(contact))}</span></div>
     <div class="ac-req-actions">
       ${
-        b.status === "Requested" || b.status === "In review"
+        pfIs(b, "Requested")
           ? `<button class="btn btn-dark btn-sm" data-adact="approve:${esc(String(b.id))}">${ic("i-check", "sm")} Approve match</button>
            <button class="btn btn-danger btn-sm" data-adact="decline:${esc(String(b.id))}">${ic("i-x", "sm")} Decline</button>
-           ${b.status === "Requested" ? `<button class="btn btn-ghost btn-sm" data-adact="review:${esc(String(b.id))}">${ic("i-clock", "sm")} Mark in review</button>` : ""}`
+           ${b.review ? "" : `<button class="btn btn-ghost btn-sm" data-adact="review:${esc(String(b.id))}">${ic("i-clock", "sm")} Mark in review</button>`}`
           : `<button class="btn btn-ghost btn-sm" data-adact="reopen:${esc(String(b.id))}">${ic("i-refresh", "sm")} Reopen</button>`
       }
       <button class="btn btn-ghost btn-sm" data-adact="reveal:${esc(String(b.id))}">${ic(shown ? "i-lock" : "i-search", "sm")} ${shown ? "Hide" : "Reveal"} contact</button>
@@ -394,11 +397,11 @@ function adRequestCard(b) {
 function adRequests() {
   const all = adBookings();
   const pend = adPending().length;
-  const conf = all.filter((b) => b.status === "Confirmed").length;
-  const dec = all.filter((b) => b.status === "Declined").length;
+  const conf = all.filter((b) => pfIs(b, ["Confirmed", "Running"])).length;
+  const dec = all.filter((b) => pfIs(b, "Declined")).length;
   const f = adFilter();
   const sorted = all
-    .filter((b) => f === "all" || (b.status || "Requested") === f)
+    .filter((b) => f === "all" || pfPhase(b) === f)
     .filter((b) =>
       adMatch([b.learner, b.subject, b.slot, b.mode, (PF_TUTORS.find((t) => t.id === b.tutorId) || {}).name].join(" "))
     )
@@ -412,13 +415,6 @@ function adRequests() {
   </div>
   <div class="alert-violet" style="margin-bottom:12px">${ic("i-lock", "sm")} <b>Contact details are admin-only.</b> Approving a match confirms a time; it does not hand the learner's number to the tutor. Reveal logs the action for you, and nothing is copied into a tutor view.</div>
   ${adFilterBar("requests")}
-  <div class="ac-panel" style="margin-bottom:12px"><h3>How a request moves</h3>
-    <div class="ac-list">
-      <div class="ac-li"><span class="ac-dot amber">1</span><div class="ac-mid"><b>Learner requests a session</b><span>Text is filtered for phone numbers, handles, links and abuse before it is saved.</span></div></div>
-      <div class="ac-li"><span class="ac-dot sky">2</span><div class="ac-mid"><b>This console reviews it</b><span>Check the reason, the mode and the learner's safety flags.</span></div></div>
-      <div class="ac-li"><span class="ac-dot green">3</span><div class="ac-mid"><b>Tutor gets the request without contact details</b><span>Accept or decline. A reviewer confirms the session time.</span></div></div>
-    </div>
-  </div>
   ${sorted.length ? sorted.map(adRequestCard).join("") : adEmpty(adQ() || f !== "all" ? "Nothing matches that filter" : "No learning requests yet", adQ() || f !== "all" ? "Clear the search or pick another status to see the rest of the queue." : "When a learner requests a session it lands here first. You can seed a labelled sample to test the flow.", `<button class="btn btn-ghost btn-sm" style="margin-top:10px" data-adact="seed-request">${ic("i-spark", "sm")} Add DEMO request</button>`)}
   <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px">
     <button class="btn btn-ghost btn-sm" data-adact="seed-request">${ic("i-spark", "sm")} Add DEMO request</button>
@@ -446,11 +442,20 @@ function adUsers() {
         <div class="avatar" style="width:36px;height:36px;flex-basis:36px;font-size:12px">${esc(initials(a.name))}</div>
         <div style="min-width:0"><b style="font-size:14px;display:block;color:var(--pine3)">${esc(a.name)}${self ? " (you)" : ""}</b><span class="tiny muted">${esc(a.email)}</span></div>
       </div></td>
-      <td><select class="input" data-role-for="${esc(a.id)}" style="height:40px;width:126px;font-size:13.5px" aria-label="Role for ${esc(a.name)}"${self ? " disabled" : ""}>${["student", "tutor", "admin"].map((r) => `<option${a.role === r ? " selected" : ""}>${r}</option>`).join("")}</select></td>
+      <td><span class="chip role-chip role-${esc(a.role)}" title="Set when the account was registered. Roles are permanent here.">${ic(a.role === "tutor" ? "i-shield" : a.role === "admin" ? "i-lock" : "i-users", "sm")} ${esc(a.role)}</span></td>
       <td class="small">${esc(a.county || "—")}</td>
       <td>${a.demo ? '<span class="chip demo">DEMO</span>' : a.suspended ? '<span class="chip red">suspended</span>' : `<span class="chip green">${a.live ? "live" : "real"}</span>`}</td>
       <td>${tutor ? `<span class="chip ${checks === 4 ? "green" : "amber"}" style="font-size:10.5px">${checks}/4 checks</span>` : '<span class="chip" style="font-size:10.5px">—</span>'}</td>
-      <td style="text-align:right;white-space:nowrap">${tutor ? `<button class="btn btn-ghost btn-sm" data-adact="verify:${esc(tutor.id)}">${ic("i-shield", "sm")} Verify</button> ` : ""}${self ? "" : `<button class="btn btn-danger btn-sm" data-adact="del:${esc(a.id)}">${a.live ? (a.suspended ? "Restore" : "Suspend") : "Remove"}</button>`}</td>
+      <td><div class="ac-acts">${
+        tutor
+          ? `<button class="btn btn-ghost btn-sm" data-adact="verify:${esc(tutor.id)}">${ic("i-shield", "sm")} Verify</button>`
+          : ""
+      }${
+        self
+          ? '<span class="tiny muted">This is you</span>'
+          : `<button class="btn btn-sm ${a.suspended ? "btn-ghost" : "act-ban"}" data-adact="ban:${esc(a.id)}" aria-pressed="${a.suspended ? "true" : "false"}">${ic(a.suspended ? "i-check" : "i-x", "sm")} ${a.suspended ? "Unban" : "Ban"}</button>` +
+            (a.live ? "" : `<button class="btn btn-ghost btn-sm" data-adact="del:${esc(a.id)}">Remove</button>`)
+      }</div></td>
     </tr>`;
       })
       .join("") ||
@@ -469,6 +474,7 @@ function adUsers() {
     <span class="chip" style="font-size:10.5px">${list.length} of ${ACCOUNTS.length} shown</span>
   </div>
   <div class="card" style="padding:8px 6px"><div class="table-scroll"><table class="tbl" style="min-width:760px"><thead><tr><th>User</th><th>Role</th><th>County</th><th>Status</th><th>Checks</th><th style="text-align:right">Actions</th></tr></thead><tbody>${rows}</tbody></table></div></div>
+  <div class="ac-note" style="margin-top:10px">${ic("i-lock", "sm")}<span><b>Roles are permanent.</b> A learner who wants to tutor, or a tutor who wants to learn, registers again in that role. Nothing on this page can promote, demote or self-assign a role — which is the point, because a role is what unlocks the data behind it. What you can do here is <b>ban</b> an account so it cannot sign in or send anything; the ban is logged and can be lifted.</span></div>
   ${
     S.tutorApp
       ? `<div class="card" style="margin-top:14px"><h3 style="font-size:16px;margin-bottom:6px">Tutor application queue</h3>
@@ -489,18 +495,21 @@ function adUsers() {
   }
   <div class="ac-grid" style="margin-top:12px">
     <div class="ac-panel"><h3>Tutor verification states</h3>
-      <div class="ac-list">${PF_TUTORS.map((t) => {
-        const c = checksOf(t).filter(Boolean).length;
-        const dn = Object.keys((S.verifyDocs || {})[t.id] || {}).length;
-        return `<div class="ac-li"><span class="ac-dot ${c === 4 ? "green" : "amber"}">${ic("i-shield")}</span><div class="ac-mid"><b>${esc(t.name)}${dn ? ` <span class="chip ${dn >= 4 ? "lime" : "lav"}" style="font-size:9.5px">${dn} doc${dn > 1 ? "s" : ""}</span>` : ""}</b><span>${c}/4 checks · ${c === 4 ? "badge live for learners" : "learners see pending"}
+      <div class="ac-list">${adTutorList()
+        .map((t) => {
+          const c = checksOf(t).filter(Boolean).length;
+          const dn = Object.keys((S.verifyDocs || {})[t.id] || {}).length;
+          const st = verifyStatus(t);
+          return `<div class="ac-li"><span class="ac-dot ${st.tone === "green" ? "green" : "amber"}">${ic("i-shield")}</span><div class="ac-mid"><b>${esc(t.name)}${t.fromSubmission ? ' <span class="chip demo" style="font-size:9.5px">SIGNED UP HERE</span>' : ""}${dn ? ` <span class="chip ${dn >= 4 ? "lime" : "lav"}" style="font-size:9.5px">${dn} doc${dn > 1 ? "s" : ""}</span>` : ""}${st.word ? ` <span class="chip ${st.tone}" style="font-size:9.5px">${st.word}</span>` : ""}</b><span>${c}/4 checks · ${c === 4 ? "badge live for learners" : "learners see pending"}${st.at ? " · review closed " + esc(adWhen(st.at)) : ""}
           ${docsAwaiting(t.id) ? " · " + docsAwaiting(t.id) + " document" + (docsAwaiting(t.id) > 1 ? "s" : "") + " awaiting your review" : ""}</span></div><button class="btn btn-ghost btn-sm" data-adact="verify:${esc(t.id)}">Open</button></div>`;
-      }).join("")}</div>
+        })
+        .join("")}</div>
     </div>
     <div class="ac-panel"><h3>Role rules</h3>
       <div class="ac-list">
         <div class="ac-li"><span class="ac-dot green">${ic("i-check")}</span><div class="ac-mid"><b>Sign-up can only create a learner</b><span>Tutor is a reviewed pilot role; admin is assigned in the database.</span></div></div>
-        <div class="ac-li"><span class="ac-dot green">${ic("i-check")}</span><div class="ac-mid"><b>You cannot edit your own row</b><span>Ends accidental lock-out during a pilot.</span></div></div>
-        <div class="ac-li"><span class="ac-dot amber">${ic("i-info")}</span><div class="ac-mid"><b>Removal needs two taps</b><span>The first tap arms the button for 2.5 seconds.</span></div></div>
+        <div class="ac-li"><span class="ac-dot green">${ic("i-check")}</span><div class="ac-mid"><b>A role never changes here</b><span>Permanent at registration — no opinion, no mistake, no lock-out.</span></div></div>
+        <div class="ac-li"><span class="ac-dot amber">${ic("i-info")}</span><div class="ac-mid"><b>Banning is one tap and logged</b><span>A ban closes sign-in and sending; a second tap lifts it. Removing a demo account still arms for 2.5 seconds.</span></div></div>
         <div class="ac-li"><span class="ac-dot sky">${ic("i-db")}</span><div class="ac-mid"><b>Supabase mode</b><span>Roles live in <code>profiles.role</code> behind RLS and <code>is_admin()</code>.</span></div></div>
       </div>
     </div>
@@ -525,7 +534,7 @@ function adDocsTable() {
   return `<div class="table-scroll"><table class="tbl" style="min-width:640px"><thead><tr><th>Tutor</th><th>Check</th><th>File</th><th>Uploaded</th><th>Status</th><th style="text-align:right">Review</th></tr></thead><tbody>
     ${docs
       .map((d) => {
-        const t = PF_TUTORS.find((x) => x.id === d.tutorId) || { name: d.tutorId };
+        const t = adFindTutor(d.tutorId) || { name: d.ownerName || d.tutorId };
         const tone = d.status === "checked" ? "green" : d.status === "rejected" ? "red" : "amber";
         const label = d.status === "checked" ? "Checked" : d.status === "rejected" ? "Sent back" : "Awaiting review";
         return `<tr>
@@ -782,6 +791,191 @@ function adData() {
   </div>`;
 }
 
+/* ---------- the institution directory, as an editor ----------
+   The same 86 rows a learner searches, with the four fields that go stale
+   (name, county, cut-off, fee band) and the one that is simply missing on most
+   of them (a photo). Edits live in S.instEdit and are applied on read by
+   pfInstRows(), so the shipped dataset is never rewritten and Reset is exact. */
+const instSrc = (src) =>
+  /^(data:|https?:|\/\/)/.test(src) ? src : (typeof PF_ROOT === "string" ? PF_ROOT : "../") + src;
+const AD_INST_TYPES = ["Public University", "Private University", "Technical College", "TVET College", "College"];
+function adInstRows() {
+  return pfInstRows()
+    .slice()
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+function adInstFiltered() {
+  const q = (AD_INST.q || "").trim().toLowerCase();
+  const c = AD_INST.county || "";
+  const only = AD_INST.only;
+  return adInstRows().filter((i) => {
+    if (c && i.region !== c) return false;
+    if (only === "edited" && !(S.instEdit || {})[i.id]) return false;
+    if (only === "nophoto" && i.photo) return false;
+    if (only === "nocut" && Number(i.minPts) > 0) return false;
+    if (!q) return true;
+    return (i.name + " " + i.code + " " + i.region + " " + i.field + " " + (i.town || "")).toLowerCase().includes(q);
+  });
+}
+const AD_INST = { q: "", county: "", only: "" };
+function adInstitutions() {
+  const all = adInstRows();
+  const ed = S.instEdit || {};
+  const edited = Object.keys(ed).length;
+  const withPhoto = all.filter((i) => i.photo).length;
+  const noCut = all.filter((i) => !(Number(i.minPts) > 0)).length;
+  const rows = adInstFiltered();
+  const counties = [...new Set(all.map((i) => i.region).filter(Boolean))].sort();
+  const missing = all.filter((i) => !i.photo).length;
+  return `${adSection("inst")}
+  <div class="ac-kpis">
+    ${adKpi(all.length, "Listings", "one row per campus entry")}
+    ${adKpi(edited, "Edited here", edited ? "on top of the shipped data" : "shipped data only", edited ? "warn" : "good")}
+    ${adKpi(withPhoto + "/" + all.length, "With a photo", missing ? missing + " still drawn" : "all covered", missing ? "warn" : "good")}
+    ${adKpi(noCut, "Directory only", "no cluster cut-off", noCut ? "" : "good")}
+  </div>
+  <div class="ac-panel">
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px">
+      <input id="instQ" class="field" style="flex:1 1 220px;min-width:180px" placeholder="Search name, code, county, course…" aria-label="Search institutions" value="${esc(AD_INST.q)}" data-instq>
+      <select id="instCounty" class="field" style="flex:0 1 180px" aria-label="Filter by county" data-instc>
+        <option value="">All counties</option>
+        ${counties.map((c) => `<option value="${esc(c)}"${AD_INST.county === c ? " selected" : ""}>${esc(c)}</option>`).join("")}
+      </select>
+      <div class="segchips" role="group" aria-label="Filter listings">
+        ${[
+          ["", "All"],
+          ["nophoto", "No photo"],
+          ["nocut", "No cut-off"],
+          ["edited", "Edited"]
+        ]
+          .map(
+            ([k, label]) =>
+              `<button class="chip ${AD_INST.only === k ? "green" : ""}" data-instonly="${k}">${label}</button>`
+          )
+          .join("")}
+      </div>
+    </div>
+    <p class="tiny muted" style="margin-bottom:10px">${rows.length} of ${all.length} shown${edited ? ` · ${edited} edited on this device` : ""}</p>
+    <div class="ac-list">
+      ${
+        rows.length
+          ? rows
+              .map((i) => {
+                const isEd = Boolean(ed[i.id]);
+                const thumb = i.photo
+                  ? `<img src="${esc(instSrc(i.photo))}" alt="" style="width:52px;height:36px;object-fit:cover;border-radius:8px;flex:0 0 auto">`
+                  : `<span class="ac-dot sky" style="flex:0 0 auto">${ic("i-grid", "sm")}</span>`;
+                return `<div class="ac-li" data-instrow="${esc(i.id)}">${thumb}
+                  <div class="ac-mid"><b>${esc(i.name)}${isEd ? ' <span class="chip amber" style="font-size:9.5px">EDITED</span>' : ""}${i.photo ? "" : ' <span class="chip" style="font-size:9.5px">NO PHOTO</span>'}</b>
+                    <span>${esc(i.code)} · ${esc(i.type)} · ${esc(i.region)}${i.town ? " (" + esc(i.town) + ")" : ""} · ${Number(i.minPts) > 0 ? "cut-off " + esc(String(i.minPts)) : "directory only"} · ${esc(i.fees || "")}</span></div>
+                  <div style="display:flex;gap:6px;flex:0 0 auto">
+                    ${isEd ? `<button class="btn btn-ghost btn-sm" data-instreset="${esc(i.id)}" title="Restore the shipped row">${ic("i-refresh", "sm")} Reset</button>` : ""}
+                    <button class="btn btn-line btn-sm" data-insted="${esc(i.id)}">${ic("i-file", "sm")} Edit</button>
+                  </div></div>`;
+              })
+              .join("")
+          : `<div class="ac-empty">${ic("i-search")}<b>Nothing matches</b><p>Clear the search or pick another county.</p></div>`
+      }
+    </div>
+  </div>`;
+}
+
+/* the editor: seven fields, a photo, and the two exits */
+function openInstEditor(id) {
+  const src = PF_INST.find((x) => x.id === id);
+  if (!src) return;
+  const cur = Object.assign({}, src, (S.instEdit || {})[id] || {});
+  const F = (label, key, extra) =>
+    `<label style="display:block;margin-bottom:10px"><span class="tiny muted" style="display:block;margin-bottom:4px">${label}</span>
+       <input class="field" style="width:100%" data-instf="${key}" value="${esc(String(cur[key] == null ? "" : cur[key]))}"${extra || ""}></label>`;
+  openModal(`<div style="display:flex;align-items:center;gap:12px;margin-bottom:10px">
+      <span class="tile lav">${ic("i-grid", "lg")}</span>
+      <div style="flex:1;min-width:0"><h3 style="font-size:18px">${esc(cur.name)}</h3>
+        <p class="tiny muted">Listing <b>${esc(id)}</b> — changes show in the learner directory immediately.</p></div>
+      <button class="modal-x" data-close>${ic("i-x")}</button></div>
+    <div class="grid g2" style="gap:10px">
+      <div>${F("Name", "name")}${F("Short code", "code")}
+        <label style="display:block;margin-bottom:10px"><span class="tiny muted" style="display:block;margin-bottom:4px">Type</span>
+          <select class="field" style="width:100%" data-instf="type">${[...new Set([...AD_INST_TYPES, cur.type])]
+            .filter(Boolean)
+            .map((t) => `<option${t === cur.type ? " selected" : ""}>${esc(t)}</option>`)
+            .join("")}</select></label>
+        ${F("County", "region")}${F("Town or campus", "town")}</div>
+      <div>${F("Strongest field", "field")}
+        ${F("Cluster cut-off (blank = directory only)", "minPts", ' inputmode="numeric"')}
+        ${F("Fee band", "fees")}${F("Cut-off note", "cutoff")}</div>
+    </div>
+    <div style="display:flex;gap:12px;align-items:center;margin-top:4px;padding:10px;border:1px solid var(--hairline);border-radius:12px">
+      ${
+        cur.photo
+          ? `<img id="instPrev" src="${esc(instSrc(cur.photo))}" alt="Current photo for ${esc(cur.name)}" style="width:104px;height:72px;object-fit:cover;border-radius:10px">`
+          : `<span id="instPrev" class="ac-dot sky" style="width:104px;height:72px;border-radius:10px;flex:0 0 auto">${ic("i-grid")}</span>`
+      }
+      <div style="flex:1;min-width:0"><b style="font-size:13.5px">Campus photo</b>
+        <p class="tiny muted" style="margin:4px 0 8px">${cur.photo ? "Shown as a 132px band on the card." : "No photo yet — the card draws a coloured band instead."}</p>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">
+          <button class="btn btn-line btn-sm" data-instphoto>${ic("i-upload", "sm")} Upload</button>
+          ${cur.photo ? `<button class="btn btn-ghost btn-sm" data-instnophoto>${ic("i-x", "sm")} Remove</button>` : ""}
+        </div>
+        <input type="file" accept="image/*" id="instFile" hidden>
+      </div>
+    </div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px">
+      <button class="btn btn-ghost btn-sm" data-close>Cancel</button>
+      <button class="btn btn-dark btn-sm" data-instsave="${esc(id)}">${ic("i-check", "sm")} Save listing</button>
+    </div>`);
+
+  /* the photo arrives as a data URL and is stored the same way the verification
+     documents are: on this device, never sent anywhere */
+  const file = $("#instFile");
+  const up = $("#modalBox [data-instphoto]");
+  if (up && file) up.addEventListener("click", () => file.click());
+  if (file)
+    file.addEventListener("change", () => {
+      const f = file.files && file.files[0];
+      if (!f) return;
+      if (!/^image\//.test(f.type)) return toast("Choose an image file", "i-x", true);
+      const r = new FileReader();
+      r.onload = () => {
+        S.instEdit = S.instEdit || {};
+        S.instEdit[id] = Object.assign({}, S.instEdit[id] || {}, { photo: String(r.result) });
+        save();
+        closeModal();
+        renderAdmin();
+        toast("Photo added", "i-check");
+      };
+      r.readAsDataURL(f);
+    });
+  const rm = $("#modalBox [data-instnophoto]");
+  if (rm)
+    rm.addEventListener("click", () => {
+      S.instEdit = S.instEdit || {};
+      S.instEdit[id] = Object.assign({}, S.instEdit[id] || {}, { photo: "" });
+      save();
+      closeModal();
+      renderAdmin();
+      toast("Photo removed", "i-x");
+    });
+  const sv = $("#modalBox [data-instsave]");
+  if (sv)
+    sv.addEventListener("click", () => {
+      const next = {};
+      $$("[data-instf]", $("#modalBox")).forEach((el) => {
+        const k = el.dataset.instf;
+        const v = el.value.trim();
+        next[k] = k === "minPts" ? (v === "" ? 0 : Number(v) || 0) : v;
+      });
+      if (!next.name) return toast("A listing needs a name", "i-x", true);
+      S.instEdit = S.instEdit || {};
+      S.instEdit[id] = next;
+      save();
+      adLog("Edited institution listing", next.name, "amber");
+      closeModal();
+      renderAdmin();
+      toast("Listing saved — the directory is already showing it", "i-check");
+    });
+}
+
 /* ---------- deployment ---------- */
 function adDeployRows() {
   const rows = [];
@@ -799,7 +993,7 @@ function adDeployRows() {
     "Installable on Android and iOS.",
     true
   );
-  chk(!!document.querySelector('meta[name="theme-color"]'), "Theme colour declared", "Matches the violet brand bar.");
+  chk(!!document.querySelector('meta[name="theme-color"]'), "Theme colour declared", "Matches the green brand bar.");
   chk(
     sb.enabled(),
     "Supabase keys configured",
@@ -931,6 +1125,210 @@ function adSignals() {
    One panel that answers the only two questions worth asking: can this deployment
    take money, and where is the record of what it took? The answer comes from the
    mpesa-config function, so the console cannot claim a paybill it does not have. */
+/* ---------- payments ----------
+   The ledger. Read-only on purpose: a refund is done in the M-Pesa portal and
+   noted by hand, because a button here could not move money back. Rows come
+   from two places and look the same:
+     · this device — S.payments, written by the simulator (and by any payment
+       started in the app)
+     · the database — public.payments, read with the admin's own token
+   Every row carries the mode, so a DEMO receipt can never be mistaken for a
+   real one. */
+const AD_PAY_FILTER = { mode: "all", status: "all", q: "" };
+
+async function adPaymentsLoad() {
+  if (!sb.live()) {
+    window.__adPay = { live: false, rows: [] };
+    return window.__adPay;
+  }
+  try {
+    const rows = await sb.select(
+      "payments?select=id,booking_id,amount_kes,fee_kes,status,mode,msisdn_masked,mpesa_receipt,result_desc,created_at&order=created_at.desc&limit=200"
+    );
+    window.__adPay = { live: true, rows: rows || [] };
+  } catch (e) {
+    window.__adPay = { live: false, rows: [], failed: true };
+  }
+  return window.__adPay;
+}
+
+/* One shape for both sources. `at` is a timestamp; `who` is a name when this
+   device knows it, otherwise the learner id from the row. */
+function adPayRows() {
+  const local = (Array.isArray(S.payments) ? S.payments : []).map((r) => {
+    const b = adBookings().find((x) => String(x.id) === String(r.bookingId)) || {};
+    return {
+      id: r.id,
+      bookingId: r.bookingId,
+      learner: r.learner || b.learner || "Learner",
+      tutor: r.tutor || "",
+      subject: r.subject || b.subject || "Session",
+      amount: Math.round(Number(r.amount) || 0),
+      status: r.status || "success",
+      mode: r.mode || "demo",
+      masked: r.masked || "",
+      receipt: r.receipt || "",
+      at: r.ts || Date.now(),
+      minutes: r.minutes || 0,
+      source: "device"
+    };
+  });
+  const server = ((window.__adPay && window.__adPay.rows) || []).map((r) => ({
+    id: r.id,
+    bookingId: r.booking_id,
+    learner: r.learner_id ? "Learner " + String(r.learner_id).slice(0, 6) : "Learner",
+    tutor: "",
+    subject: "Session #" + r.booking_id,
+    amount: Math.round(Number(r.amount_kes) || 0),
+    status: r.status || "pending",
+    mode: r.mode || "mpesa",
+    masked: r.msisdn_masked || "",
+    receipt: r.mpesa_receipt || "",
+    at: r.created_at ? Date.parse(r.created_at) : Date.now(),
+    minutes: 0,
+    source: "database"
+  }));
+  /* the same payment can be on both: the device row wins, it carries the name */
+  const seen = {};
+  local.forEach((r) => {
+    seen[String(r.bookingId) + ":" + (r.receipt || "")] = true;
+  });
+  const merged = local.concat(server.filter((r) => !seen[String(r.bookingId) + ":" + (r.receipt || "")]));
+  return merged.sort((a, b) => (b.at || 0) - (a.at || 0));
+}
+
+function adPayShown() {
+  const q = String(AD_PAY_FILTER.q || "").toLowerCase();
+  return adPayRows().filter((r) => {
+    if (AD_PAY_FILTER.mode !== "all" && r.mode !== AD_PAY_FILTER.mode) return false;
+    if (AD_PAY_FILTER.status !== "all" && r.status !== AD_PAY_FILTER.status) return false;
+    if (!q) return true;
+    return [r.learner, r.tutor, r.subject, r.receipt, r.masked].join(" ").toLowerCase().indexOf(q) !== -1;
+  });
+}
+
+function adPayTotals(rows) {
+  const ok = rows.filter((r) => r.status === "success");
+  const sum = (list) => list.reduce((a, r) => a + r.amount, 0);
+  return {
+    count: rows.length,
+    paid: ok.length,
+    kes: sum(ok.filter((r) => r.mode === "mpesa")),
+    demo: sum(ok.filter((r) => r.mode === "demo")),
+    failed: rows.filter((r) => r.status !== "success" && r.status !== "pending").length
+  };
+}
+
+function adPayFilterBar() {
+  const sel = (key, label, opts) =>
+    `<label class="flab" style="margin:0">${esc(label)}
+      <select class="input" data-payfilter="${key}" style="margin-top:4px">
+        ${opts.map(([v, t]) => `<option value="${esc(v)}"${AD_PAY_FILTER[key] === v ? " selected" : ""}>${esc(t)}</option>`).join("")}
+      </select></label>`;
+  return `<div class="ac-panel" style="margin-bottom:10px">
+    <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">
+      ${sel("mode", "How it was paid", [
+        ["all", "Any mode"],
+        ["mpesa", "M-Pesa"],
+        ["demo", "Demo"]
+      ])}
+      ${sel("status", "Status", [
+        ["all", "Any status"],
+        ["success", "Success"],
+        ["pending", "Pending"],
+        ["failed", "Failed"],
+        ["cancelled", "Cancelled"]
+      ])}
+      <label class="flab" style="margin:0;flex:1;min-width:160px">Search
+        <input class="input" id="paySearch" style="margin-top:4px" placeholder="Learner, tutor, receipt, phone" value="${esc(AD_PAY_FILTER.q)}" />
+      </label>
+    </div>
+  </div>`;
+}
+
+function adPayments() {
+  const rows = adPayShown();
+  const t = adPayTotals(rows);
+  const money = (n) => "KES " + Number(n || 0).toLocaleString("en-KE");
+  const d = window.__adPay;
+  const note = !sb.enabled()
+    ? "This device only: no Supabase, so the ledger below is what the simulator wrote here."
+    : !sb.live()
+      ? "This device only: you are signed in on the device, not to Supabase, so nothing has been read from public.payments."
+      : d && d.live
+        ? "Read from public.payments with your admin token, plus anything this device recorded."
+        : d && d.failed
+          ? "The database did not answer, so this is this device's ledger only."
+          : "Reading public.payments…";
+
+  const head = `${adSection("payments")}<div class="ac-panel" style="margin-bottom:10px">
+    <div class="ac-kpis">
+      ${adKpi(money(t.kes), "collected by M-Pesa", t.paid + " successful", "green")}
+      ${adKpi(money(t.demo), "demo receipts", "no money moved", "amber")}
+      ${adKpi(t.count, "attempts", t.failed ? t.failed + " did not settle" : "none failed")}
+    </div>
+    <p class="tiny muted" style="margin:8px 0 0">${esc(note)}</p>
+  </div>${adPayFilterBar()}`;
+
+  if (!rows.length)
+    return (
+      head +
+      adEmpty(
+        "No payments yet",
+        "A session appears here once it has ended and the learner has settled it — real M-Pesa, or the demo where Daraja is not configured."
+      )
+    );
+
+  const body = rows
+    .map((r) => {
+      const tone = r.status === "success" ? "green" : r.status === "pending" ? "amber" : "red";
+      const when = new Date(r.at).toLocaleString("en-GB", {
+        day: "numeric",
+        month: "short",
+        hour: "2-digit",
+        minute: "2-digit"
+      });
+      return `<div class="ac-li" data-payrow="${esc(String(r.id))}">
+        <span class="ac-dot ${tone}">${ic(r.status === "success" ? "i-check" : r.status === "pending" ? "i-clock" : "i-x")}</span>
+        <div class="ac-mid">
+          <b>${esc(r.subject)} · ${esc(money(r.amount))}</b>
+          <span class="pay-tags">
+            <span class="chip ${tone}" style="font-size:9.5px">${esc(r.status)}</span>
+            <span class="chip${r.mode === "demo" ? " demo" : ""}" style="font-size:9.5px">${r.mode === "demo" ? "DEMO" : "M-Pesa"}</span>
+            ${r.source === "device" ? `<span class="chip" style="font-size:9.5px">this device</span>` : ""}
+          </span>
+          <span>${esc(r.learner)}${r.tutor ? " → " + esc(r.tutor) : ""} · session #${esc(String(r.bookingId))}${r.minutes ? " · " + esc(String(r.minutes)) + " min" : ""} · ${esc(when)}</span>
+          <span>${r.receipt ? "receipt " + esc(r.receipt) : "no receipt"}${r.masked ? " · " + esc(r.masked) : ""}</span>
+        </div>
+      </div>`;
+    })
+    .join("");
+
+  const csv = () =>
+    adExport(
+      rows.map((r) => ({
+        when: new Date(r.at).toISOString(),
+        session: r.bookingId,
+        subject: r.subject,
+        learner: r.learner,
+        tutor: r.tutor,
+        amount_kes: r.amount,
+        status: r.status,
+        mode: r.mode,
+        receipt: r.receipt,
+        phone_masked: r.masked
+      })),
+      "pathfinder-payments.csv"
+    );
+
+  return `${head}
+    <div class="ac-panel">
+      <div class="ac-sec" style="margin-bottom:0"><div><h2>Ledger</h2><p>${rows.length} row${rows.length === 1 ? "" : "s"} · newest first. Nothing here can be edited: a refund happens in the M-Pesa portal.</p></div>
+        <button class="btn btn-ghost btn-sm" data-act="pay-export" type="button">${ic("i-download", "sm")} Export CSV</button></div>
+      <div class="ac-list">${body}</div>
+    </div>`;
+}
+
 function adMoney() {
   const cfg = (typeof PF_PAY !== "undefined" && PF_PAY.cfg) || null;
   const state = !sb.enabled()
@@ -1135,22 +1533,22 @@ const adDayOf = (b) => {
   const m = String((b && b.slot) || "").match(/^(Mon|Tue|Wed|Thu|Fri|Sat|Sun)/i);
   return m ? m[1].slice(0, 3).replace(/^./, (c) => c.toUpperCase()) : "";
 };
-const adFee = (b) => {
-  const t = PF_TUTORS.find((x) => x.id === b.tutorId) || {};
-  const rate = Math.min(600, Math.max(350, Number(t.rate) || 450));
-  return rate * 2;
-};
+/* What the session costs, by the same rule as everywhere else: the published
+   hourly rate applied to the minutes used, or to the agreed length if it has not
+   run yet. */
+const adFee = (b) => (typeof pfSessFee === "function" ? pfSessFee(b) : 0);
 function adSessions() {
   const all = adBookings();
-  const conf = all.filter((b) => b.status === "Confirmed");
-  const done = all.filter((b) => b.status === "Completed");
+  const conf = all.filter((b) => pfIs(b, ["Confirmed", "Running"]));
+  const done = all.filter((b) => pfIs(b, ["Paid", "Completed"]));
+  const unpaid = all.filter((b) => pfIs(b, "Ended"));
   const pend = adPending();
-  const fees = conf.concat(done).reduce((a, b) => a + adFee(b), 0);
+  const fees = all.reduce((a, b) => a + adFee(b), 0);
   const today = AD_DAY_ORDER[(new Date().getDay() + 6) % 7];
   const todayCount = conf.filter((b) => adDayOf(b) === today).length;
   const f = adFilter();
   const rows = all
-    .filter((b) => f === "all" || (b.status || "Requested") === f)
+    .filter((b) => f === "all" || pfPhase(b) === f)
     .filter((b) =>
       adMatch([b.learner, b.subject, b.slot, b.mode, (PF_TUTORS.find((t) => t.id === b.tutorId) || {}).name].join(" "))
     )
@@ -1178,10 +1576,11 @@ function adSessions() {
   <div class="ac-kpis">
     ${adKpi(conf.length, "Confirmed", todayCount ? todayCount + " on " + today : "None today", conf.length ? "good" : "")}
     ${adKpi(pend.length, "Awaiting approval", pend.length ? "Act on these" : "Clear", pend.length ? "warn" : "")}
-    ${adKpi(done.length, "Completed", done.length ? "In the ledger" : "None yet", "")}
-    ${adKpi("KES " + fees.toLocaleString(), "Booked value", "Rate × 2-hour slot", "")}
+    ${adKpi(done.length, "Paid or completed", done.length ? "In the ledger" : "None yet", "")}
+    ${adKpi(unpaid.length, "Awaiting payment", unpaid.length ? "Ended, unpaid" : "Nothing due", unpaid.length ? "warn" : "")}
+    ${adKpi("KES " + fees.toLocaleString(), "Session value", "Rate × minutes used", "")}
   </div>
-  <div class="alert-violet" style="margin-bottom:12px">${ic("i-info", "sm")} Slots are <b>recurring weekly windows</b> the tutor published (Sat 9:00–11:00 means every Saturday), so this diary shows the pattern of the pilot rather than dated calendar events. Fees are the published rate for a two-hour slot, capped to the KES 350–600 band.</div>
+  <div class="alert-violet" style="margin-bottom:12px">${ic("i-info", "sm")} Slots are <b>recurring weekly windows</b> the tutor published (Sat 9:00–11:00 means every Saturday), so this diary shows the pattern of the pilot rather than dated calendar events. Fees follow the minutes each session used, at the tutor's published hourly rate.</div>
   <div class="ac-panel" style="margin-bottom:12px"><div class="ac-panel-head"><h3>The week at a glance</h3><span class="tiny muted">Confirmed sessions only</span></div>
     <div class="diary">${diary}</div>
   </div>
@@ -1192,21 +1591,22 @@ function adSessions() {
         ? `<div class="table-scroll"><table class="tbl" style="min-width:720px"><thead><tr><th>Requested</th><th>Learner</th><th>Tutor</th><th>Subject</th><th>Slot</th><th>Status</th><th style="text-align:right">Actions</th></tr></thead><tbody>
           ${rows
             .map((b) => {
-              const st = b.status || "Requested";
-              const tone =
-                st === "Confirmed" ? "green" : st === "Completed" ? "lav" : st === "Declined" ? "red" : "amber";
+              const st = pfPhase(b);
+              const tone = pfPhaseTone(st);
               return `<tr>
                 <td class="tiny muted">${esc(adWhen(b.ts))}</td>
                 <td><b style="color:var(--pine3)">${esc(b.learner || "—")}</b>${b.demo ? ' <span class="chip demo">DEMO</span>' : ""}</td>
                 <td class="small">${esc((PF_TUTORS.find((t) => t.id === b.tutorId) || {}).name || "—")}</td>
                 <td class="small">${esc(b.subject || "—")}</td>
                 <td class="small">${esc(b.slot || "—")}<br><span class="tiny muted">${esc(b.mode || "")}</span></td>
-                <td><span class="chip ${tone}" style="font-size:10.5px">${esc(st)}</span></td>
+                <td><span class="chip ${tone}" style="font-size:10.5px">${esc(st)}</span>${b.feeDue ? `<br><span class="tiny muted">KES ${esc(String(b.feeDue))}</span>` : ""}</td>
                 <td style="text-align:right;white-space:nowrap">
                   ${st === "Requested" ? `<button class="btn btn-dark btn-sm" data-adact="approve:${esc(String(b.id))}">${ic("i-check", "sm")} Approve</button> <button class="btn btn-danger btn-sm" data-adact="decline:${esc(String(b.id))}">${ic("i-x", "sm")} Decline</button>` : ""}
-                  ${st === "Confirmed" ? `<button class="btn btn-line btn-sm" data-adact="complete:${esc(String(b.id))}">${ic("i-check", "sm")} Mark done</button> <button class="btn btn-ghost btn-sm" data-adact="decline:${esc(String(b.id))}">Cancel</button>` : ""}
-                  ${st === "Completed" ? `<span class="tiny muted">KES ${adFee(b)}</span>` : ""}
-                  ${st === "Declined" ? `<button class="btn btn-ghost btn-sm" data-adact="reopen:${esc(String(b.id))}">${ic("i-refresh", "sm")} Reopen</button>` : ""}
+                  ${st === "Confirmed" || st === "Running" ? `<button class="btn btn-line btn-sm" data-adact="complete:${esc(String(b.id))}">${ic("i-check", "sm")} Mark done</button> <button class="btn btn-ghost btn-sm" data-adact="decline:${esc(String(b.id))}">Cancel</button>` : ""}
+                  ${st === "Ended" ? `<button class="btn btn-line btn-sm" data-adact="complete:${esc(String(b.id))}">${ic("i-check", "sm")} Complete</button> <span class="chip amber" style="font-size:10px">payment due</span>` : ""}
+                  ${st === "Paid" ? `<button class="btn btn-line btn-sm" data-adact="complete:${esc(String(b.id))}">${ic("i-check", "sm")} Complete</button> <a class="btn btn-ghost btn-sm" href="${adHref("admin-payments")}">Receipt</a>` : ""}
+                  ${st === "Completed" ? `<span class="tiny muted">KES ${adFee(b)} · paid</span>` : ""}
+                  ${st === "Declined" || st === "Cancelled" ? `<button class="btn btn-ghost btn-sm" data-adact="reopen:${esc(String(b.id))}">${ic("i-refresh", "sm")} Reopen</button>` : ""}
                 </td></tr>`;
             })
             .join("")}
@@ -1456,10 +1856,76 @@ const AD_CHECK_NAMES = {
    S.verifyDocs and appears right here, inside the same verification section,
    with the record/revoke controls. The reviewer cannot record a check without
    the document in front of them — that is the whole point of the panel. */
+/* ---------- who is waiting for a review ----------
+   The drawer used to look tutors up in PF_TUTORS alone. A tutor who signed up
+   on this device has no row in the demo directory — their evidence was filed
+   under "tx-<account>", which no page ever listed, so it went nowhere. This
+   list is the directory plus everyone who has actually sent something. */
+function adTutorList() {
+  const out = PF_TUTORS.slice();
+  const seen = new Set(out.map((t) => t.id));
+  const add = (tid, name, email) => {
+    if (!tid || seen.has(tid)) return;
+    seen.add(tid);
+    const sub = (S.verifySub || {})[tid] || {};
+    const first =
+      Object.keys(sub)
+        .map((k) => sub[k])
+        .find(Boolean) || {};
+    out.push({
+      id: tid,
+      name: name || first.ownerName || "Tutor " + String(tid).replace(/^tx-/, "").slice(0, 6),
+      email: email || first.ownerEmail || "",
+      subjects: [],
+      rate: 0,
+      rating: "—",
+      area: "Signed up on this device",
+      checks: {},
+      fromSubmission: true
+    });
+  };
+  Object.keys(S.verifySub || {}).forEach((tid) => {
+    const rows = S.verifySub[tid] || {};
+    const first =
+      Object.keys(rows)
+        .map((k) => rows[k])
+        .find(Boolean) || {};
+    add(tid, first.ownerName, first.ownerEmail);
+  });
+  Object.keys(S.verifyDocs || {}).forEach((tid) => {
+    const rows = S.verifyDocs[tid] || {};
+    const first =
+      Object.keys(rows)
+        .map((k) => rows[k])
+        .find(Boolean) || {};
+    add(tid, first.ownerName, first.ownerEmail);
+  });
+  return out;
+}
+function adFindTutor(tid) {
+  return adTutorList().find((x) => String(x.id) === String(tid)) || null;
+}
+
 function adDocStatus(doc, v) {
   if (v) return '<span class="chip green" style="font-size:10.5px">Checked</span>';
   if (doc && doc.status === "rejected") return '<span class="chip red" style="font-size:10.5px">Sent back</span>';
   return '<span class="chip amber" style="font-size:10.5px">Awaiting review</span>';
+}
+/* A review is work with an end. The four checks decide whether a badge may
+   show; finishing the review decides what the row says. Until somebody presses
+   "Mark review done" the status is "In review"; afterwards it is "Checked",
+   with the date, on the console and on the tutor's own profile. */
+const AD_KEYS = ["tsc", "id", "conduct", "safe"];
+function verifyReview(t) {
+  return (S.verifyReview || {})[t.id] || null;
+}
+function verifyStatus(t) {
+  const c = checksOf(t).filter(Boolean).length;
+  const dn = Object.keys((S.verifyDocs || {})[t.id] || {}).length;
+  const rv = verifyReview(t);
+  if (rv) return { state: "checked", word: "Checked", tone: c === 4 ? "green" : "amber", at: rv.at, c, dn };
+  if (c || dn) return { state: "in-review", word: "In review", tone: "amber", at: 0, c, dn };
+  return { state: "awaiting", word: "Awaiting review", tone: "lav", at: 0, c, dn };
 }
 function adDocBlock(t, k) {
   const doc = docOf(t.id, k);
@@ -1481,14 +1947,23 @@ function adDocBlock(t, k) {
   </div>`;
 }
 function openDocViewer(tid, k) {
-  const t = PF_TUTORS.find((x) => x.id === tid);
+  const t = adFindTutor(tid);
   const doc = docOf(tid, k);
   if (!t || !doc) return;
   const isPdf = /pdf/i.test(doc.mime);
   openModal(`<div style="display:flex;gap:12px;align-items:center;margin-bottom:10px">
       <span class="tile lav">${ic("i-file", "lg")}</span>
       <div style="flex:1;min-width:0"><h3 style="font-size:17px">${esc(AD_CHECK_NAMES[k])}</h3>
-        <p class="tiny muted">${esc(t.name)} · ${esc(doc.name)} · ${docSize(doc.size)} · ${esc(adWhen(doc.ts))}</p></div>
+        <p class="tiny muted">${esc(t.name)} · ${esc(doc.name)} · ${docSize(doc.size)} · ${esc(adWhen(doc.ts))}${doc.ref ? " · ref " + esc(doc.ref) : ""}</p>
+        ${(() => {
+          /* what the tutor wrote when they sent it: the number to check the
+             certificate against, and their own sentence about it */
+          const sub = ((S.verifySub || {})[t.id] || {})[k] || {};
+          const bits = [sub.ref ? "Tutor's reference: " + sub.ref : "", sub.note ? "Note: " + sub.note : ""].filter(
+            Boolean
+          );
+          return bits.length ? `<p class="tiny" style="margin-top:4px">${esc(bits.join(" · "))}</p>` : "";
+        })()}</div>
       <button class="modal-x" data-close>${ic("i-x")}</button></div>
     ${
       doc.data
@@ -1504,8 +1979,19 @@ function openDocViewer(tid, k) {
       <button class="btn btn-dark btn-sm" data-close style="margin-left:auto">Done</button>
     </div>`);
 }
+/* what the footer says, and the one button that changes it */
+function vStateChip(t) {
+  const st = verifyStatus(t);
+  return `<span class="chip ${st.tone}" style="font-size:10.5px">${ic("i-shield", "sm")} ${st.word}${st.at ? " · " + esc(adWhen(st.at)) : ""}</span>`;
+}
+function reviewBtn(t) {
+  const st = verifyStatus(t);
+  if (st.state === "checked")
+    return `<button class="btn btn-line btn-sm" data-vreopen="${esc(t.id)}">${ic("i-clock", "sm")} Reopen review</button>`;
+  return `<button class="btn btn-dark btn-sm" data-vdone="${esc(t.id)}">${ic("i-check", "sm")} Mark review done</button>`;
+}
 function openVerifyPanel(tid) {
-  const t = PF_TUTORS.find((x) => x.id === tid);
+  const t = adFindTutor(tid);
   if (!t) return;
   const keys = ["tsc", "id", "conduct", "safe"];
   const docsN = Object.keys((S.verifyDocs || {})[t.id] || {}).length;
@@ -1523,7 +2009,7 @@ function openVerifyPanel(tid) {
       })
       .join("");
   openModal(
-    `<div style="display:flex;gap:12px;align-items:center;margin-bottom:8px">${tutorAvatar(t, 44)}<div style="flex:1;min-width:0"><h3 style="font-size:18px">${esc(t.name)} — verification</h3><p class="tiny muted">Changes apply to the learner directory immediately.</p></div><button class="modal-x" data-close>${ic("i-x")}</button></div><div id="vRows">${paint()}</div><div class="alert-mock" style="margin-top:14px">Record a check <b>only after seeing the document</b>. No badge without a review. ${docsN ? `<b>${docsN} document${docsN > 1 ? "s" : ""} uploaded</b> by this tutor.` : "This tutor has not uploaded any documents yet."}</div><div style="display:flex;justify-content:flex-end;margin-top:16px"><button class="btn btn-dark btn-sm" data-close>Done</button></div>`
+    `<div style="display:flex;gap:12px;align-items:center;margin-bottom:8px">${tutorAvatar(t, 44)}<div style="flex:1;min-width:0"><h3 style="font-size:18px">${esc(t.name)} — verification</h3><p class="tiny muted">Changes apply to the learner directory immediately.</p></div><button class="modal-x" data-close>${ic("i-x")}</button></div><div id="vRows">${paint()}</div><div class="alert-mock" style="margin-top:14px">Record a check <b>only after seeing the document</b>. No badge without a review. ${docsN ? `<b>${docsN} document${docsN > 1 ? "s" : ""} uploaded</b> by this tutor.` : "This tutor has not uploaded any documents yet."}</div><div style="display:flex;align-items:center;gap:8px;justify-content:flex-end;margin-top:16px"><span id="vState" style="margin-right:auto">${vStateChip(t)}</span>${reviewBtn(t)}<button class="btn btn-ghost btn-sm" data-close>Close</button></div>`
   );
   const bind = () =>
     $$("[data-vtog]", $("#modalBox")).forEach((b) =>
@@ -1561,6 +2047,38 @@ function openVerifyPanel(tid) {
       })
     );
   bind();
+  const done = $("#modalBox [data-vdone]");
+  if (done)
+    done.addEventListener("click", () => {
+      const c = checksOf(t).filter(Boolean).length;
+      const dn = Object.keys((S.verifyDocs || {})[t.id] || {}).length;
+      S.verifyReview = S.verifyReview || {};
+      S.verifyReview[t.id] = { at: Date.now(), checks: c, docs: dn, by: "Admin" };
+      save();
+      adLog("Marked verification review done", t.name, "green");
+      if (typeof addNote === "function")
+        addNote({
+          to: "tutor",
+          kind: "system",
+          from: "Verification",
+          title: "Your verification review is complete",
+          body: `An admin finished reviewing your documents and marked the review done. Status: Checked (${c} of 4 checks recorded).${c < 4 ? " The badges for the missing checks stay hidden until they are recorded." : ""}`,
+          link: "tutor-profile"
+        });
+      closeModal();
+      renderAdmin();
+      toast("Review marked done — status now Checked", "i-check");
+    });
+  const reopen = $("#modalBox [data-vreopen]");
+  if (reopen)
+    reopen.addEventListener("click", () => {
+      delete (S.verifyReview || {})[t.id];
+      save();
+      adLog("Reopened verification review", t.name, "amber");
+      closeModal();
+      renderAdmin();
+      toast("Review reopened — status back to In review", "i-clock");
+    });
 }
 
 /* ---------- render ---------- */
@@ -1589,19 +2107,23 @@ function renderAdmin() {
       ? adRequests()
       : k === "sessions"
         ? adSessions()
-        : k === "messages"
-          ? adMessages()
-          : k === "users"
-            ? adUsers()
-            : k === "safety"
-              ? adSafety()
-              : k === "data"
-                ? adData()
-                : k === "deploy"
-                  ? adDeploy()
-                  : k === "dpa"
-                    ? adDpa()
-                    : adDash();
+        : k === "payments"
+          ? adPayments()
+          : k === "messages"
+            ? adMessages()
+            : k === "users"
+              ? adUsers()
+              : k === "safety"
+                ? adSafety()
+                : k === "inst"
+                  ? adInstitutions()
+                  : k === "data"
+                    ? adData()
+                    : k === "deploy"
+                      ? adDeploy()
+                      : k === "dpa"
+                        ? adDpa()
+                        : adDash();
   box.innerHTML = adHead() + adTabsHTML() + body;
   S.adTab = k;
   reveal();
@@ -1610,6 +2132,11 @@ function renderAdmin() {
   if (k === "deploy" && typeof pfPayConfig === "function" && sb.enabled() && !(PF_PAY && PF_PAY.cfg)) {
     pfPayConfig(true).then(() => {
       if (adTab() === "deploy") renderAdmin();
+    });
+  }
+  if (k === "payments" && sb.live() && !window.__adPay) {
+    adPaymentsLoad().then(() => {
+      if (adTab() === "payments") renderAdmin();
     });
   }
   if (k === "deploy" && !window.__adSignals) {
@@ -1660,10 +2187,27 @@ function adSeedReport() {
 function adSetBooking(id, status) {
   const b = adBookings().find((x) => String(x.id) === String(id));
   if (!b) return;
-  b.status = status;
-  save();
-  renderAdmin();
-  if (typeof push === "function") push("booking", b);
+  /* "In review" is not a phase — it is a note on a request that is still
+     Requested, so the session vocabulary stays exactly six states plus two
+     closed ones. */
+  if (status === "In review") {
+    b.review = true;
+    save();
+    renderAdmin();
+    if (typeof push === "function") push("booking", b);
+    adLog("Kept in review", (b.learner || "Learner") + " · " + (b.subject || "session"), "amber");
+    toast("Marked in review.", "i-clock");
+    return;
+  }
+  /* an admin moves the phase through the same writer as everyone else */
+  const moved = typeof pfMove === "function" && pfMove(b, status, { by: "admin", minutes: b.minutes || 60 });
+  if (moved) renderAdmin();
+  if (!moved) {
+    b.status = status;
+    save();
+    renderAdmin();
+    if (typeof push === "function") push("booking", b);
+  }
   adLog(
     status === "Confirmed"
       ? "Approved match"
@@ -1760,12 +2304,28 @@ function adUnrestrict(key) {
 function adComplete(id) {
   const b = adBookings().find((x) => String(x.id) === String(id));
   if (!b) return;
-  if (b.status !== "Confirmed") {
-    toast("Only a confirmed session can be completed", "i-info");
+  /* The console moves a session one step at a time, exactly as a person would:
+     a running session is ended (the clock stops and the fee is worked out), and
+     an ended or paid one is completed. A session that has not run cannot be
+     completed — that would be a record of teaching nobody did. */
+  const phase = pfPhase(b);
+  if (phase === "Running") {
+    if (!pfMove(b, "Ended", { by: "admin" })) return toast("The session could not be ended.", "i-info");
+    adLog("Ended session", (b.learner || "Learner") + " · " + (b.subject || ""), "sky");
+    renderAdmin();
+    return toast("Session ended — KES " + pfSessFee(b) + " due", "i-check");
+  }
+  if (phase === "Confirmed") {
+    if (!pfMove(b, "Ended", { by: "admin" })) return toast("The session could not be ended.", "i-info");
+    adLog("Ended session", (b.learner || "Learner") + " · " + (b.subject || ""), "sky");
+    renderAdmin();
+    return toast("Session ended — KES " + pfSessFee(b) + " due at the agreed length", "i-check");
+  }
+  if (phase !== "Ended" && phase !== "Paid") {
+    toast("Only a session that has run can be completed", "i-info");
     return;
   }
-  b.status = "Completed";
-  b.completedAt = Date.now();
+  if (!pfMove(b, "Completed", { by: "admin" })) return toast("The session could not be completed.", "i-info");
   adLog("Marked session completed", (b.learner || "Learner") + " · " + (b.subject || ""), "green");
   if (typeof addNote === "function") {
     addNote({
@@ -1814,11 +2374,14 @@ function adClick(e) {
   const del = e.target.closest("[data-docdel]");
   if (del) {
     const [tid, k] = del.dataset.docdel.split(":");
-    delete (S.verifyDocs[tid] || {})[k];
-    save();
+    if (typeof removeDoc === "function") removeDoc(tid, k);
+    else {
+      delete (S.verifyDocs[tid] || {})[k];
+      save();
+    }
     adLog(
       "Deleted uploaded document",
-      (PF_TUTORS.find((x) => x.id === tid) || {}).name + " · " + (AD_CHECK_NAMES[k] || k),
+      ((adFindTutor(tid) || {}).name || tid) + " · " + (AD_CHECK_NAMES[k] || k),
       "amber"
     );
     closeModal();
@@ -1836,6 +2399,26 @@ function adClick(e) {
     renderAdmin();
     toast("Thread deleted", "i-x");
     return;
+  }
+  const csv = e.target.closest("[data-act='pay-export']");
+  if (csv) {
+    const rows = adPayShown();
+    if (!rows.length) return toast("Nothing to export yet.", "i-info");
+    return adExport(
+      rows.map((r) => ({
+        when: new Date(r.at).toISOString(),
+        session: r.bookingId,
+        subject: r.subject,
+        learner: r.learner,
+        tutor: r.tutor,
+        amount_kes: r.amount,
+        status: r.status,
+        mode: r.mode,
+        receipt: r.receipt,
+        phone_masked: r.masked
+      })),
+      "pathfinder-payments.csv"
+    );
   }
   const el = e.target.closest("[data-adact]");
   if (!el) return;
@@ -1968,42 +2551,51 @@ function adClick(e) {
     }
     return;
   }
+  /* Ban and unban: the row stays, the door closes. A live account is suspended
+     in the database rather than deleted from the browser, because the row is
+     the record of who was here and what they did. */
+  if (verb === "ban") {
+    const acct = ACCOUNTS.find((x) => String(x.id) === String(a));
+    if (!acct) return;
+    const next = !acct.suspended;
+    const apply = () => {
+      acct.suspended = next;
+      if (!acct.live) saveAccounts();
+      renderAdmin();
+      adLog(next ? "Banned account" : "Lifted a ban", acct.name + " · " + acct.role, next ? "rose" : "green");
+      toast(
+        next ? acct.name + " is banned — they cannot sign in or send." : acct.name + " can sign in again.",
+        "i-shield"
+      );
+    };
+    if (!acct.live) return apply();
+    sb.patch("profiles", "id=eq." + encodeURIComponent(acct.id), { suspended: next })
+      .then(apply)
+      .catch(() => toast("The database refused that change.", "i-info"));
+    return;
+  }
   if (verb === "del") {
+    /* only an account that exists on this device can be removed; a live one is
+       banned instead, so the audit trail keeps its name */
+    const gone = ACCOUNTS.find((x) => String(x.id) === String(a));
+    if (gone && gone.live) return;
     if (!el.dataset.arm) {
       el.dataset.arm = "1";
-      el.textContent = "Tap again";
+      el.dataset.was = el.innerHTML;
+      el.innerHTML = ic("i-x", "sm") + " Tap again to remove";
       setTimeout(() => {
         if (el.isConnected) {
           delete el.dataset.arm;
-          el.textContent = label;
+          el.innerHTML = el.dataset.was || "Remove";
         }
       }, 2500);
-      return;
-    }
-    const gone = ACCOUNTS.find((x) => String(x.id) === String(a));
-    /* a live account is suspended in the database, never deleted from the
-       browser: the row is the record, and the session must stop working */
-    if (gone && gone.live) {
-      const next = !gone.suspended;
-      sb.patch("profiles", "id=eq." + encodeURIComponent(gone.id), { suspended: next })
-        .then(() => {
-          gone.suspended = next;
-          renderAdmin();
-          adLog(
-            next ? "Suspended account" : "Restored account",
-            gone.name + " · " + gone.role,
-            next ? "rose" : "green"
-          );
-          toast(next ? "Account suspended." : "Account restored.", "i-info");
-        })
-        .catch(() => toast("The database refused that change.", "i-info"));
       return;
     }
     ACCOUNTS = ACCOUNTS.filter((x) => String(x.id) !== String(a));
     saveAccounts();
     renderAdmin();
     adLog("Removed account", gone ? gone.name + " · " + gone.role : String(a), "rose");
-    toast("Account removed.", "i-info");
+    toast("Account removed from this device.", "i-info");
     return;
   }
   if (verb === "rerun-audit" || verb === "rerun-deploy") return renderAdmin();
@@ -2044,6 +2636,51 @@ function adClick(e) {
       "pathfinder-dpa-register.csv"
     );
 }
+/* the directory editor: open, reset, filter, and type into the search box */
+function adInstClick(e) {
+  const ed = e.target.closest("[data-insted]");
+  if (ed) return openInstEditor(ed.dataset.insted);
+  const rs = e.target.closest("[data-instreset]");
+  if (rs) {
+    const id = rs.dataset.instreset;
+    const src = PF_INST.find((x) => x.id === id);
+    if (S.instEdit) delete S.instEdit[id];
+    save();
+    adLog("Reset institution listing", src ? src.name : id, "amber");
+    renderAdmin();
+    return toast("Back to the shipped row", "i-refresh");
+  }
+  const only = e.target.closest("[data-instonly]");
+  if (only) {
+    AD_INST.only = only.dataset.instonly;
+    return renderAdmin();
+  }
+}
+function adInstType(e) {
+  const q = e.target.closest("[data-instq]");
+  const c = e.target.closest("[data-instc]");
+  if (!q && !c) return;
+  if (q) {
+    AD_INST.q = q.value;
+    clearTimeout(adQTimer);
+    adQTimer = setTimeout(() => {
+      renderAdmin();
+      const again = document.getElementById("instQ");
+      if (again) {
+        again.focus();
+        try {
+          again.setSelectionRange(again.value.length, again.value.length);
+        } catch (err) {
+          /* jsdom and older browsers do not support selection on every type */
+        }
+      }
+    }, 220);
+    return;
+  }
+  AD_INST.county = c.value;
+  renderAdmin();
+}
+
 /* filters live in S so they survive a re-render or a page navigation */
 function adFilterClick(e) {
   const b = e.target.closest("[data-adfilter]");
@@ -2058,6 +2695,22 @@ function adFilterClick(e) {
 }
 let adQTimer = null;
 function adFilterType(e) {
+  const pay = e.target.closest("#paySearch");
+  if (pay) {
+    AD_PAY_FILTER.q = pay.value;
+    clearTimeout(adQTimer);
+    adQTimer = setTimeout(() => {
+      renderAdmin();
+      const again = document.getElementById("paySearch");
+      if (again) {
+        again.focus();
+        try {
+          again.setSelectionRange(again.value.length, again.value.length);
+        } catch (err) {}
+      }
+    }, 220);
+    return;
+  }
   const q = e.target.closest("#adQ");
   if (!q) return;
   S.adQ = q.value;
@@ -2154,37 +2807,24 @@ function adDecideApp(status) {
 }
 
 function adChange(e) {
-  const sel = e.target.closest("[data-role-for]");
-  if (!sel) return;
-  const a = ACCOUNTS.find((x) => String(x.id) === String(sel.dataset.roleFor));
-  if (!a) return;
-  const was = a.role;
-  const done = () => {
-    renderAdmin();
-    adLog("Changed role", a.name + " · " + was + " → " + a.role, "sky");
-    toast(a.name + " is now " + a.role + ".", "i-check");
-  };
-  a.role = sel.value;
-  if (!a.live) {
-    saveAccounts();
-    return done();
+  const pf = e.target.closest("[data-payfilter]");
+  if (pf) {
+    AD_PAY_FILTER[pf.dataset.payfilter] = pf.value;
+    return renderAdmin();
   }
-  /* the database has the last word — a refused change rolls the select back */
-  sb.patch("profiles", "id=eq." + encodeURIComponent(a.id), { role: a.role })
-    .then(done)
-    .catch(() => {
-      a.role = was;
-      renderAdmin();
-      toast("The database refused that change.", "i-info");
-    });
+  /* A role is not a field this page can write. It is set when an account is
+     registered and it stays: see the note under the accounts table. */
 }
 
 /* ---------- boot ---------- */
 if (document.body.dataset.adtab) S.adTab = document.body.dataset.adtab;
 document.addEventListener("click", adClick);
 document.addEventListener("click", adFilterClick);
+document.addEventListener("click", adInstClick);
 document.addEventListener("input", adFilterType);
+document.addEventListener("input", adInstType);
 document.addEventListener("change", adChange);
+document.addEventListener("change", adInstType);
 if (guard("admin")) {
   renderAdmin();
   reveal();

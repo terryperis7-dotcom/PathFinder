@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/* Admin console behaviour: boots each of the nine tabs in jsdom, drives the real
+/* Admin console behaviour: boots each of the eleven tabs in jsdom, drives the real
    buttons, and asserts that the console changes state instead of only looking
    right. Requires jsdom (dev dependency, same as tools/render_check.js):
 
@@ -120,20 +120,23 @@ function clickAct(w, act) {
   return true;
 }
 const state = (w) => JSON.parse(w.localStorage.getItem("pf-state-v1") || "{}");
+const leanerSafe = (w) => (w.document.body.textContent || "").slice(0, 120).replace(/\s+/g, " ");
 
 const results = [];
 const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra || "" });
 
 (async () => {
-  /* ---------- shell: nine tabs, one per page ---------- */
+  /* ---------- shell: eleven tabs, one per page ---------- */
   const PAGES = [
     ["admin/dashboard.html", "dash", "Overview"],
     ["admin/requests.html", "requests", "Requests"],
     ["admin/sessions.html", "sessions", "Scheduled sessions"],
+    ["admin/payments.html", "payments", "Payments"],
     ["admin/messages.html", "messages", "Messaging"],
     ["admin/users.html", "users", "Users & roles"],
     ["admin/safety.html", "safety", "Safety"],
     ["admin/data.html", "data", "Data audit"],
+    ["admin/institutions.html", "inst", "Institutions"],
     ["admin/deployment.html", "deploy", "Deployment"],
     ["admin/dpa.html", "dpa", "Data protection"]
   ];
@@ -147,7 +150,7 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
       d.querySelector(".ac-head h1")?.textContent.includes("Run the platform honestly")
     );
     const tabs = $$(w, ".ac-tab");
-    check(`${label}: nine tabs`, tabs.length === 9, String(tabs.length));
+    check(`${label}: eleven tabs`, tabs.length === 11, String(tabs.length));
     check(
       `${label}: correct tab is active`,
       $(w, ".ac-tab.on")?.dataset.adtab === tab,
@@ -198,7 +201,11 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     const order = $$(w, ".ac-tab")
       .map((t) => t.dataset.adtab)
       .join(",");
-    check("chrome: tab order", order === "dash,users,requests,sessions,messages,safety,data,deploy,dpa", order);
+    check(
+      "chrome: tab order",
+      order === "dash,users,requests,sessions,payments,messages,safety,data,inst,deploy,dpa",
+      order
+    );
     check(
       "chrome: head says local demo",
       $(".ac-eyebrow", w).textContent.includes("local demo"),
@@ -273,19 +280,18 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     check("overview: learner requests tile", txt.includes("Learner requests"));
     check("overview: open reports tile", txt.includes("Open reports"));
     check("overview: blocks tile", txt.includes("Blocks"));
-    check("overview: pending request counted", txt.includes("Learning requests: 1"), txt.slice(0, 0));
-    check("overview: open report counted", txt.includes("Open safety reports: 1"));
+    check("overview: pending request counted", /Learning requests[\s\S]{0,40}1 awaiting/.test(txt), txt.slice(0, 0));
+    check("overview: open report counted", /Safety reports[\s\S]{0,20}1 open/.test(txt));
     check(
-      "overview: reference data row",
-      /* the number comes from the dataset the page loaded, so it can never drift */
+      "overview: directory row",
+      /* the numbers come from the dataset the page loaded, so they cannot drift */
       (() => {
-        const n = (txt.match(/Reference data: (\d+) listings/) || [])[1];
-        const w = (txt.match(/(\d+) listings/) || [])[1];
-        return !!n && n === w && Number(n) >= 80;
+        const m = txt.match(/Institution directory[\s\S]{0,60}?(\d+) listings/);
+        return !!m && Number(m[1]) >= 80 && /without a photo/.test(txt);
       })(),
-      (txt.match(/Reference data: [^<]*/) || [""])[0]
+      (txt.match(/Institution directory[^\n]{0,60}/) || [""])[0]
     );
-    check("overview: live verification flow row", txt.includes("Live verification flow"));
+    check("overview: live verification row", txt.includes("Live verification"));
     check(
       "overview: seed actions present",
       $$(w, '[data-adact="seed-request"]').length >= 1 && $$(w, '[data-adact="seed-report"]').length >= 1
@@ -297,7 +303,97 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     );
     check("overview: activity feed has seeded events", $$(w, "#adBox .ac-li").length >= 6);
     check("overview: pathway coverage listed", txt.includes("Pathway coverage") && txt.includes("Health & Medicine"));
-    check("overview: honesty rules shown", txt.includes("A badge follows a record"));
+    /* the four honesty sentences moved into docs/AUDIT.md: a dashboard is for
+       what needs doing, not for a creed the console cannot act on */
+    check(
+      "overview: no creed panel on the dashboard",
+      !txt.includes("Honesty rules") && !txt.includes("A badge follows a record")
+    );
+  }
+
+  /* ---------- the directory editor ---------- */
+  {
+    const { w } = await load("admin/institutions.html", ADMIN, SEED);
+    const rows = $$(w, "[data-instrow]");
+    check("institutions: every listing is editable", rows.length === 86, String(rows.length));
+    check("institutions: a search box and a county filter", Boolean($(w, "#instQ")) && Boolean($(w, "#instCounty")));
+    check(
+      "institutions: the county filter lists the counties in the data",
+      $$(w, "#instCounty option").length > 20,
+      String($$(w, "#instCounty option").length)
+    );
+
+    /* a filter that changes what is on screen */
+    $(w, '[data-instonly="nophoto"]').dispatchEvent(new w.MouseEvent("click", { bubbles: true }));
+    const noPhoto = $$(w, "[data-instrow]").length;
+    check("institutions: the no-photo filter narrows the list", noPhoto > 0 && noPhoto < 86, String(noPhoto));
+    $(w, '[data-instonly=""]').dispatchEvent(new w.MouseEvent("click", { bubbles: true }));
+    check("institutions: clearing the filter restores every row", $$(w, "[data-instrow]").length === 86);
+
+    /* the search box is debounced, so wait for it */
+    const q = $(w, "#instQ");
+    q.value = "karatina";
+    q.dispatchEvent(new w.Event("input", { bubbles: true }));
+    await new Promise((r) => setTimeout(r, 320));
+    check(
+      "institutions: search narrows to the match",
+      $$(w, "[data-instrow]").length === 1 && /Karatina/i.test($(w, "[data-instrow]").textContent),
+      $$(w, "[data-instrow]")
+        .map((r) => r.dataset.instrow)
+        .join(",")
+    );
+    /* the render replaces the box, so the box is re-queried before typing again */
+    const q2 = $("#instQ", w);
+    q2.value = "";
+    q2.dispatchEvent(new w.Event("input", { bubbles: true }));
+    await new Promise((r) => setTimeout(r, 320));
+
+    /* open, edit, save */
+    $(w, '[data-insted="uon"]').dispatchEvent(new w.MouseEvent("click", { bubbles: true }));
+    const modal = $("#modalBox", w);
+    check("institutions: the editor opens on the row", modal.textContent.includes("University of Nairobi"));
+    check(
+      "institutions: nine editable fields and a photo control",
+      modal.querySelectorAll("[data-instf]").length === 9 && Boolean(modal.querySelector("[data-instphoto]")),
+      String(modal.querySelectorAll("[data-instf]").length)
+    );
+    modal.querySelector('[data-instf="name"]').value = "University of Nairobi — Main Campus";
+    modal.querySelector('[data-instf="region"]').value = "Nairobi";
+    modal.querySelector('[data-instf="minPts"]').value = "41";
+    modal.querySelector('[data-instsave="uon"]').dispatchEvent(new w.MouseEvent("click", { bubbles: true }));
+    const ed = state(w).instEdit || {};
+    check(
+      "institutions: saving writes an override, not the dataset",
+      ed.uon && ed.uon.name === "University of Nairobi — Main Campus" && ed.uon.minPts === 41,
+      JSON.stringify(ed.uon || {})
+    );
+    check(
+      "institutions: the row now says edited",
+      /EDITED/.test($(w, '[data-instrow="uon"]').textContent),
+      $(w, '[data-instrow="uon"]').textContent.slice(0, 90)
+    );
+    check("institutions: reset appears only on edited rows", Boolean($(w, '[data-instreset="uon"]')));
+
+    /* the edit reaches the learner's directory */
+    const st2 = state(w);
+    const learner = await load("student/institutions.html", STUDENT, st2);
+    check(
+      "institutions: the learner directory shows the edit",
+      learner.w.document.body.textContent.includes("University of Nairobi — Main Campus"),
+      leanerSafe(learner.w)
+    );
+    check(
+      "institutions: the shipped name is gone from the learner view",
+      !/University of Nairobi<\/b>|University of Nairobi ·/.test(learner.w.document.body.textContent)
+    );
+
+    /* and reset puts the shipped row back */
+    $(w, '[data-instreset="uon"]').dispatchEvent(new w.MouseEvent("click", { bubbles: true }));
+    check("institutions: reset clears the override", !(state(w).instEdit || {}).uon);
+    check(
+      "institutions: the row goes back to shipped",
+      /University of Nairobi/.test($(w, '[data-instrow="uon"]').textContent)
+    );
   }
 
   /* ---------- requests: approve, reveal, decline, seed ---------- */
@@ -329,8 +425,9 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
 
     clickAct(w, "review:1700000000001");
     check(
-      "requests: in-review status persists",
-      state(w).bookings.find((b) => b.id === 1700000000001).status === "In review"
+      "requests: in-review is a flag, not a phase",
+      state(w).bookings.find((b) => b.id === 1700000000001).review === true &&
+        state(w).bookings.find((b) => b.id === 1700000000001).status === "Requested"
     );
     clickAct(w, "decline:1700000000001");
     check("requests: decline persists", state(w).bookings.find((b) => b.id === 1700000000001).status === "Declined");
@@ -348,22 +445,18 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     const rows = $$(w, "#adBox tbody tr");
     check("users: every account is listed", rows.length >= 3, String(rows.length));
     check("users: verification states listed", $("#adBox", w).textContent.includes("Tutor verification states"));
-    const selfSelect = $(w, `[data-role-for="${ADMIN.id}"]`);
-    check("users: own role select is disabled", selfSelect && selfSelect.disabled);
-
-    const other = ACCOUNTS_SELECT(w);
-    if (other) {
-      other.value = "tutor";
-      other.dispatchEvent(new w.Event("change", { bubbles: true }));
-      const saved = JSON.parse(w.localStorage.getItem("pf-accounts-v1") || "[]").find(
-        (a) => a.id === other.dataset.roleFor
-      );
-      check("users: role change persists", saved && saved.role === "tutor", saved && saved.role);
-    } else {
-      check("users: role change persists", false, "no non-self row");
-    }
+    /* a role is set at registration: no select, no self-promotion, no way to
+       demote another person from this page */
+    check("users: there is no role select at all", $$(w, "[data-role-for]").length === 0);
+    const selfRow = $$(w, "#adBox tbody tr").find((tr) => /This is you/.test(tr.textContent));
+    check("users: the admin's own row says so instead of offering a ban", Boolean(selfRow));
+    check(
+      "users: the page explains why a role cannot change",
+      /Roles are permanent/.test(($(w, "#adBox") || {}).textContent || "")
+    );
 
     const verifyBtn = $(w, '[data-adact^="verify:"]');
+    const TID_AFTER = verifyBtn ? verifyBtn.dataset.adact.split(":")[1] : "";
     check("users: verify button present", Boolean(verifyBtn));
     if (verifyBtn) {
       verifyBtn.dispatchEvent(new w.MouseEvent("click", { bubbles: true }));
@@ -383,6 +476,21 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
         JSON.stringify(v)
       );
       check("users: the button flips to the opposite action", before !== after, before + " → " + after);
+
+      /* the review has an end: the admin finishes it and the status says so */
+      const footer = $("#modalBox", w);
+      check("users: review state chip in the footer", /Awaiting review|In review/.test(footer.textContent));
+      const doneBtn = footer.querySelector("[data-vdone]");
+      check("users: a mark-done button exists", Boolean(doneBtn));
+      doneBtn.dispatchEvent(new w.MouseEvent("click", { bubbles: true }));
+      const rv = (state(w).verifyReview || {})[TID_AFTER] || null;
+      check("users: marking done records the review", Boolean(rv) && rv.checks >= 1, JSON.stringify(rv));
+      check(
+        "users: the row now says Checked",
+        /Checked/.test($("#adBox", w).textContent),
+        ($("#adBox", w).textContent.match(/Checked[^<]{0,16}/) || [""])[0]
+      );
+      check("users: the toast confirms the change", /status now Checked/.test($("#toastWrap", w).textContent));
     }
   }
 
@@ -469,11 +577,113 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     check("guard: demo button offered", Boolean(demo));
     demo.dispatchEvent(new w.MouseEvent("click", { bubbles: true }));
     check("guard: demo sign-in renders the console in place", Boolean($(w, ".ac-head")), "no console head");
-    check("guard: all nine tabs after sign-in", $$(w, ".ac-tab").length === 9, String($$(w, ".ac-tab").length));
+    check("guard: all eleven tabs after sign-in", $$(w, ".ac-tab").length === 11, String($$(w, ".ac-tab").length));
     check(
       "guard: active tab kept",
       $(w, ".ac-tab.on")?.dataset.adtab === "requests",
       $(w, ".ac-tab.on")?.dataset.adtab
+    );
+  }
+
+  /* ---------- payments: the read-only ledger ---------- */
+  {
+    const PAY_SEED = Object.assign({}, SEED, {
+      payments: [
+        {
+          id: "pay-1",
+          bookingId: 1700000000001,
+          subject: "Chemistry",
+          learner: "Amina W.",
+          tutor: "Brian Otieno",
+          amount: 500,
+          masked: "2547•••678",
+          status: "success",
+          mode: "demo",
+          receipt: "DEMO2601ABCD",
+          minutes: 60,
+          ts: 1700000600000
+        },
+        {
+          id: "pay-2",
+          bookingId: 1700000000003,
+          subject: "Physics",
+          learner: "Otieno K.",
+          tutor: "Mercy Njeri",
+          amount: 250,
+          masked: "2541•••012",
+          status: "success",
+          mode: "mpesa",
+          receipt: "NLJ7RT61SV",
+          minutes: 30,
+          ts: 1700000700000
+        },
+        {
+          id: "pay-3",
+          bookingId: 1700000000004,
+          subject: "Maths",
+          learner: "Amina W.",
+          tutor: "Brian Otieno",
+          amount: 500,
+          masked: "2547•••678",
+          status: "cancelled",
+          mode: "mpesa",
+          receipt: "",
+          minutes: 60,
+          ts: 1700000800000
+        }
+      ]
+    });
+    const { w, errs } = await load("admin/payments.html", ADMIN, PAY_SEED);
+    const body = () => $(w, "#adBox").textContent;
+    check("payments: its own console tab", Boolean($(w, ".ac-tab.on[data-adtab='payments']")));
+    check("payments: the section head renders", /Every attempt, its receipt/.test(body()));
+    check("payments: one row per attempt", $$(w, "[data-payrow]").length === 3, String($$(w, "[data-payrow]").length));
+    check("payments: the demo receipt is labelled", /DEMO2601ABCD/.test(body()));
+    check("payments: a real receipt is shown as it is", /NLJ7RT61SV/.test(body()));
+    check("payments: the phone is masked, never whole", /2547•••678/.test(body()) && !/0771234678/.test(body()));
+    check("payments: the demo total is separate from real money", /KES 250/.test(body()) && /KES 500/.test(body()));
+    check("payments: the demo row says DEMO", /DEMO/.test(body()));
+    check("payments: no page errors", errs.length === 0, errs.join(" | "));
+
+    /* the totals are the rows, added up */
+    check(
+      "payments: collected and demo totals are shown apart",
+      /collected by M-Pesa/.test(body()) && /demo receipts/.test(body())
+    );
+
+    /* filters */
+    const modeSel = $(w, "[data-payfilter='mode']");
+    check("payments: there is a mode filter", Boolean(modeSel));
+    modeSel.value = "demo";
+    modeSel.dispatchEvent(new w.Event("change", { bubbles: true }));
+    await new Promise((r) => setTimeout(r, 60));
+    check(
+      "payments: filtering to demo leaves one row",
+      $$(w, "[data-payrow]").length === 1,
+      String($$(w, "[data-payrow]").length)
+    );
+
+    $(w, "[data-payfilter='mode']").value = "all";
+    $(w, "[data-payfilter='mode']").dispatchEvent(new w.Event("change", { bubbles: true }));
+    const search = $(w, "#paySearch");
+    search.value = "NLJ7RT61SV";
+    search.dispatchEvent(new w.Event("input", { bubbles: true }));
+    await new Promise((r) => setTimeout(r, 320));
+    check(
+      "payments: search finds a receipt",
+      $$(w, "[data-payrow]").length === 1,
+      String($$(w, "[data-payrow]").length)
+    );
+    check("payments: export is offered", Boolean($(w, "[data-act='pay-export']")));
+  }
+
+  /* ---------- payments: an empty ledger says so, and stays read-only ---------- */
+  {
+    const { w } = await load("admin/payments.html", ADMIN, SEED);
+    check("payments: an empty ledger explains itself", /No payments yet/.test($(w, "#adBox").textContent));
+    check(
+      "payments: there is no refund or waive control",
+      !$(w, "[data-adact*='refund']") && !$(w, "[data-adact*='waive']") && !$(w, "[data-adact*='edit']")
     );
   }
 
@@ -568,7 +778,10 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     const body = $(w, "#adBox").textContent;
     check("sessions: its own console tab", Boolean($(w, ".ac-tab.on[data-adtab='sessions']")));
     check("sessions: the section head renders", /Scheduled sessions/.test(body));
-    check("sessions: KPIs count the diary", /Confirmed/.test(body) && /Booked value/.test(body));
+    check(
+      "sessions: KPIs count the diary",
+      /Confirmed/.test(body) && /Session value/.test(body) && /Awaiting payment/.test(body)
+    );
     check(
       "sessions: a column per day of the week",
       $$(w, ".diary-day").length === 7,
@@ -597,14 +810,19 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     );
     check("sessions: it now offers Mark done", Boolean($(w, '[data-adact^="complete:"]')));
     clickAct(w, "complete:1700000000001");
+    const ended = state(w).bookings.find((b) => b.id === 1700000000001) || {};
+    check("sessions: marking done ends it, it does not skip payment", ended.status === "Ended", ended.status);
+    check("sessions: and prices the session", /\d+/.test(String(ended.feeDue || "")), String(ended.feeDue));
+    check("sessions: the fee shows for an ended session", /KES \d/.test($(w, "#adBox").textContent));
+    check("sessions: an ended session offers Complete", Boolean($(w, '[data-adact^="complete:"]')));
+    clickAct(w, "complete:1700000000001");
     check(
-      "sessions: marking done completes it",
+      "sessions: completing an ended session is the second step",
       (state(w).bookings.find((b) => b.id === 1700000000001) || {}).status === "Completed"
     );
-    check("sessions: the fee shows for a completed session", /KES \d/.test($(w, "#adBox").textContent));
     check(
-      "sessions: the filter chips cover every state",
-      $$(w, "[data-adfilter]").length === 5,
+      "sessions: the filter chips cover every phase",
+      $$(w, "[data-adfilter]").length === 8,
       String($$(w, "[data-adfilter]").length)
     );
   }
@@ -758,8 +976,8 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
       links.some((a) => /Messages/.test(a.textContent))
     );
     check(
-      "sidebar: learner My sessions",
-      links.some((a) => /My sessions/.test(a.textContent))
+      "sidebar: learner Sessions & calls",
+      links.some((a) => /Sessions/.test(a.textContent))
     );
     check(
       "sidebar: both resolve to real pages",
@@ -827,18 +1045,18 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     const w = dom.window;
     const bodyText = () => (($(w, "#adBox") || {}).textContent || "").replace(/\s+/g, " ");
     await new Promise((r) => setTimeout(r, 320));
-    const row = $(w, '[data-adact="del:live-1"]');
+    const row = $(w, '[data-adact="ban:live-1"]');
     check(
-      "live: a live account is suspendable, not removable",
-      row && /Suspend/.test(row.textContent),
+      "live: a live account is bannable, not removable",
+      row && /Ban/.test(row.textContent),
       row ? row.textContent : "no button"
     );
+    check("live: and there is no Remove to confuse it with", !$(w, '[data-adact="del:live-1"]'));
     check("live: it is labelled as live", /live/.test(bodyText()), bodyText().slice(0, 60));
     check("live: the KPI says the accounts are live", /Live · Supabase/.test(bodyText()));
 
-    /* two taps, like every destructive control in the console */
+    /* a ban is one press: it is reversible, and it is logged */
     row.dispatchEvent(new w.MouseEvent("click", { bubbles: true }));
-    $(w, '[data-adact="del:live-1"]').dispatchEvent(new w.MouseEvent("click", { bubbles: true }));
     await new Promise((r) => setTimeout(r, 40));
     const patch = w.__calls.find((c) => c.kind === "patch" && /profiles/.test(c.table));
     check(
@@ -851,20 +1069,21 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
       w.__calls.some((c) => c.kind === "insert" && /admin_actions/.test(c.table))
     );
     check(
-      "live: the button becomes Restore",
-      /Restore/.test(($(w, '[data-adact="del:live-1"]') || {}).textContent || ""),
-      ($(w, '[data-adact="del:live-1"]') || {}).textContent
+      "live: the button becomes Unban",
+      /Unban/.test(($(w, '[data-adact="ban:live-1"]') || {}).textContent || ""),
+      ($(w, '[data-adact="ban:live-1"]') || {}).textContent
     );
 
-    /* a refused change rolls the select back */
-    const sel = $(w, '[data-role-for="live-1"]');
-    if (sel) {
-      w.__sb.patch = () => Promise.reject(new Error("nope"));
-      sel.value = sel.value === "tutor" ? "student" : "tutor";
-      sel.dispatchEvent(new w.Event("change", { bubbles: true }));
-      await new Promise((r) => setTimeout(r, 40));
+    /* the role is not a control at all any more, so there is nothing to roll
+       back; a refused ban has to say so instead */
+    check("live: there is no role control on a live account", !$(w, '[data-role-for="live-1"]'));
+    w.__sb.patch = () => Promise.reject(new Error("nope"));
+    const unban = $(w, '[data-adact="ban:live-1"]');
+    if (unban) {
+      unban.dispatchEvent(new w.MouseEvent("click", { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 60));
       check(
-        "live: a refused role change is rolled back and said out loud",
+        "live: a refused ban is said out loud",
         /refused/i.test(($(w, "#toastWrap") || {}).textContent || ""),
         ($(w, "#toastWrap") || {}).textContent || ""
       );

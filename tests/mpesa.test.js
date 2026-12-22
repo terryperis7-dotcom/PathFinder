@@ -29,6 +29,10 @@ function state(over) {
       mode: "Online",
       note: "",
       status: "Confirmed",
+      /* the clock has run and stopped: that is when the fee falls due */
+      minutes: 60,
+      startedAt: Date.now() - 3600e3,
+      endedAt: Date.now(),
       ts: Date.now() - 1e6,
       learner: "Amina W.",
       mine: true
@@ -201,41 +205,80 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     check("cancel: the session is not marked paid", w.eval("!(S.bookings[0]||{}).paid"));
   }
 
-  /* ---------- not configured: no button, no lie ---------- */
+  /* ---------- not configured: the simulator, clearly labelled ---------- */
   {
     const { w } = await load("student/sessions.html", STU, state(), {
       "mpesa-config": { configured: false, mode: "sandbox", missing: ["MPESA_PASSKEY"] }
     });
     await wait(300);
     const card = txt($(w, "#sessionsBox"));
-    check("unconfigured: it says so", /not switched on for this deployment/i.test(card), card.slice(0, 130));
-    check("unconfigured: there is no button to press", !$(w, "[data-pay-start]"));
-    check("unconfigured: and it says nothing is charged", /Nothing is charged/.test(card));
+    check("unconfigured: it offers the demo instead of a dead end", Boolean($(w, "[data-pay-demo]")));
+    check("unconfigured: and says no money moves", /No money moves/.test(card), card.slice(0, 160));
+    check("unconfigured: the real button is not drawn", !$(w, "[data-pay-start]"));
   }
 
-  /* ---------- demo build ---------- */
+  /* ---------- the demo build ---------- */
   {
-    const { w } = await load("student/sessions.html", STU, state(), {}, true);
+    const { w, errs } = await load("student/sessions.html", STU, state(), {}, true);
     await wait(300);
     const card = txt($(w, "#sessionsBox"));
-    check("demo: it needs the hosted build", /needs the hosted build/.test(card), card.slice(0, 120));
-    check("demo: no prompt is offered", !$(w, "[data-pay-start]"));
+    check("demo: the simulator is offered", Boolean($(w, "[data-pay-demo]")), card.slice(0, 120));
+    check("demo: labelled DEMO", /DEMO/.test(card));
     check(
       "demo: no function is called at all",
       w.__calls.filter((c) => c.url.indexOf("/functions/v1/") >= 0).length === 0
     );
+    check("demo: no page errors", errs.length === 0, errs.join(" | "));
+
+    /* the whole flow, end to end, on a session that has ended */
+    click(w, $(w, "[data-pay-demo]"));
+    check("demo: it asks for a number", Boolean($(w, "#payPhone")) && Boolean($(w, "#payDemoGo")));
+    $(w, "#payPhone").value = "12345";
+    click(w, $(w, "#payDemoGo"));
+    await wait(60);
+    check("demo: a bad number is refused", /Safaricom number/.test(txt($(w, "#payErr"))), txt($(w, "#payErr")));
+    const before = w.eval("(S.bookings[0]||{}).status");
+    $(w, "#payPhone").value = "0712 345 678";
+    click(w, $(w, "#payDemoGo"));
+    await wait(120);
+    check(
+      "demo: the card waits while the prompt is out",
+      /Waiting/.test(txt($(w, "#sessionsBox"))),
+      txt($(w, "#sessionsBox")).slice(0, 120)
+    );
+    check("demo: the session is not paid yet", w.eval("(S.bookings[0]||{}).status") === before);
+    await wait(2600);
+    const after = txt(w.document.body);
+    check("demo: it says the payment was successful", /Payment successful/.test(after));
+    check("demo: with the amount", /KES 500/.test(after));
+    check("demo: and a DEMO receipt", /receipt DEMO/.test(after));
+    check("demo: the session moves to Paid", w.eval("(S.bookings[0]||{}).status") === "Paid");
+    check("demo: the receipt is kept on the session", /^DEMO/.test(w.eval("(S.bookings[0]||{}).receipt || ''")));
+    check("demo: the ledger has the row", w.eval("(S.payments||[]).length") === 1);
+    check(
+      "demo: the ledger row is a success with the same receipt",
+      w.eval("(S.payments[0]||{}).status") === "success" &&
+        w.eval("(S.payments[0]||{}).receipt") === w.eval("(S.bookings[0]||{}).receipt")
+    );
+    check("demo: the tutor is told", /A session was paid for/.test(JSON.stringify(w.eval("S.notes||[]") || [])));
+    check("demo: the card now shows Paid", /Paid/.test(txt($(w, "#sessionsBox"))));
   }
 
   /* ---------- waiting for the tutor ---------- */
   {
-    const { w } = await load("student/sessions.html", STU, state({ status: "Requested" }), {
-      "mpesa-config": { configured: true, mode: "sandbox" }
-    });
+    const { w } = await load(
+      "student/sessions.html",
+      STU,
+      state({ status: "Requested", startedAt: null, endedAt: null }),
+      {
+        "mpesa-config": { configured: true, mode: "sandbox" }
+      }
+    );
     await wait(300);
     const card = txt($(w, "#sessionsBox"));
     check(
       "requested: the price is quoted, not charged",
-      /Quoted KES 500/.test(card) && /pay after the tutor confirms/i.test(card),
+      /Quoted KES 500/.test(card) && /pay after the session runs/i.test(card),
       card.slice(0, 140)
     );
     check("requested: no button", !$(w, "[data-pay-start]"));
@@ -300,6 +343,45 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
       w.eval("pfPayMask('254712345678')") === "2547•••678",
       w.eval("pfPayMask('254712345678')")
     );
+  }
+
+  /* ---------- the receipt is a document, not the lesson room ---------- */
+  {
+    const st = state({ status: "Paid", receipt: "DEMO260101ABCD", paidAt: Date.now() });
+    st.payments = [
+      {
+        id: "pay-1",
+        bookingId: 42,
+        subject: "Physics",
+        learner: "Amina W.",
+        tutor: "Brian O.",
+        amount: 450,
+        masked: "2547•••678",
+        status: "success",
+        mode: "demo",
+        receipt: "DEMO260101ABCD",
+        minutes: 60,
+        ts: Date.now()
+      }
+    ];
+    const { w } = await load("student/sessions.html", STU, st, {});
+    const strip = w.eval("pfSessStripHTML(S.bookings[0])");
+    check(
+      "receipt: a paid session offers the receipt as a button, not a link into the room",
+      /data-receipt="42"/.test(strip) && !/href="[^"]*lesson/i.test(strip),
+      strip.slice(0, 140)
+    );
+    check("receipt: and it says receipt", /receipt/i.test(strip), strip.slice(0, 90));
+    const html = w.eval("pfReceiptHTML(S.bookings[0])");
+    check("receipt: the sheet carries the code", /DEMO260101ABCD/.test(html));
+    check("receipt: the amount in shillings", /KES 450/.test(html));
+    check("receipt: the minutes billed", /60/.test(html));
+    check("receipt: who was paid", /Brian O\./.test(html));
+    check("receipt: and it is stamped paid", /PAID/.test(html));
+    check("receipt: a demo payment says so", /Demo receipt/i.test(html), html.slice(0, 80));
+    /* opening it from the app puts the same sheet on screen */
+    w.eval("pfReceiptModal(S.bookings[0])");
+    check("receipt: opening it fills the modal", /rcpt/.test(w.document.getElementById("modalBox").innerHTML));
   }
 
   let bad = 0;

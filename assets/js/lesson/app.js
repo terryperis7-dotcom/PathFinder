@@ -1,0 +1,1158 @@
+/* ============================================================
+   Live lesson — the page itself.
+
+   Order of business, and why:
+     1. read the lesson id from ?b=  (the booking is the lesson)
+     2. ask the database who I am in it — role comes from lesson_brief(), never
+        from the URL, so a learner cannot type their way into a tutor's controls
+     3. show the lobby, ask for camera and microphone, and start the preview
+     4. only when Join is pressed: token, channel, publish, realtime, board
+     5. on the way out: stop every track, leave the channel, drop the realtime
+        subscription and clear the timers, once
+
+   Nothing in here is allowed to leave a person on a blank screen: every failure
+   ends in a sentence and, where it might work, a Rejoin button.
+   ============================================================ */
+
+const Lesson = {
+  booted: false,
+  joining: false,
+  previewStarted: false,
+  previewPromise: null,
+  meterStop: null,
+  notesTimer: 0,
+  chatSending: false,
+  ended: false
+};
+
+function lessonIdFromUrl() {
+  const q = new URLSearchParams(location.search);
+  const fromQuery = q.get("b") || q.get("booking") || q.get("lesson");
+  if (fromQuery) return String(fromQuery).replace(/[^0-9]/g, "");
+  const match = location.pathname.match(/lesson\/([0-9]+)/);
+  return match ? match[1] : "";
+}
+
+function liteStored() {
+  try {
+    return localStorage.getItem("pf-lesson-lite") === "1";
+  } catch (e) {
+    return false;
+  }
+}
+
+function liteSave(on) {
+  try {
+    localStorage.setItem("pf-lesson-lite", on ? "1" : "0");
+  } catch (e) {}
+}
+
+/* ---------- boot ---------- */
+function lessonBoot() {
+  if (Lesson.booted) return;
+  Lesson.booted = true;
+
+  apiInit();
+  try {
+    boardToolbar();
+  } catch (e) {}
+  lessonWireShell();
+  lessonWireLobbyControls();
+  lessonWireInvite();
+
+  LSN.bookingId = lessonIdFromUrl();
+  LSN.lite = liteStored();
+
+  const liteBox = document.getElementById("liteLobby");
+  if (liteBox) {
+    liteBox.checked = LSN.lite;
+    liteBox.addEventListener("change", () => lessonSetLite(liteBox.checked));
+  }
+
+  if (!LSN.bookingId) {
+    showState(
+      "This link has no lesson in it",
+      "Open the lesson from your sessions list, or ask for the link again. The address should end in something like ?b=1042.",
+      { backHref: "../student/sessions.html" }
+    );
+    return;
+  }
+
+  if (!API.ready) {
+    showState(
+      "The lesson room is not configured",
+      "This copy of the site has no Supabase project set, so a room cannot be opened. Set the URL and the publishable key in assets/js/supabase-config.js.",
+      { retry: () => location.reload(), retryLabel: "Reload" }
+    );
+    return;
+  }
+
+  if (!API.jwt) {
+    /* No account on this device. In the demo build that is not a dead end: the
+       call runs here, on this phone, and the page opens for it (see api.js). */
+    lessonDemoOffer();
+    return;
+  }
+
+  lessonLoad();
+}
+
+/* ---------- the layout, the invite link, the panel ----------
+   A meeting app gives you three ways to look at the same room: the board with
+   the faces beside it, everyone in a gallery, or the board on its own with the
+   faces in a corner. The choice is remembered per device, because a tutor who
+   teaches from the board every evening should not have to say so every evening. */
+const LSN_VIEW_KEY = "pf-lesson-view-v1";
+
+/* a wide screen, i.e. the two-column room. Older browsers and the test harness
+   have no matchMedia, so the width is the fallback. */
+function lessonWide() {
+  try {
+    return window.matchMedia("(min-width: 1024px)").matches;
+  } catch (e) {
+    return (window.innerWidth || 0) >= 1024;
+  }
+}
+
+function lessonView() {
+  const el = document.getElementById("liveScreen");
+  const v = el && el.getAttribute("data-view");
+  return v === "gallery" || v === "board" ? v : "split";
+}
+
+function lessonSetView(view) {
+  const next = view === "gallery" || view === "board" ? view : "split";
+  const live = document.getElementById("liveScreen");
+  if (live) live.setAttribute("data-view", next);
+  document.querySelectorAll("#viewSwitch [data-view]").forEach((btn) => {
+    const on = btn.dataset.view === next;
+    btn.classList.toggle("is-on", on);
+    btn.setAttribute("aria-pressed", String(on));
+  });
+  const full = document.getElementById("boardFull");
+  if (full) {
+    full.classList.toggle("is-on", next === "board");
+    full.setAttribute("aria-pressed", String(next === "board"));
+  }
+  try {
+    localStorage.setItem(LSN_VIEW_KEY, next);
+  } catch (e) {}
+  /* the canvas has a new box, so it needs a new size */
+  setTimeout(boardResize, 40);
+  if (next === "gallery") uiVideo(Media.tileList());
+}
+
+function lessonRestoreView() {
+  let saved = "";
+  try {
+    saved = localStorage.getItem(LSN_VIEW_KEY) || "";
+  } catch (e) {}
+  /* the call opens onto faces; a board is something you ask for */
+  lessonSetView(saved || "gallery");
+  /* The chat used to open itself on a wide screen, and opening it forced the
+     split layout — which is how the board came to be the first thing a call
+     showed. The call opens on faces now, and the panel is a thing you ask for:
+     pressing it is what brings the column back. */
+  const live = document.getElementById("liveScreen");
+  if (live) live.dataset.panelAsked = "1";
+  /* The room is two columns now — the picture, and the panel with the chat, the
+     notes and the whiteboard. A wide screen opens with the panel already there;
+     a phone keeps its three tabs. */
+  if (live && lessonWide()) {
+    live.classList.add("is-panel");
+    const panelBtn = document.getElementById("ctlPanel");
+    if (panelBtn) panelBtn.setAttribute("aria-pressed", "true");
+  }
+}
+
+function lessonTogglePanel(force) {
+  const live = document.getElementById("liveScreen");
+  if (!live) return;
+  const btn = document.getElementById("ctlPanel");
+  /* On a phone the panel is one of the three tabs, not a drawer. */
+  if (!lessonWide()) {
+    const open = force !== false;
+    uiMobileView(open ? "chat" : "board");
+    if (btn) btn.setAttribute("aria-pressed", String(open));
+    return;
+  }
+  const on = typeof force === "boolean" ? force : !live.classList.contains("is-panel");
+  /* the column is its own thing: opening it no longer rearranges the picture,
+     because the picture is not sharing a row with the board any more */
+  live.classList.toggle("is-panel", on);
+  if (btn) btn.setAttribute("aria-pressed", String(on));
+}
+
+function lessonCopyInvite() {
+  const link = location.origin === "null" ? location.href : location.href;
+  const done = () => toast("Invite link copied — send it to the other person and they join the same lesson.");
+  const fail = () => toast("Copy the address from the bar to share this lesson link.", "warn");
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(link).then(done, fail);
+    return;
+  }
+  try {
+    const box = document.createElement("input");
+    box.value = link;
+    document.body.appendChild(box);
+    box.select();
+    document.execCommand("copy");
+    box.remove();
+    done();
+  } catch (e) {
+    fail();
+  }
+}
+
+/* ---------- the demo call: no sign-in ----------
+   There used to be a chooser here — "join as the learner / join as the tutor" —
+   on the theory that a device without an account has no role. A person does
+   have a role: the whole product is built around it. So the demo now walks
+   straight into the same pre-join card a signed-in person sees: their camera,
+   their name, one button. The role comes from the link when the link says so
+   (?as=tutor), and everyone else arrives as the learner. */
+function lessonDemoOffer() {
+  let as = "";
+  try {
+    as = new URLSearchParams(location.search).get("as") || "";
+  } catch (e) {
+    as = "";
+  }
+  lessonDemoEnter(as === "tutor" ? "tutor" : "learner");
+}
+
+function lessonDemoEnter(role) {
+  LSN.demo = true;
+  LSN.role = role === "tutor" ? "tutor" : "learner";
+  LSN.brief = demoBrief(LSN.bookingId, LSN.role);
+  Board.canClear = LSN.role === "tutor";
+  screenOn("lobbyScreen");
+  try {
+    settleBegin(LSN.brief, null);
+  } catch (e) {}
+  try {
+    uiLobby(LSN.brief);
+    uiLive(LSN.brief);
+  } catch (e) {}
+  lessonWireJoin();
+  lessonStartPreview();
+  bannerText(
+    "#lobbyBanner",
+    "Demo call — your camera and microphone are real and stay on this device. Nobody else can join this one, and nothing is recorded, sent or charged.",
+    "warn"
+  );
+}
+
+async function lessonLoad() {
+  try {
+    const brief = await apiBrief(LSN.bookingId);
+    if (!brief || !brief.role) {
+      showState(
+        "This lesson is not yours",
+        "You are signed in, but this lesson is not connected to your account. Ask the tutor to send the link again, or sign in with the account that booked it.",
+        { backHref: "../student/sessions.html" }
+      );
+      return;
+    }
+    LSN.brief = brief;
+    LSN.role = brief.role === "tutor" ? "tutor" : "learner";
+    /* the board is drawn before Join is pressed, so its permissions are set here
+       rather than at the moment the canvas is created */
+    Board.canClear = LSN.role === "tutor";
+
+    if (
+      brief.state === "Ended" ||
+      brief.state === "Completed" ||
+      brief.state === "Cancelled" ||
+      brief.state === "Declined"
+    ) {
+      try {
+        settleFromBrief(brief);
+      } catch (e) {
+        /* the ended screen still works without the settlement offer */
+      }
+      uiEnded({
+        title:
+          brief.state === "Cancelled" || brief.state === "Declined"
+            ? "This lesson was called off"
+            : "This lesson has ended",
+        text:
+          brief.state === "Cancelled" || brief.state === "Declined"
+            ? "Nothing was recorded and nobody was charged. Book a new time when you are ready."
+            : "The room is closed, but what was covered is saved with the lesson.",
+        time: brief.duration_label || "—",
+        people: brief.people_total ? String(brief.people_total) : "—",
+        fee: brief.fee_label || "—"
+      });
+      return;
+    }
+
+    screenOn("lobbyScreen");
+    try {
+      settleBegin(brief, null);
+    } catch (e) {
+      /* a broken countdown must never stop the join button */
+    }
+    try {
+      uiLobby(brief);
+      uiLive(brief);
+    } catch (e) {
+      /* a cosmetic paint must never stop the join button from appearing */
+    }
+    lessonWireJoin();
+    lessonStartPreview();
+  } catch (err) {
+    const code = err && err.code;
+    if (code === 401 || code === "not_signed_in") {
+      const next = encodeURIComponent(location.pathname + location.search);
+      showState(
+        "Sign in to join this lesson",
+        "Your sign-in has expired on this device. Sign in again and the link will work.",
+        {
+          backLabel: "Go to sign in",
+          backHref: "../signin.html?next=" + next
+        }
+      );
+      return;
+    }
+    showState("The lesson could not be opened", apiErrorText(err), {
+      retry: () => location.reload(),
+      retryLabel: "Try again",
+      backHref: "../student/sessions.html"
+    });
+  }
+}
+
+/* ---------- the lobby: camera and microphone, before joining ---------- */
+function lessonStartPreview() {
+  if (Lesson.previewPromise) return Lesson.previewPromise;
+  Lesson.previewPromise = (async () => {
+    Lesson.previewStarted = true;
+    if (!secureContext()) {
+      bannerText(
+        "#lobbyBanner",
+        "Camera and microphone need a secure page. Open this link over https to be seen and heard; for now you can join, watch the board and use the chat.",
+        "warn"
+      );
+      uiChecks({ cam: false, mic: false });
+      uiLobbyCamOff(true);
+      return;
+    }
+    if (!mediaSupported()) {
+      bannerText(
+        "#lobbyBanner",
+        "The video library did not load. Reload the page; the board and chat still work without it.",
+        "warn"
+      );
+      return;
+    }
+    let result = null;
+    try {
+      result = await mediaAcquire(LSN.lite);
+    } catch (e) {
+      result = { cam: false, mic: false, error: mediaErrorText(e) };
+    }
+    LSN.micOn = Boolean(result && result.mic);
+    LSN.camOn = Boolean(result && result.cam);
+    try {
+      uiChecks(result);
+      uiMic(result && result.mic);
+      uiCam(result && result.cam);
+      uiLobbyCamOff(!(result && result.cam));
+      if (result && result.cam) mediaPlayLocal(document.getElementById("selfPreview"));
+    } catch (e) {
+      /* cosmetic only */
+    }
+    if (result && result.error) bannerText("#lobbyBanner", result.error, "warn");
+    try {
+      uiNetCheck(navigator.onLine !== false);
+    } catch (e) {}
+    if (result && result.mic) lessonStartMeter();
+  })();
+  return Lesson.previewPromise;
+}
+
+function lessonStartMeter() {
+  if (Lesson.meterStop) Lesson.meterStop();
+  Lesson.meterStop = mediaMicLevel((level) => uiMicMeter(level));
+}
+
+async function lessonSetLite(on) {
+  LSN.lite = Boolean(on);
+  liteSave(LSN.lite);
+  /* the pill is a switch now, not a label that appears out of nowhere: it is
+     always there, and it says whether Lite is on */
+  const litePill = document.getElementById("litePill");
+  if (litePill) {
+    litePill.setAttribute("aria-pressed", String(LSN.lite));
+    litePill.classList.toggle("is-on", LSN.lite);
+    litePill.hidden = false;
+    const box = document.getElementById("liteLobby");
+    if (box) box.checked = LSN.lite;
+  }
+  try {
+    await mediaSetLite(LSN.lite);
+  } catch (e) {}
+  if (LSN.joined) toast(LSN.lite ? "3G Lite on: lower quality, less data" : "Full quality video");
+}
+
+/* ---------- joining ---------- */
+function lessonWireJoin() {
+  const btn = document.getElementById("joinBtn");
+  if (!btn || btn.dataset.wired === "1") return;
+  btn.dataset.wired = "1";
+  btn.addEventListener("click", () => lessonJoin());
+}
+
+async function lessonJoin() {
+  if (Lesson.joining || LSN.joined) return;
+  if (LSN.demo) return lessonJoinDemo();
+  Lesson.joining = true;
+  const btn = document.getElementById("joinBtn");
+  const original = btn ? btn.textContent : "";
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "Joining…";
+  }
+  bannerText("#lobbyBanner", "", "");
+
+  try {
+    /* media first, so a slow camera prompt does not race the token */
+    await lessonStartPreview();
+    const name = (document.getElementById("joinName") || {}).value;
+    if (name && String(name).trim()) {
+      LSN.brief.my_name = String(name).trim().slice(0, 40);
+    }
+
+    let ticket;
+    try {
+      ticket = await apiToken(LSN.bookingId);
+    } catch (err) {
+      showState("We could not check you into the room", apiErrorText(err), {
+        retry: () => lessonRetry(),
+        retryLabel: "Rejoin",
+        backHref: "../student/sessions.html"
+      });
+      return;
+    }
+
+    /* the channel is the lesson; the uid is the one the server chose, and the
+       channel name is derived here the same way the token function derives it */
+    try {
+      await mediaJoin({
+        appId: ticket.appId,
+        channel: "lesson-" + LSN.bookingId,
+        token: ticket.token,
+        uid: Number(ticket.uid)
+      });
+      await mediaPublish();
+    } catch (err) {
+      await mediaLeave().catch(() => {});
+      showState("The room refused the connection", mediaErrorText(err), {
+        retry: () => lessonRetry(),
+        retryLabel: "Rejoin",
+        backHref: "../student/sessions.html"
+      });
+      return;
+    }
+
+    mediaWireEvents();
+    lessonWireControls();
+    lessonWireInvite();
+
+    /* history before the live channel, so a late joiner sees the board at once */
+    let state = { chat: [], strokes: [], notes: "", hands: [] };
+    try {
+      state = await apiLessonState(LSN.bookingId);
+    } catch (e) {
+      /* not fatal: the room still works, the history is just not there */
+    }
+
+    try {
+      boardInit({
+        canClear: LSN.role === "tutor",
+        onStroke: (stroke) => roomSend({ t: "stroke", s: stroke }),
+        onClear: () => {
+          roomSend({ t: "clear" });
+          apiBoardClear(LSN.bookingId).catch(() => {});
+        }
+      });
+      boardLoad(state.strokes || []);
+    } catch (e) {}
+
+    try {
+      uiChatLoad(state.chat || []);
+      uiNotesSet(state.notes || "");
+      const mine = (state.hands || []).find((h) => String(h.person_id) === String(LSN.brief.my_id));
+      if (mine) uiHand(Boolean(mine.raised));
+    } catch (e) {}
+
+    try {
+      roomJoin({
+        url: API.url,
+        key: API.key,
+        jwt: API.jwt,
+        channel: "lesson:" + LSN.bookingId,
+        me: { id: LSN.brief.my_id, name: LSN.brief.my_name, role: LSN.role },
+        on: lessonRoomHandlers()
+      });
+      /* presence is the people list: paint it now, then let syncs update it */
+      roomPeopleChanged();
+    } catch (e) {
+      toast("Chat and the shared board are offline. Video still works.");
+    }
+
+    LSN.joined = true;
+    LSN.joinedAt = Date.now();
+    screenOn("liveScreen");
+    lessonWireLobbyControls();
+    lessonRestoreView();
+    /* every session is a timed call: the first person in starts the clock */
+    try {
+      const started = await apiStart(LSN.bookingId);
+      if (started && started.started_at) Settle.startedAt = Date.parse(started.started_at);
+      if (started && started.minutes) Settle.minutes = Number(started.minutes);
+      if (started && started.extra_minutes !== undefined) Settle.extra = Number(started.extra_minutes);
+      Settle.skew = 0;
+      settleRecompute();
+      settleJoined();
+      settleApplyTimer(state && state.timer ? state.timer : null);
+    } catch (e) {
+      settleJoined();
+    }
+    try {
+      uiLive(LSN.brief);
+      uiPane("chat");
+      uiMobileView("board");
+      uiVideo(Media.tileList());
+      uiNet("CONNECTED");
+      uiHand(LSN.handRaised);
+      uiMic(LSN.micOn);
+      uiCam(LSN.camOn);
+    } catch (e) {
+      /* cosmetic */
+    }
+    boardResize();
+    lessonStartClock();
+    lessonStartBoardSave();
+    lessonScheduleRenew(ticket.expires_in);
+    lessonMarkRunning();
+  } catch (err) {
+    showState("The lesson could not start", mediaErrorText(err), {
+      retry: () => lessonRetry(),
+      retryLabel: "Rejoin",
+      backHref: "../student/sessions.html"
+    });
+  } finally {
+    Lesson.joining = false;
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = original || "Join session";
+    }
+  }
+}
+
+/* The demo call: the same screens, without a channel.
+   There is no token to fetch and no channel to join — a room is a server
+   channel, and the server only mints a token for a signed-in person. So the
+   camera, the board, the notes, the chat and the clock all run here, and the
+   page says whose company is missing. */
+async function lessonJoinDemo() {
+  if (Lesson.joining || LSN.joined) return;
+  Lesson.joining = true;
+  const btn = document.getElementById("joinBtn");
+  const original = btn ? btn.textContent : "";
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "Joining…";
+  }
+  try {
+    await lessonStartPreview();
+    const name = (document.getElementById("joinName") || {}).value;
+    if (name && String(name).trim()) LSN.brief.my_name = String(name).trim().slice(0, 40);
+
+    try {
+      boardInit({
+        canClear: LSN.role === "tutor",
+        onStroke: () => {},
+        onClear: () => {}
+      });
+      boardLoad([]);
+    } catch (e) {}
+    try {
+      uiChatLoad([]);
+      uiNotesSet("");
+    } catch (e) {}
+
+    lessonWireControls();
+    lessonWireInvite();
+
+    LSN.joined = true;
+    LSN.joinedAt = Date.now();
+    screenOn("liveScreen");
+    lessonWireLobbyControls();
+    lessonRestoreView();
+
+    /* the clock is the local one: it starts on joining, exactly as the real one
+       does, so the countdown and the fee behave the same way tonight and later */
+    try {
+      Settle.demo = true;
+      Settle.rate = Math.max(0, Math.round(Number(LSN.brief.rate_kes) || 0));
+      Settle.minutes = Math.max(15, Math.round(Number(LSN.brief.minutes) || 60));
+      Settle.extra = Math.max(0, Math.round(Number(LSN.brief.extra_minutes) || 0));
+      settleSetStart(Date.now());
+      settleRecompute();
+      settleJoined();
+    } catch (e) {
+      settleJoined();
+    }
+
+    try {
+      uiLive(LSN.brief);
+      const metaEl = document.getElementById("liveMeta");
+      setText("#liveMeta", [metaEl ? metaEl.textContent : "", "demo call · only you"].filter(Boolean).join(" · "));
+      uiPane("chat");
+      uiMobileView("board");
+      uiVideo(Media.tileList());
+      uiNet("CONNECTED");
+      /* two pieces of copy assume a second person; in this room there is none */
+      setText("#boardHint", "Draw here — in a real call you both see the same board.");
+      const composer = document.getElementById("chatInput");
+      if (composer) {
+        composer.placeholder = "Message (demo — only you)";
+        composer.setAttribute("aria-label", "Message (demo — only you)");
+      }
+      uiHand(LSN.handRaised);
+      uiMic(LSN.micOn);
+      uiCam(LSN.camOn);
+    } catch (e) {}
+    boardResize();
+    lessonStartClock();
+    toast("Demo call — only you are in this room. Nothing is recorded, sent or charged.");
+  } catch (err) {
+    showState("The demo call could not start", mediaErrorText(err), {
+      retry: () => lessonRetry(),
+      retryLabel: "Try again",
+      backHref: "../student/sessions.html"
+    });
+  } finally {
+    Lesson.joining = false;
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = original || "Join session";
+    }
+  }
+}
+
+/* Rejoin from a state card: back to the lobby with fresh media. */
+function lessonRetry() {
+  if (LSN.joined) return;
+  screenOn("lobbyScreen");
+  lessonStartPreview().then(() => lessonJoin());
+}
+
+/* The clock moves through lesson_start(), which both people may call and which
+   quietly turns a request into a running lesson. This stays as a fallback for
+   an older database that has not run the settlement migration yet. */
+function lessonMarkRunning() {
+  if (LSN.demo || !LSN.brief || LSN.brief.state !== "Confirmed") return;
+  if (Settle.startedAt) return;
+  apiMoveLesson(LSN.bookingId, "Running").catch(() => {});
+}
+
+/* ---------- the realtime handlers ---------- */
+function lessonRoomHandlers() {
+  return {
+    status: (status) => {
+      uiNet(status);
+      if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") toast("Reconnecting the chat…", "warn");
+    },
+    resync: async () => {
+      try {
+        const state = await apiLessonState(LSN.bookingId);
+        (state.chat || []).forEach((m) => uiChatAdd(m));
+        (state.strokes || []).forEach((s) => boardUpsert(s, true));
+        boardRepaint();
+        uiNotesSet(state.notes || "");
+      } catch (e) {}
+    },
+    chat: (p) => {
+      uiChatAdd({ id: p.id, name: p.name, body: p.body, from_id: p.from });
+    },
+    stroke: (p) => boardUpsert(p.s, true),
+    clear: () => {
+      if (LSN.role === "tutor") return;
+      boardClear(false);
+      toast("The board was cleared by the tutor");
+    },
+    hand: (p) => {
+      handPaint(p.from, p.name, p.raised);
+      if (p.raised) toast((p.name || "Someone") + " raised a hand");
+    },
+    notes: (p) => {
+      const box = document.getElementById("notesBox");
+      if (box && document.activeElement === box) return;
+      uiNotesSet(p.body || "");
+      uiNotesState("Notes updated by " + (p.name || "someone"), "ok");
+    },
+    people: (people) => {
+      uiPeople(people);
+      uiVideo(Media.tileList());
+    },
+    ended: () => lessonOtherEnded(),
+    extend: (p) => settleOnEvent(p),
+    settle: (p) => settleOnEvent(p)
+  };
+}
+
+function handPaint(personId, name, raised) {
+  UI.handPeople[personId] = { name, raised };
+  $$("#tileBox .lsn-tile").forEach((tile) => {
+    const isSelf = tile.dataset.key === "self";
+    if (isSelf && String(personId) === String(LSN.brief.my_id)) tile.classList.toggle("is-hand", Boolean(raised));
+  });
+  if (raised && LSN.role === "tutor") uiPeople(Room.on.people ? roomPeople() : LSN.people);
+}
+
+function lessonOtherEnded() {
+  if (Lesson.ended) return;
+  Lesson.ended = true;
+  const mins = LSN.joinedAt ? (Date.now() - LSN.joinedAt) / 60000 : 0;
+  lessonTeardown();
+  uiEnded({
+    title: "The tutor ended the lesson",
+    text: "The room is closed for everyone. Your notes and the board are saved with this lesson.",
+    time: fmtDuration(mins),
+    people: LSN.demo ? "1 (demo)" : String(LSN.people.length || 2),
+    fee: (LSN.brief && LSN.brief.fee_label) || "—"
+  });
+  settleRefresh();
+}
+
+/* ---------- controls ---------- */
+/* One microphone, one camera, two sets of buttons (the lobby preview and the
+   room's control bar). They used to be wired separately, which is how the lobby's
+   buttons ended up doing nothing: the handler only ever knew the room's ids. */
+async function lessonToggleMic() {
+  const next = !LSN.micOn;
+  if (!Media.mic) {
+    toast("There is no microphone on this device — you can still listen and chat.", "warn");
+    return false;
+  }
+  const ok = await mediaSetMic(next);
+  if (!ok) {
+    toast("The microphone could not be switched", "warn");
+    return false;
+  }
+  LSN.micOn = next;
+  uiMic(next);
+  if (next && typeof mediaMicLevel === "function" && !Lesson.meterStop) lessonStartMeter();
+  return true;
+}
+
+async function lessonToggleCam() {
+  const next = !LSN.camOn;
+  if (!Media.cam) {
+    toast("There is no camera on this device — you can still be heard and see the board.", "warn");
+    return false;
+  }
+  const ok = await mediaSetCam(next);
+  if (!ok) {
+    toast("The camera could not be switched", "warn");
+    return false;
+  }
+  LSN.camOn = next;
+  uiCam(next);
+  uiVideo(Media.tileList());
+  return true;
+}
+
+/* the lobby's own buttons: wired at boot, so they work before joining */
+function lessonWireLobbyControls() {
+  const wire = (sel, fn) => {
+    const el = document.getElementById(sel);
+    if (!el || el.dataset.wired === "1") return;
+    el.dataset.wired = "1";
+    el.addEventListener("click", fn);
+  };
+  wire("selfMicBtn", () => lessonToggleMic());
+  wire("selfCamBtn", () => lessonToggleCam());
+  wire("inviteBtn", () => lessonCopyInvite());
+  wire("ctlPanel", () => lessonTogglePanel());
+  wire("panelClose", () => lessonTogglePanel(false));
+  wire("boardFull", () => lessonSetView(lessonView() === "board" ? "split" : "board"));
+  document.querySelectorAll("#viewSwitch [data-view]").forEach((btn) => {
+    if (btn.dataset.wired === "1") return;
+    btn.dataset.wired = "1";
+    btn.addEventListener("click", () => lessonSetView(btn.dataset.view));
+  });
+}
+
+/* ---------- group lessons ----------
+   A tutor may bring more than one learner into the same room. The seats live on
+   the booking, so the lobby, the header count and the People tab all read the
+   same number, and the link is the invitation: whoever opens it lands in this
+   lesson. */
+function lessonGuests() {
+  return Array.isArray(LSN.brief && LSN.brief.guests) ? LSN.brief.guests : [];
+}
+function lessonGuestNames() {
+  const st = typeof demoState === "function" ? demoState() : {};
+  const mine = (st.bookings || []).find((b) => String(b.id) === String(LSN.bookingId)) || {};
+  const out = [];
+  (Array.isArray(mine.guests) ? mine.guests : []).forEach((g) => {
+    const name = typeof g === "string" ? g : g && g.name;
+    if (name) out.push(name);
+  });
+  return out;
+}
+function lessonAddGuest(name) {
+  const clean = String(name || "")
+    .trim()
+    .slice(0, 40);
+  if (clean.length < 2) return false;
+  try {
+    const st = demoState();
+    st.bookings = Array.isArray(st.bookings) ? st.bookings : [];
+    let b = st.bookings.find((x) => String(x.id) === String(LSN.bookingId));
+    if (!b) {
+      st.bookings.push({ id: LSN.bookingId, subject: (LSN.brief && LSN.brief.subject) || "Group lesson", guests: [] });
+      b = st.bookings[st.bookings.length - 1];
+    }
+    b.guests = Array.isArray(b.guests) ? b.guests : [];
+    if (!b.guests.some((g) => (typeof g === "string" ? g : g.name) === clean)) b.guests.push({ name: clean });
+    localStorage.setItem("pf-state-v1", JSON.stringify(st));
+  } catch (e) {
+    return false;
+  }
+  LSN.brief.guests = lessonGuestNames().map((n) => ({ name: n }));
+  LSN.brief.group = LSN.brief.guests.length > 0;
+  LSN.brief.people_total = 2 + LSN.brief.guests.length;
+  uiLobby(LSN.brief);
+  uiPeople(LSN.people || []);
+  return true;
+}
+function lessonInviteModal() {
+  const modal = document.getElementById("inviteModal");
+  if (!modal) return;
+  const list = document.getElementById("inviteList");
+  const already = lessonGuestNames();
+  setHTML(list, already.length ? "Already invited: " + esc(already.join(", ")) : "");
+  setText("#inviteTitle", already.length ? "Invite another student" : "Invite a student");
+  modal.hidden = false;
+  const input = document.getElementById("guestName");
+  if (input) {
+    input.value = "";
+    input.focus();
+  }
+}
+function lessonInviteClose() {
+  const modal = document.getElementById("inviteModal");
+  if (modal) modal.hidden = true;
+}
+function lessonInviteAdd() {
+  const input = document.getElementById("guestName");
+  if (!lessonAddGuest(input && input.value)) {
+    toast("Type the student's name first", "warn");
+    return false;
+  }
+  lessonInviteClose();
+  toast("Student added — send them the lesson link to join this room");
+  return true;
+}
+
+function lessonWireInvite() {
+  const box = document.getElementById("inviteBox");
+  const btn = document.getElementById("inviteStudentBtn");
+  if (!box) return;
+  /* only the tutor hands out seats */
+  const tutor = Boolean(LSN.brief && LSN.brief.role === "tutor");
+  box.hidden = !tutor;
+  if (!tutor) return;
+  setText(
+    "#inviteHint",
+    LSN.brief.group
+      ? "Group lesson — everyone you invited is in this same room."
+      : "Invite a classmate and the same board and call open for them."
+  );
+  if (btn && btn.dataset.wired !== "1") {
+    btn.dataset.wired = "1";
+    btn.addEventListener("click", () => lessonInviteModal());
+  }
+  const go = document.getElementById("guestGo");
+  if (go && go.dataset.wired !== "1") {
+    go.dataset.wired = "1";
+    go.addEventListener("click", () => lessonInviteAdd());
+  }
+  ["inviteClose", "inviteCancel"].forEach((id) => {
+    const el = document.getElementById(id);
+    if (!el || el.dataset.wired === "1") return;
+    el.dataset.wired = "1";
+    el.addEventListener("click", () => lessonInviteClose());
+  });
+  const modal = document.getElementById("inviteModal");
+  if (modal && modal.dataset.wired !== "1") {
+    modal.dataset.wired = "1";
+    modal.addEventListener("click", (ev) => {
+      if (ev.target === modal) lessonInviteClose();
+    });
+    document.addEventListener("keydown", (ev) => {
+      if (ev.key === "Escape" && !modal.hidden) lessonInviteClose();
+    });
+  }
+  const input = document.getElementById("guestName");
+  if (input && input.dataset.wired !== "1") {
+    input.dataset.wired = "1";
+    input.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter") lessonInviteAdd();
+    });
+  }
+}
+
+function lessonWireControls() {
+  const wire = (sel, fn) => {
+    const el = document.getElementById(sel);
+    if (!el || el.dataset.wired === "1") return;
+    el.dataset.wired = "1";
+    el.addEventListener("click", fn);
+  };
+
+  wire("ctlMic", () => lessonToggleMic());
+  wire("ctlCam", () => lessonToggleCam());
+
+  wire("ctlHand", () => {
+    const next = !LSN.handRaised;
+    uiHand(next);
+    roomSetHand(next);
+    roomSend({ t: "hand", name: LSN.brief.my_name, raised: next });
+    if (!LSN.demo) apiSetHand(LSN.bookingId, next).catch(() => {});
+  });
+
+  wire("ctlShare", async () => {
+    const btn = document.getElementById("ctlShare");
+    try {
+      if (Media.sharing) {
+        await mediaShareStop();
+        if (btn) btn.classList.remove("is-off");
+        toast("Screen sharing stopped");
+      } else {
+        await mediaShareStart();
+        if (btn) btn.classList.add("is-off");
+        toast("You are sharing your screen");
+      }
+    } catch (err) {
+      toast("Screen sharing did not start on this device", "warn");
+    }
+  });
+
+  wire("ctlLeave", () => lessonLeave());
+
+  wire("chatSend", () => lessonSendChat());
+  const input = document.getElementById("chatInput");
+  if (input && input.dataset.wired !== "1") {
+    input.dataset.wired = "1";
+    input.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter") {
+        ev.preventDefault();
+        lessonSendChat();
+      }
+    });
+  }
+
+  const notes = document.getElementById("notesBox");
+  if (notes && notes.dataset.wired !== "1") {
+    notes.dataset.wired = "1";
+    notes.addEventListener("input", () => {
+      uiNotesState("Saving…");
+      if (Lesson.notesTimer) clearTimeout(Lesson.notesTimer);
+      Lesson.notesTimer = setTimeout(() => {
+        const body = notes.value;
+        if (LSN.demo) {
+          uiNotesState("Kept on this device (demo)", "ok");
+        } else {
+          apiSaveNotes(LSN.bookingId, body)
+            .then(() => uiNotesState("Saved just now", "ok"))
+            .catch(() => uiNotesState("Could not save the notes yet. They are kept here on screen.", "bad"));
+        }
+        roomSend({ t: "notes", name: LSN.brief.my_name, body });
+      }, 800);
+    });
+  }
+}
+
+function lessonSendChat() {
+  const input = document.getElementById("chatInput");
+  if (!input) return;
+  const body = String(input.value || "").trim();
+  if (!body || Lesson.chatSending) return;
+  Lesson.chatSending = true;
+  input.value = "";
+  const mine = {
+    id: uid("m"),
+    name: LSN.brief.my_name,
+    body,
+    from_id: LSN.brief.my_id
+  };
+  uiChatAdd(mine);
+  roomSend({ id: mine.id, t: "chat", name: mine.name, body });
+  if (LSN.demo) {
+    Lesson.chatSending = false;
+    return;
+  }
+  apiSendChat(LSN.bookingId, body)
+    .catch(() => toast("That message did not reach the server. It is still on your screen.", "warn"))
+    .finally(() => {
+      Lesson.chatSending = false;
+    });
+}
+
+function lessonWireShell() {
+  const tabs = [
+    ["#tabChat", "chat"],
+    ["#tabNotes", "notes"],
+    ["#tabPeople", "people"]
+  ];
+  tabs.forEach(([sel, key]) => on(sel, "click", () => uiPane(key)));
+  on("#mTabBoard", "click", () => uiMobileView("board"));
+  on("#mTabChat", "click", () => uiMobileView("chat"));
+  on("#mTabNotes", "click", () => uiMobileView("notes"));
+  on("#stateRetry", "click", (ev) => {
+    if (!document.getElementById("stateRetry").onclick) ev.preventDefault();
+  });
+  window.addEventListener("beforeunload", () => {
+    lessonTeardown(true);
+  });
+}
+
+function mediaWireEvents() {
+  Media.on.tiles = () => uiVideo(Media.tileList());
+  Media.on.net = (state) => uiNet(state);
+  Media.on.renew = () => lessonRenew();
+  Media.on.people = () => uiVideo(Media.tileList());
+}
+
+/* ---------- the clock and the token ---------- */
+/* The tutor's board is written every half minute, so a closed tab or a dead
+   battery costs at most thirty seconds of drawing, not the lesson. */
+function lessonStartBoardSave() {
+  if (LSN.boardTimer) clearInterval(LSN.boardTimer);
+  LSN.boardTimer = setInterval(() => {
+    if (LSN.role !== "tutor" || !LSN.joined || LSN.demo) return;
+    if (Board.strokes.length === LSN.boardSavedAt) return;
+    const count = Board.strokes.length;
+    apiBoardSave(LSN.bookingId, Board.strokes)
+      .then(() => {
+        LSN.boardSavedAt = count;
+      })
+      .catch(() => {});
+  }, 25000);
+}
+
+function lessonStartClock() {
+  /* the room's clock is the countdown in settle.js, not a stopwatch: a learner
+     paying for an hour should see the hour running out */
+  if (LSN.clockTimer) clearInterval(LSN.clockTimer);
+  LSN.clockTimer = 0;
+  try {
+    settleStartClock();
+  } catch (e) {}
+}
+
+function lessonScheduleRenew(expiresIn) {
+  const seconds = Number(expiresIn) > 0 ? Number(expiresIn) : 3600;
+  const at = Math.max(60, seconds - 300);
+  if (LSN.renewTimer) clearTimeout(LSN.renewTimer);
+  LSN.renewTimer = setTimeout(lessonRenew, at * 1000);
+}
+
+async function lessonRenew() {
+  if (LSN.demo || !LSN.joined || !Media.client) return;
+  try {
+    const ticket = await apiToken(LSN.bookingId);
+    await Media.client.renewToken(ticket.token);
+    lessonScheduleRenew(ticket.expires_in);
+  } catch (e) {
+    toast("The connection pass could not be renewed. If the video stops, leave and rejoin.", "warn");
+  }
+}
+
+/* ---------- leaving ---------- */
+async function lessonLeave() {
+  if (LSN.leaving) return;
+  const isTutor = LSN.role === "tutor";
+  const message = isTutor
+    ? "End the lesson for everyone? The room will close for both of you."
+    : "Leave the lesson? You can come back with the same link.";
+  if (typeof window.confirm === "function" && !window.confirm(message)) return;
+
+  LSN.leaving = true;
+  const mins = LSN.joinedAt ? (Date.now() - LSN.joinedAt) / 60000 : 0;
+
+  if (isTutor) {
+    if (LSN.demo) {
+      try {
+        settleFinishLocal();
+      } catch (e) {}
+    } else {
+      try {
+        await apiBoardSave(LSN.bookingId, Board.strokes);
+      } catch (e) {}
+      roomSend({ t: "ended" });
+      try {
+        /* finishing prices the lesson and opens the settlement in the same move */
+        await apiFinish(LSN.bookingId, Settle.startedAt || null);
+      } catch (e) {
+        toast("The lesson ended here, but the record could not be updated. Refresh your sessions to check.", "warn");
+      }
+    }
+  }
+
+  lessonTeardown();
+  uiEnded({
+    title: isTutor ? "You ended the lesson" : "You left the lesson",
+    text: isTutor
+      ? "The room is closed for everyone. The board and notes are saved with this lesson, and the fee is on your sessions page."
+      : "Your notes and the board are saved. You can come back with the same link while the lesson is open.",
+    time: fmtDuration(mins),
+    people: String(LSN.people.length || 2),
+    fee: (LSN.brief && LSN.brief.fee_label) || "—"
+  });
+}
+
+function lessonTeardown(sync) {
+  if (LSN.clockTimer) clearInterval(LSN.clockTimer);
+  try {
+    settleTeardown();
+  } catch (e) {}
+  if (LSN.renewTimer) clearTimeout(LSN.renewTimer);
+  if (LSN.boardTimer) clearInterval(LSN.boardTimer);
+  if (Lesson.notesTimer) clearTimeout(Lesson.notesTimer);
+  if (Lesson.meterStop) Lesson.meterStop();
+  LSN.clockTimer = 0;
+  LSN.renewTimer = 0;
+  LSN.boardTimer = 0;
+  Lesson.meterStop = null;
+
+  /* A page that is going away cannot wait for a request, so this one is
+     fire-and-forget and only on the unload path. The leave button has already
+     awaited its own save. */
+  if (sync && !LSN.demo && LSN.role === "tutor" && LSN.joined && Board.strokes && Board.strokes.length) {
+    apiBoardSave(LSN.bookingId, Board.strokes).catch(() => {});
+  }
+
+  mediaLeave().catch(() => {});
+
+  try {
+    roomLeave();
+  } catch (e) {}
+  LSN.joined = false;
+  LSN.joinedAt = 0;
+  Media.on = {};
+}
+
+/* ---------- go ---------- */
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", lessonBoot);
+} else {
+  lessonBoot();
+}

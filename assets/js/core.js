@@ -45,6 +45,10 @@ let S = Object.assign(
     adTab: "dash",
     tutorSlots: {},
     verify: {},
+    /* Edits an admin made to the institution directory, keyed by listing id.
+       The shipped dataset is never mutated: the overlay is applied on read, so
+       "reset to shipped" is always one delete away. */
+    instEdit: {},
     suspended: {},
     /* Accounts an admin has restricted to read-only while a report is reviewed:
        { [lowercased name]: { name, reason, ts } } */
@@ -229,26 +233,156 @@ function pfSwitchAccount(prevId, acc) {
   S.acctWork[acc.id] = pfPersonalNow();
 }
 
-/* Writing the whole state to localStorage is the slowest thing this app does
-   once it holds a verification photo or two, so a save that would write exactly
-   what is already there is skipped. */
+/* ---------- where a document lives ----------
+   The verification photos used to sit inside pf-state-v1 with everything else.
+   One phone photograph is a few hundred kilobytes, localStorage gives a whole
+   origin about five, and a write that overflows quota throws — which `save()`
+   swallowed. The tutor saw "attached", navigated away, and the document was
+   gone: the reviewer's drawer said "no document uploaded yet" and there was no
+   way to tell anyone why.
+
+   Documents now have their own key, their own budget and their own honest
+   answer. The state holds only their metadata (name, size, date, status), so
+   the blob that is written on every keystroke stays small. */
+const DOCS_KEY = "pf-docs-v1";
+const DOC_MAX_BYTES = 900 * 1024;
+const DOCS_MAX_BYTES = 3200 * 1024;
+
+function pfDocsBytes(docs) {
+  let n = 0;
+  Object.keys(docs || {}).forEach((tid) =>
+    Object.keys(docs[tid] || {}).forEach((k) => {
+      n += String((docs[tid][k] || {}).data || "").length;
+    })
+  );
+  return n;
+}
+
+/* Write the documents. Returns {ok, full}: `full` means the device refused the
+   bytes, and the caller has to say so instead of pretending. */
+function saveDocs() {
+  const docs = S.verifyDocs || {};
+  try {
+    localStorage.setItem(DOCS_KEY, JSON.stringify(docs));
+    return { ok: true, full: false };
+  } catch (e) {
+    /* over quota: keep the newest documents, drop the oldest payloads, and
+       say which ones lost their file */
+    const flat = [];
+    Object.keys(docs).forEach((tid) =>
+      Object.keys(docs[tid] || {}).forEach((k) => flat.push({ tid, k, doc: docs[tid][k] }))
+    );
+    flat.sort((a, b) => (b.doc.ts || 0) - (a.doc.ts || 0));
+    let budget = 0;
+    let dropped = 0;
+    flat.forEach((row) => {
+      const len = String(row.doc.data || "").length;
+      if (len && budget + len > DOCS_MAX_BYTES) {
+        row.doc.data = "";
+        row.doc.note = "over this device's storage budget — the details were kept, the file was not";
+        dropped += 1;
+      } else {
+        budget += len;
+      }
+    });
+    try {
+      localStorage.setItem(DOCS_KEY, JSON.stringify(docs));
+      return { ok: true, full: dropped > 0, dropped: dropped };
+    } catch (e2) {
+      return { ok: false, full: true, dropped: dropped };
+    }
+  }
+}
+
+/* kept for the rest of the code: one call that writes both halves and says
+   whether it worked */
+function writeDoc(tid, k, doc) {
+  S.verifyDocs = S.verifyDocs || {};
+  S.verifyDocs[tid] = S.verifyDocs[tid] || {};
+  S.verifyDocs[tid][k] = doc;
+  const out = saveDocs();
+  save();
+  return out;
+}
+
+function removeDoc(tid, k) {
+  if (S.verifyDocs && S.verifyDocs[tid]) {
+    delete S.verifyDocs[tid][k];
+    if (!Object.keys(S.verifyDocs[tid]).length) delete S.verifyDocs[tid];
+  }
+  saveDocs();
+  save();
+}
+
+/* Writing the whole state to localStorage is the slowest thing this app does,
+   so a save that would write exactly what is already there is skipped — and the
+   blob is written without the document bytes, which live in DOCS_KEY. */
 let _lastSaved = "";
 const save = () => {
   pfStashProfile();
   let str = "";
   try {
-    str = JSON.stringify(S);
+    /* metadata only: the file itself is in pf-docs-v1 */
+    const lean = Object.assign({}, S);
+    if (S.verifyDocs) {
+      const meta = {};
+      Object.keys(S.verifyDocs).forEach((tid) => {
+        meta[tid] = {};
+        Object.keys(S.verifyDocs[tid] || {}).forEach((k) => {
+          const d = S.verifyDocs[tid][k] || {};
+          meta[tid][k] = {
+            name: d.name,
+            mime: d.mime,
+            size: d.size,
+            ts: d.ts,
+            status: d.status,
+            ref: d.ref,
+            note: d.note,
+            data: d.data ? "in-docs-key" : ""
+          };
+        });
+      });
+      lean.verifyDocs = meta;
+    }
+    str = JSON.stringify(lean);
   } catch (e) {
-    return;
+    return false;
   }
-  if (str === _lastSaved) return;
+  if (str === _lastSaved) return true;
   _lastSaved = str;
   try {
     localStorage.setItem("pf-state-v1", str);
+    return true;
   } catch (e) {
-    /* quota: keep the app alive, the caller decides what to drop */
+    /* quota: the app stays alive and the caller decides what to say */
+    _lastSaved = "";
+    return false;
   }
 };
+
+/* the documents come back from their own key at boot, overriding the metadata
+   the state carries (which says only that a file exists) */
+(function pfLoadDocs() {
+  let raw = null;
+  try {
+    raw = JSON.parse(localStorage.getItem(DOCS_KEY) || "null");
+  } catch (e) {
+    raw = null;
+  }
+  if (!raw || typeof raw !== "object") return;
+  S.verifyDocs = S.verifyDocs || {};
+  Object.keys(raw).forEach((tid) => {
+    S.verifyDocs[tid] = Object.assign({}, S.verifyDocs[tid] || {}, raw[tid] || {});
+  });
+  /* a metadata placeholder from the state blob means "a file exists"; if the
+     document key does not have the bytes, the file is not here */
+  Object.keys(S.verifyDocs).forEach((tid) =>
+    Object.keys(S.verifyDocs[tid] || {}).forEach((k) => {
+      const d = S.verifyDocs[tid][k] || {};
+      if (d.data === "in-docs-key") d.data = "";
+    })
+  );
+})();
 /* Typing must stay ahead of rendering. A search box that rebuilds a hundred
    cards on every keystroke freezes a phone; these two helpers put the rebuild
    behind the caret. `pfDebounce` waits for a pause, `pfRafThrottle` runs at most
@@ -579,7 +713,7 @@ function saveFile(filename, text, mime) {
    must fit in localStorage); PDFs are kept as-is up to a hard cap. Anything
    that cannot be kept still records its name, type and size so the reviewer
    knows a file exists, and the UI says the bytes were not stored. */
-const DOC_MAX_BYTES = 1600 * 1024;
+/* (DOC_MAX_BYTES lives with the document storage, above) */
 function docOf(tid, key) {
   return ((S.verifyDocs || {})[tid] || {})[key] || null;
 }
@@ -706,7 +840,13 @@ function readDocFile(file, done) {
   reader.onload = () => {
     if (isPdf) {
       if (meta.size <= DOC_MAX_BYTES) done(Object.assign({}, meta, { data: reader.result }));
-      else done(Object.assign({}, meta, { data: "", note: "over the device limit — details saved, file not kept" }));
+      else
+        done(
+          Object.assign({}, meta, {
+            data: "",
+            note: "over the " + Math.round(DOC_MAX_BYTES / 1024) + " KB limit — choose a smaller PDF"
+          })
+        );
       return;
     }
     /* image: downscale on a canvas, fall back to the raw data URL */
@@ -714,12 +854,15 @@ function readDocFile(file, done) {
       const img = new Image();
       img.onload = () => {
         try {
-          const scale = Math.min(1, 1200 / Math.max(img.width, img.height));
+          /* 1024 px and q 0.68 is still a legible A4 page and about a third of
+             the bytes of the old 1200/0.75 pass, which matters because five of
+             these have to fit in the device's storage */
+          const scale = Math.min(1, 1024 / Math.max(img.width, img.height));
           const c = document.createElement("canvas");
           c.width = Math.round(img.width * scale);
           c.height = Math.round(img.height * scale);
           c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
-          const url = c.toDataURL("image/jpeg", 0.75);
+          const url = c.toDataURL("image/jpeg", 0.68);
           done(
             Object.assign({}, meta, {
               name: meta.name,

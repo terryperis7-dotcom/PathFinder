@@ -10,20 +10,25 @@
     "start": "python3 -m http.server 8000",
     "serve": "python3 -m http.server 8000",
     "test": "node tests/app.test.js && python3 tools/check_html.py && python3 tools/check_sql.py",
-    "test:render": "node tools/render_check.js && node tools/click_check.js && node tests/admin.test.js && node tests/ui.test.js && node tests/roles.test.js && node tests/onboarding.test.js && node tests/auth.test.js && node tests/signals.test.js && node tests/mpesa.test.js",
+    "test:render": "node tools/render_check.js && node tools/click_check.js && node tests/admin.test.js && node tests/ui.test.js && node tests/roles.test.js && node tests/onboarding.test.js && node tests/auth.test.js && node tests/signals.test.js && node tests/mpesa.test.js && node tests/session.test.js && node tests/lesson.test.js && node tests/verification.test.js && node tests/theme.test.js && node tests/communication.test.js",
     "test:all": "npm test && npm run test:render",
     "seed": "node tools/gen_seed.mjs",
     "test:admin": "node tests/admin.test.js",
     "test:ui": "node tests/ui.test.js",
     "test:roles": "node tests/roles.test.js",
     "test:sql": "python3 tools/check_sql.py",
-    "format": "prettier --write \"assets/js/**/*.js\" \"assets/css/*.css\" \"tests/*.js\" \"tools/*.js\" \"*.html\" \"student/*.html\" \"tutor/*.html\" \"admin/*.html\" \"legal/*.html\"",
+    "format": "prettier --write \"assets/js/**/*.js\" \"assets/css/*.css\" \"tests/*.js\" \"tools/*.js\" \"*.html\" \"student/*.html\" \"tutor/*.html\" \"admin/*.html\" \"legal/*.html\" \"lesson/*.html\"",
     "test:clicks": "node tools/click_check.js",
     "test:onboarding": "node tests/onboarding.test.js",
     "test:auth": "node tests/auth.test.js",
     "test:signals": "node tests/signals.test.js",
     "test:mpesa": "node tests/mpesa.test.js",
-    "test:functions": "deno test --allow-env supabase/functions/_shared/"
+    "test:session": "node tests/session.test.js",
+    "test:functions": "deno test --allow-env supabase/functions/_shared/",
+    "test:lesson": "node tests/lesson.test.js",
+    "test:theme": "node tests/theme.test.js",
+    "test:comms": "node tests/communication.test.js",
+    "test:verification": "node tests/verification.test.js"
   },
   "engines": {
     "node": ">=18"

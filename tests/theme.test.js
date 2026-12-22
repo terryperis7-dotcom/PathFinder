@@ -1,0 +1,264 @@
+#!/usr/bin/env node
+/* Light and dark across the whole site.
+
+   The theme is a small contract and it is easy to break one clause of it:
+   forget the script on a new page, ship the palette twice, let the toggle
+   forget the choice, or let a light literal survive on a dark page. This file
+   checks the clauses that a person would notice.
+
+     • every page loads the theme stylesheet and the boot script, in the head,
+       before its body is painted (no flash of white)
+     • nothing is inline: the script is same-origin, so CSP script-src 'self'
+       still holds
+     • the script runs before the rest of the page's scripts
+     • one storage key, and it is the documented one
+     • every token used in the dark block is a real token
+     • the room's own palette does not collide with the site palette
+     • a person's choice wins over the phone's setting, and the phone's setting
+       wins when nobody has chosen
+   Requires jsdom: npm install --no-save jsdom
+
+   Run: node tests/theme.test.js
+*/
+const { JSDOM } = require("jsdom");
+const fs = require("fs");
+const path = require("path");
+
+const ROOT = path.resolve(__dirname, "..");
+const results = [];
+const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra || "" });
+
+function pages() {
+  const out = [];
+  (function walk(dir) {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (entry.name === "node_modules" || entry.name.startsWith(".")) continue;
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (entry.name.endsWith(".html")) out.push(full);
+    }
+  })(ROOT);
+  return out.sort();
+}
+
+const read = (p) => fs.readFileSync(p, "utf8");
+const themeCss = read(path.join(ROOT, "assets/css/theme.css"));
+const themeJs = read(path.join(ROOT, "assets/js/theme.js"));
+const sw = read(path.join(ROOT, "sw.js"));
+
+/* ---------- 1. every page ---------- */
+{
+  const all = pages();
+  check("pages: the site still has all 40", all.length === 40, String(all.length));
+
+  const missingLink = all.filter((p) => !/assets\/css\/theme\.css/.test(read(p)));
+  check("pages: every page loads the theme stylesheet", missingLink.length === 0, missingLink.join(", "));
+
+  const missingScript = all.filter((p) => !/<script src="[^"]*assets\/js\/theme\.js"><\/script>/.test(read(p)));
+  check("pages: every page loads the theme script", missingScript.length === 0, missingScript.join(", "));
+
+  const missingMeta = all.filter((p) => !/<meta name="color-scheme" content="light dark"/.test(read(p)));
+  check("pages: every page declares color-scheme", missingMeta.length === 0, missingMeta.join(", "));
+
+  /* the script has to be in the head and before the closing tag, or the page
+     paints light first and blinks */
+  const notInHead = all.filter((p) => {
+    const html = read(p);
+    const head = html.slice(0, html.indexOf("</head>"));
+    return !/assets\/js\/theme\.js/.test(head);
+  });
+  check("pages: the theme script is in the head, not the body", notInHead.length === 0, notInHead.join(", "));
+
+  /* nothing may set the theme later than the first paint */
+  const bodyFirst = all.filter((p) => {
+    const html = read(p);
+    const link = html.indexOf("assets/css/theme.css");
+    const script = html.indexOf("assets/js/theme.js");
+    return link < 0 || script < link;
+  });
+  check("pages: the stylesheet is linked before the script reads it", bodyFirst.length === 0, bodyFirst.join(", "));
+
+  const inline = all.filter((p) => /<script(?![^>]*\bsrc=)[^>]*>[\s\S]*?\S[\s\S]*?<\/script>/.test(read(p)));
+  check("csp: no page carries an inline script", inline.length === 0, inline.join(", "));
+
+  const handlers = all.filter((p) => /\son[a-z]+\s*=\s*["']/.test(read(p)));
+  check("csp: no page carries an inline event handler", handlers.length === 0, handlers.join(", "));
+}
+
+/* ---------- 2. the boot script ---------- */
+{
+  check("boot: it is a same-origin file, not a url", !/https?:/.test(themeJs.slice(0, 400)));
+  check("boot: one storage key, and it is documented", /var KEY = "pf-theme-v1"/.test(themeJs));
+  check("boot: the key is not stolen from another feature", !/pf-session-v1|pf-lesson-lite/.test(themeJs));
+  check("boot: it writes the theme on the root element", /root\.setAttribute\("data-theme"/.test(themeJs));
+  check("boot: no decision means no attribute, so the phone decides", /removeAttribute\("data-theme"\)/.test(themeJs));
+  check("boot: it follows the phone when nobody has chosen", /prefers-color-scheme: dark/.test(themeJs));
+  check("boot: it also repaints the browser's own bar", /theme-color/.test(themeJs));
+  check("boot: a broken localStorage does not break the page", /try\s*\{[\s\S]{0,80}localStorage/.test(themeJs));
+  check("boot: the toggle is one delegated listener", /addEventListener\("click"/.test(themeJs));
+  check("boot: the button is built once, for every header", /button: function/.test(themeJs));
+  check("boot: it is small enough to block the first paint", themeJs.length < 8000, String(themeJs.length));
+  check("shell: the app top bar mounts the toggle", /mountThemeBtn/.test(read(path.join(ROOT, "assets/js/shell.js"))));
+  check("shell: so does the public header", /pubRight/.test(read(path.join(ROOT, "assets/js/shell.js"))));
+  check(
+    "icons: the sun and the moon exist in the sprite",
+    /id="i-sun"/.test(read(path.join(ROOT, "assets/js/icons.js"))) &&
+      /id="i-moon"/.test(read(path.join(ROOT, "assets/js/icons.js")))
+  );
+  check(
+    "sw: the stylesheet and the script are precached",
+    /"assets\/css\/theme\.css"/.test(sw) && /"assets\/js\/theme\.js"/.test(sw)
+  );
+}
+
+/* ---------- 3. the dark palette is complete ---------- */
+{
+  const darkBlock = themeCss.slice(themeCss.indexOf(':root[data-theme="dark"]'));
+  const used = new Set((darkBlock.match(/var\((--[a-z0-9-]+)\)/g) || []).map((v) => v.slice(4, -1)));
+  const declared = new Set((themeCss.match(/^\s*(--[a-z0-9-]+):/gm) || []).map((v) => v.trim().slice(0, -1)));
+  const base = new Set(
+    (read(path.join(ROOT, "assets/css/style.css")).match(/^\s*(--[a-z0-9-]+):/gm) || []).map((v) =>
+      v.trim().slice(0, -1)
+    )
+  );
+  const missing = [...used].filter((t) => !declared.has(t) && !base.has(t));
+  check("palette: every token the dark block uses exists", missing.length === 0, missing.join(", "));
+
+  for (const token of ["--cream", "--cream2", "--card", "--ink", "--muted", "--line", "--accent-soft", "--pine3"]) {
+    const inDark = new RegExp(':root\\[data-theme="dark"\\][\\s\\S]{0,4000}?' + token + ":\\s*(#|rgba?\\()").test(
+      themeCss
+    );
+    check("palette: " + token + " has a night value", inDark);
+  }
+  check(
+    "palette: the second console palette has night values too",
+    /--rf-bg:\s*#[0-9a-f]{6}/.test(themeCss) && /--rf-ink:/.test(themeCss)
+  );
+  check(
+    "palette: the phone-setting copy is there for a browser without scripts",
+    /:root:not\(\[data-theme\]\)/.test(themeCss)
+  );
+  check("palette: nothing important is left transparent", !/--card:\s*transparent/.test(themeCss));
+}
+
+/* ---------- 4. the room keeps its own palette ---------- */
+{
+  const lesson = read(path.join(ROOT, "assets/css/lesson.css"));
+  const lessonTokens = new Set((lesson.match(/^\s*(--[a-z0-9-]+):/gm) || []).map((v) => v.trim().slice(0, -1)));
+  const shared = [...lessonTokens].filter((t) => !t.startsWith("--lsn-"));
+  check("room: no lesson token shares a name with the site palette", shared.length === 0, shared.join(", "));
+  check("room: so a dark site cannot repaint the video", !/--ink:/.test(lesson));
+  check(
+    "room: the whiteboard stays paper at night",
+    /:root\[data-theme="dark"\]\s*\.lsn-board-wrap[\s\S]{0,200}background:\s*#fff/.test(lesson)
+  );
+  check(
+    "room: the room has its own night values",
+    /:root\[data-theme="dark"\]\s*\{[\s\S]{0,400}--lsn-paper:/.test(lesson)
+  );
+}
+
+/* ---------- 5. the toggle actually toggles ---------- */
+(async () => {
+  const file = path.join(ROOT, "student/dashboard.html");
+  const html = fs
+    .readFileSync(file, "utf8")
+    .replace(/<script src="[^"]*"><\/script>/g, "")
+    .replace(/<link[^>]*>/g, "");
+
+  function open(choice) {
+    const dom = new JSDOM(html, {
+      url: "http://localhost/student/dashboard.html",
+      runScripts: "outside-only",
+      pretendToBeVisual: true
+    });
+    const w = dom.window;
+    if (choice) w.localStorage.setItem("pf-theme-v1", choice);
+    /* a phone that is in dark mode, so "follow the phone" is observable */
+    w.matchMedia = (q) => ({
+      matches: /dark/.test(q),
+      media: q,
+      addEventListener() {},
+      removeEventListener() {}
+    });
+    w.eval(themeJs);
+    return w;
+  }
+
+  {
+    const w = open("dark");
+    check("toggle: a stored dark choice is on the document", w.document.documentElement.dataset.theme === "dark");
+    check(
+      "toggle: and it is marked in color-scheme for the browser",
+      /dark/.test(w.document.documentElement.style.colorScheme)
+    );
+    w.document.body.innerHTML =
+      '<button data-theme-btn aria-pressed="false"><svg><use href="#i-moon" /></svg></button>';
+    w.eval("window.pfTheme.paint()");
+    const b = w.document.querySelector("[data-theme-btn]");
+    check(
+      "toggle: the button says what it will do",
+      /light/i.test(b.getAttribute("aria-label")),
+      b.getAttribute("aria-label") || ""
+    );
+    check("toggle: pressed means dark is on", b.getAttribute("aria-pressed") === "true");
+    b.dispatchEvent(new w.MouseEvent("click", { bubbles: true }));
+    check("toggle: a press switches to light", w.document.documentElement.dataset.theme === "light");
+    check("toggle: and the choice is remembered", w.localStorage.getItem("pf-theme-v1") === "light");
+    check("toggle: the phone setting cannot override a choice", w.document.documentElement.dataset.theme === "light");
+  }
+
+  {
+    const w = open(null);
+    check(
+      "toggle: with no choice the page follows the phone",
+      w.document.documentElement.getAttribute("data-theme") === null &&
+        w.document.documentElement.style.colorScheme === "dark"
+    );
+    check("toggle: and leaves no attribute of its own", w.document.documentElement.getAttribute("data-theme") === null);
+    w.document.body.innerHTML = '<button data-theme-btn aria-pressed="false"></button>';
+    w.eval("window.pfTheme.paint()");
+    w.document.querySelector("[data-theme-btn]").dispatchEvent(new w.MouseEvent("click", { bubbles: true }));
+    check("toggle: the first press makes a real choice", w.localStorage.getItem("pf-theme-v1") === "light");
+    check("toggle: and it holds against the phone", w.document.documentElement.dataset.theme === "light");
+    w.eval("window.pfTheme.set('system')");
+    check(
+      "toggle: asking for the phone again clears the attribute",
+      w.document.documentElement.getAttribute("data-theme") === null
+    );
+  }
+
+  /* a phone that is dark and has saved no choice has no data-theme attribute,
+     so every night rule is written twice: once for the attribute, once inside
+     the media query. tools/theme_mirror.py builds the second copy. */
+  const themeCss = fs.readFileSync(path.join(ROOT, "assets/css/theme.css"), "utf8");
+  const attrRules = (themeCss.match(/:root\[data-theme="dark"\]/g) || []).length;
+  const mirrorStart = themeCss.indexOf("/* ===== system-dark mirror (generated) =====");
+  const mirror = mirrorStart === -1 ? "" : themeCss.slice(mirrorStart);
+  const mirroredRules = (mirror.match(/:root:not\(\[data-theme\]\)/g) || []).length;
+  check("system dark: the mirror block exists", mirrorStart !== -1);
+  check(
+    "system dark: every night rule is mirrored for a phone with no choice saved",
+    mirroredRules >= attrRules,
+    `${attrRules} attribute rules, ${mirroredRules} mirrored`
+  );
+  let mirrorFresh = true;
+  try {
+    require("child_process").execFileSync("python3", [path.join(ROOT, "tools/theme_mirror.py"), "--check"], {
+      stdio: "pipe"
+    });
+  } catch (e) {
+    mirrorFresh = false;
+  }
+  check("system dark: the mirror is in step with the rules above it", mirrorFresh, "run python3 tools/theme_mirror.py");
+
+  const failed = results.filter((r) => !r.ok);
+  results.forEach((r) =>
+    console.log((r.ok ? "  ok   " : "  FAIL ") + r.name + (r.ok || !r.extra ? "" : "  →  " + r.extra))
+  );
+  console.log(
+    "\n" +
+      (failed.length ? `✗ ${failed.length} failed of ${results.length}` : `✓ all ${results.length} theme checks passed`)
+  );
+  process.exit(failed.length ? 1 : 0);
+})();

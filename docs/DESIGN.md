@@ -26,6 +26,128 @@ value into a page.
 `--lime` and `--lime-soft` are aliases kept for older markup; they resolve to the
 violet. Do not add new colours — use a status token or a tint of `--pine`.
 
+Two more families exist and must stay in step with the tokens above:
+
+- `--rf-*` (fourteen values, `app.css` §Reference styling) — the console's own
+  palette. It is a second set of names for the same idea, so `--rf-bg` must
+  track `--cream`, `--rf-ink` must track `--ink`, and so on.
+- `--bsoft` / `--bink` on `.band-card` — four tinted cards carry their hue in
+  local variables; each tone has its own night translation.
+
+## Light and dark
+
+Every page is readable in both, and the choice belongs to the person reading:
+`<html data-theme="dark|light">`, set before the first paint by
+`assets/js/theme.js` (a same-origin script, because the CSP allows no inline
+script and a theme applied after paint is a flash of white on every page). With
+no choice the attribute is absent and `prefers-color-scheme` decides, so a phone
+that switches itself at sunset takes the site with it. The answer is stored in
+`localStorage["pf-theme-v1"]` and is per browser, not per account — a shared
+phone must not carry one person's preference into the next person's session.
+
+`assets/css/theme.css` holds the night values and nothing else: no sizes, no
+spacing, no layout. A page built for daylight is the same page at night.
+
+Two kinds of rule carry the night: a **token** (the colour a component already
+asks for, answered differently) and a **rule** (a surface a token cannot reach —
+a blurred top bar, a pastel chip whose ink has to lift). Rules are written as
+`:root[data-theme="dark"] …`, and a phone that is dark with nothing saved has no
+attribute at all, so every one of them is written a second time inside
+`@media (prefers-color-scheme: dark)` as `:root:not([data-theme]) …`.
+`tools/theme_mirror.py` builds that mirror from the rules above it, and
+`tests/theme.test.js` fails if the two ever drift — one edit, not two.
+
+**The night theme was rebuilt, not tinted.** The first night palette kept the
+daylight violet in the paper itself, so the page, the cards and the chrome were
+all shades of the accent, and the accent had nothing left to stand out against.
+Night is graphite now, and violet is only ever an accent:
+
+| Token           | Day       | Night     | Why                                                          |
+| --------------- | --------- | --------- | ------------------------------------------------------------ |
+| `--cream`       | `#faf7ff` | `#0f1013` | a neutral ground, so the accent can be the only colour        |
+| `--cream2`      | `#f3efff` | `#14151a` | a recessed band: table heads, hovered rows                    |
+| `--card`        | `#ffffff` | `#191a20` | cards sit a clear step above the page, not a shade of it      |
+| `--surface-2`   | `#fbfaff` | `#212228` | the raised plate: search fields, chips, chart frames          |
+| `--ink`         | `#2e1065` | `#eceef2` | off-white, not pure white: less glare for a long read         |
+| `--muted`       | `#7a6fa8` | `#a3a8b6` | 4.8:1 on a card, so a second line of text still reads         |
+| `--line`        | violet α  | white α   | a hairline is not a brand colour                              |
+| `--pine`        | `#7c5cff` | `#7c5cff` | unchanged: white on it already reads 4.6:1                    |
+| `--accent-deep` | `#6d4aff` | `#bda9ff` | this one is text, so it has to brighten                       |
+| `--green`       | `#10b981` | `#40d39a` | signals lifted, then calmed: a page of chips should not glow  |
+
+Four rules hold the night together:
+
+1. **Three surfaces, three steps.** Page, card, raised. Each step is visible on
+   a dim screen at half brightness, and none of them is the accent.
+2. **Borders are white, not violet.** `--line` is a hairline of ink; `--line-2`
+   marks the edge of something focused or selected.
+3. **Shadows are near-black and tight.** No coloured glow: on ink it reads as a
+   smudge rather than as depth.
+4. **Text is off-white, and muted text is measured.** `#eceef2` on `#191a20` is
+   not a glare; `--muted` is chosen against the card, not against the page.
+
+Three deliberate rules:
+
+1. **The button violet does not change.** `background: var(--pine)` is always
+   paired with white lettering, and a lighter violet would drop that pair to
+   2.6:1. The _text_ violet brightens instead — that is what `--accent-deep` is
+   for.
+2. **Photographs, charts and the whiteboard keep their own ground.** A chart is
+   framed on `--surface-2`, not tinted; the lesson board stays paper in both
+   themes, because a board drawn in dark ink on a dark canvas is invisible.
+3. **Shadows get darker, not lighter.** On ink a soft shadow reads as a smudge.
+
+### Daylight is the reference design
+
+`assets/css/style.css` and `assets/css/app.css` are not a reinterpretation of the
+design that is already published: they _are_ it. Every colour those two files
+paint in daylight was checked against the deployed build
+(`https://pathfinder-two-tau.vercel.app`) with a pixel diff, and the only
+difference left on a page is the theme button itself — 0.2% of pixels on the home
+page, all of them inside that button. Daylight is therefore unchanged by the
+night rebuild: the palette it reads lives in `style.css`, and `theme.css` only
+answers it.
+
+Night was rebuilt deliberately (see above), so it no longer matches the previous
+night build pixel for pixel. What is checked instead is that every night surface
+is a token: `tests/theme.test.js` fails if a `data-theme="dark"` rule is written
+without its system-dark mirror, and a screenshot pass over the dashboards, the
+institutions grid, the admin console and the lesson room confirms that no card,
+chip, note or table head is left as a pale block on ink.
+
+One night-only repair came out of that check: four small pastel chips (the
+activity icons on the tracker, the KPI corners, the institution progress track)
+were still near-white blocks on ink, because their daylight colours were written
+inline. They are washes at night now — the only night pixels that moved. The design had more tints than it
+had names — nine near-white washes, five grey inks, three green/amber washes —
+so each got one, with the daylight value it was already using:
+
+| Family        | Tokens                                          | Day                    | Night                      |
+| ------------- | ----------------------------------------------- | ---------------------- | -------------------------- |
+| washes        | `--wash-1` … `--wash-9`                         | nine near-white tints  | one step above the ground  |
+| status washes | `--green-wash*`, `--amber-wash*`, `--red-wash*` | very pale blocks       | the same hue at 15% alpha  |
+| inks          | `--ink-deep`, `--ink-soft`, `--accent-ink`      | near-black, soft black | near-white, softer, bright |
+| quiet greys   | `--muted-2` … `--muted-7`                       | five greys between     | `#a89ecb`                  |
+
+Two consequences worth knowing before editing these files:
+
+- **A light colour is never written inline.** If the reference design tints
+  something and no token fits, either add a `--wash-*` with that exact value, or
+  answer it in the night sheet the way the band, KPI and activity chips are
+  answered. A literal hex in `app.css` is a colour that will not change at night,
+  and `app.css` re-declares its own palette after `theme.css` loads — which is
+  exactly why a hard-coded light value there defeats the theme.
+- **Shape is per theme where it matters.** `--r` is 24px in daylight, from the
+  reference design, and stays 20px in `theme.css`: the night pages were drawn at
+  the tighter radius and the request was to keep them as they are. Similarly, the
+  rail's role chip, the rail's footer and the empty-state panel keep their night
+  ground, because those three were repainted in daylight only.
+
+The toggle is one button — `assets/js/theme.js` builds it, `shell.js` finds it a
+home in the top bar and in the public header — and it says what it will do
+("Dark" with a moon in daylight, "Light" with a sun at night) rather than what is
+already true.
+
 ## Type
 
 - Display: **Manrope** 700–800 (`--font-d`) — headings, KPI numbers, buttons.
@@ -213,6 +335,32 @@ does not shrink the grid into unreadable slivers — it keeps the seven days at 
 64 px minimum and tells the reader to swipe, with a violet sentence that only
 appears under 760 px.
 
+## Conversations, and the one room
+
+The messages page is two columns on a laptop and one column on a phone. The left
+column is people, not bookings: `.ms-row` carries the person's name, the session
+on the table and its chip, the last line they wrote, and every session behind the
+thread as one `N sessions` chip.
+
+The right column is the conversation, in the order a person reads it:
+
+| Part          | Class                       | Contract                                                                                |
+| ------------- | --------------------------- | --------------------------------------------------------------------------------------- |
+| Header        | `.ms-head`                  | Who, what the session is, its phase pill, and **one** door: join, return, or settle     |
+| Session strip | `.sess-strip`               | A sentence, not a toolbar: the clock or the agreed length, then the rule that applies   |
+| History       | `.ms-history` (`<details>`) | "N earlier sessions with this tutor", one line each; nothing is deleted, nothing shouts |
+| Safety line   | `.ms-safety`                | One short sentence — what is filtered and that the attempt is logged                    |
+| Stream        | `.chat-msgs`                | Bubbles: mine right and violet, theirs left and paper; documents and links as cards     |
+| Composer      | `.chat-compose`             | Text, one paperclip, one send button. Nothing else lives here                           |
+
+A strip is a statement wherever a header already offers the door:
+`pfSessStripHTML(b, { door: false })`. A card shows the door once, in
+`.tutor-actions`. That is the rule that stops a screen from offering the same
+thing three times.
+
+The call (`lesson/`) keeps its own palette (`--lsn-*`) and is the only place a
+clock runs. `student/room.html` no longer has a design: it forwards.
+
 ## The tracker, the calculator, the locker
 
 | Part             | Class                        | Contract                                                                                                   |
@@ -227,7 +375,7 @@ appears under 760 px.
 | Score ring       | `.cp-ring`                   | One arc, the figure in the middle, the percentage underneath; no legend                                    |
 | Locker card      | `.doc-card`                  | Dashed while missing, solid tint when held; status chip top-right, note in the middle, actions at the foot |
 | Question         | `.faq-item`                  | `<details>` with a chevron that turns; the first one is open so the pattern is obvious                     |
-| Dossier          | `.dossier-card`              | Who, what was asked, focus coverage bar, and the link into the room                                        |
+| Dossier          | `.dossier-card`              | Who, what was asked, focus coverage bar, and the link into the call                                        |
 
 Two rules carried over from the rest of the build: a figure is either computed
 from something the learner entered or it is not shown at all, and a switch must
@@ -268,17 +416,75 @@ orange/green family while still telling two results apart.
 
 ## Messages as a page
 
-| Part         | Class                  | Contract                                                                   |
-| ------------ | ---------------------- | -------------------------------------------------------------------------- |
-| Two panes    | `.ms-wrap`             | 322 px list + fluid conversation, one card each, page height               |
-| Thread row   | `.inbox-row.ms-row`    | Avatar, name, subject, preview, date, report; `.sel` marks the open thread |
-| Conversation | `.ms-convo`            | Header, filter note, stream, quick replies, composer                       |
-| Stream       | `.chat-msgs.ms-stream` | Same bubbles as everywhere; `max-height` is the column's, never 40vh       |
-| Document     | `.msg-file`            | Icon tile, file name, "PDF · 240 KB", download or "Sent"                   |
-| Link         | `.msg-link`            | Icon tile, label, host, open arrow; internal links navigate in-app         |
-| Composer     | `.chat-compose`        | One `.cmp-btn` (paperclip), auto-growing textarea, send                    |
-| Rail         | `.ms-list`             | 256 px (228 px under 1180 px), 32 px avatars, one-line previews            |
-| Phone        | `.ms-wrap.open`        | List and thread take turns; `.ms-reading` hides the page heading           |
+Two panels of one surface, not cards inside cards. The rail is a list of people;
+the pane is the thread, the session clock and the composer.
+
+| Part          | Class                  | Contract                                                                                                                                                      |
+| ------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Two panes     | `.ms-wrap`             | 300 px rail + fluid thread, 16 px radius each, one height for both                                                                                            |
+| Rail header   | `.ms-list-head`        | "Messages", then `N unread · N conversations` in one muted line                                                                                               |
+| Search        | `.ms-search`           | Flat field, focus ring, filters rows as you type                                                                                                              |
+| Thread row    | `.ms-row`              | 36 px avatar (filled when unread, `.ms-dot` when unread), name + time, subject, one-line preview, session chip, report on hover. `.sel` marks the open thread |
+| Conversation  | `.ms-convo`            | Header (avatar, name, subject, Room, report), session strip, filter note, stream, composer                                                                    |
+| Session strip | `.sess-strip`          | Start / countdown / Extend / Finish, and the ended state with the fee                                                                                         |
+| Stream        | `.chat-msgs.ms-stream` | Same bubbles as everywhere; `max-height` is the column's, never 40vh                                                                                          |
+| Document      | `.msg-file`            | Icon tile, file name, "PDF · 240 KB", download or "Sent"                                                                                                      |
+| Link          | `.msg-link`            | Icon tile, label, host, open arrow; internal links navigate in-app                                                                                            |
+| Composer      | `.chat-compose`        | One `.cmp-btn` (paperclip), auto-growing textarea, send                                                                                                       |
+| Phone         | `.ms-wrap.open`        | Rail and thread take turns; `.ms-reading` hides the page heading; the report chip stays visible                                                               |
+
+## The session timer
+
+| Part      | Class         | Contract                                                                                                       |
+| --------- | ------------- | -------------------------------------------------------------------------------------------------------------- |
+| Room card | `.run-card`   | Idle (the agreed length + Start), running (clock, bar, minutes used, fee so far), ended (minutes billed + fee) |
+| Clock     | `.run-time`   | Tabular numerals, `clamp(30px, 5vw, 42px)`; amber once the slot is used up                                     |
+| Progress  | `.run-bar`    | Minutes used / minutes allowed; terra→amber past the end                                                       |
+| Strip     | `.sess-strip` | The same states in one row, on a session card or under a thread header                                         |
+| Chip      | `.sess-chip`  | `37:12 left` / `Time up` / `Ended · KES 250`, tabular so the digits do not jump                                |
+
+## The live lesson room — a second, darker system
+
+The lesson page (`lesson/index.html`, `assets/css/lesson.css`) is the one screen
+that does **not** use the violet app shell. Video is the subject, so the chrome
+goes quiet and green, and the whole viewport belongs to the room. The tokens are
+fixed and local to `lesson.css`:
+
+| Token      | Value     | Used for                                               |
+| ---------- | --------- | ------------------------------------------------------ |
+| `--forest` | `#0d3b2c` | the lesson-ended backdrop, a video tile with no camera |
+| `--green`  | `#17714f` | primary buttons, the mark, the active tool             |
+| `--mint`   | `#e2efe7` | pills, active tab, the learner's own chat bubble       |
+| `--paper`  | `#f4f7f5` | the room's background                                  |
+| `--ink`    | `#0c1b14` | text, the ink pen                                      |
+| `--muted`  | `#5b6b63` | timestamps, meta, secondary text                       |
+| `--line`   | `#d6e0da` | every border, 1 px                                     |
+| `--sun`    | `#f4b223` | a raised hand, and the 3G Lite switch                  |
+| `--red`    | `#c9382c` | **Leave, and nothing else**                            |
+
+Layout rules, from the design:
+
+| Screen        | Desktop (≥ 1024 px)                                                                                                                                                                | Phone (< 1024 px)                                                                                                                                                   |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Camera check  | Preview 4:3 on the left (mic + camera buttons and the level meter inside it, "You" bottom-left, three checks beneath); the lesson title, name field, Join and 3G Lite on the right | One column: preview 4:3 (≤ 32vh), checks, then title, name, Join, 3G Lite                                                                                           |
+| In the lesson | Board fills the left; the right rail is the tutor's video, the other tiles, then Chat / Notes / People; the bar is Mute · Camera · Raise hand · Share screen · Leave               | Video across the top with the small self-view in its corner; the board or one panel below; Board / Chat / Notes; the same bar with short labels, Leave pinned right |
+| Session ended | Centred card on forest: time, people, fee, and the way back                                                                                                                        | The same card, full width                                                                                                                                           |
+
+Details that are deliberate:
+
+- **Sentence case everywhere**, including the bar labels. No all-caps.
+- **44 px minimum** for every control (the phone bar's are 50 px tall).
+- **Red is Leave.** It never marks an error, an eraser, or a warning — the
+  warning colour is `--sun`.
+- **The board is dotted paper** (`radial-gradient`, 22 px grid), so it reads as a
+  board before the first line is drawn.
+- **The mic meter sits with the buttons**, as in the design, not in a corner.
+- **Icons are 2 px-stroke line icons**, drawn in the page's own sprite
+  (`#li-…`), so the lesson is one file plus its CSS and modules.
+- **Phone safe areas**: the top bar and the control bar pad themselves with
+  `env(safe-area-inset-*)`, so a notched phone does not eat the Leave button.
+- Long titles truncate with an ellipsis rather than pushing the connection pill
+  off the screen — that was a real 36 px overflow before it was fixed.
 
 ## Heading scale
 

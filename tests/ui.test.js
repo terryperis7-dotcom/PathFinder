@@ -629,31 +629,24 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
         }
       ]
     };
-    const { w, errs } = await load("student/room.html?b=91", STUDENT, state);
-    const body = w.document.body.textContent;
-    check("room: it opens the session asked for", /Chemistry/.test(body) && /Sat 9:00–11:00 AM/.test(body));
-    check("room: the focus list follows the subject", /Organic reaction schemes/.test(body));
+    /* the retired text room forwards to the call, for the booking it was given */
+    const src = fs.readFileSync(path.join(ROOT, "assets/js/pages/room.js"), "utf8");
+    check("room: it forwards to the call", /lesson\/index\.html/.test(src) && /\?b=/.test(src));
+    check("room: it keeps the booking id", /encodeURIComponent/.test(src));
+    const roomPage = fs.readFileSync(path.join(ROOT, "student/room.html"), "utf8");
+    check("room: a browser without scripts still has a way through", /id="roomFallback"/.test(roomPage));
+    check("room: no text-room markup survives", !/data-focus|roomNotes|roomPack/.test(roomPage));
+
+    /* what the room was for — four things to get through — now opens with the
+       call, under the lesson title */
+    const lessonUi = fs.readFileSync(path.join(ROOT, "assets/js/lesson/ui.js"), "utf8");
+    check("call: the lobby carries an agenda", /function uiAgenda\(/.test(lessonUi));
     check(
-      "room: what was already ticked stays ticked",
-      $$("[data-focus]", w)[0].checked === true && $$("[data-focus]", w).length >= 3
+      "call: the agenda follows the subject",
+      /Chemistry:\s*\[/.test(lessonUi) && /Organic reaction schemes/.test(lessonUi)
     );
-    check(
-      "room: it says there is no audio or video",
-      /This is a text room/.test(body) && /No audio, video or recording/.test(body)
-    );
-    const box = $$("[data-focus]", w)[1];
-    box.checked = true;
-    box.dispatchEvent(new w.Event("change", { bubbles: true }));
-    check(
-      "room: ticking one saves it",
-      w.eval("S.bookings[0].done").length === 2,
-      JSON.stringify(w.eval("S.bookings[0].done"))
-    );
-    $("#roomNotes", w).value = "Covered esters, still shaky on reflux.";
-    click(w, $("#roomSave", w));
-    check("room: notes are saved to this session", /still shaky on reflux/.test(w.eval("S.bookings[0].notes")));
-    check("room: there is a session pack to take away", Boolean($("#roomPack", w)));
-    check("room: no errors", errs.length === 0, errs.join(" | "));
+    const lessonPage = fs.readFileSync(path.join(ROOT, "lesson/index.html"), "utf8");
+    check("call: the lobby has somewhere to put it", /id="lobbyAgenda"/.test(lessonPage));
   }
 
   {
@@ -808,8 +801,9 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     check("profile: and offers a way back out", !!$("#modalBox [data-close]", w));
   }
 
+  /* ---------- one conversation per person ---------- */
   {
-    const BOOK = {
+    const two = {
       bookings: [
         {
           id: 1700000000009,
@@ -817,29 +811,62 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
           subject: "Chemistry",
           slot: "Sat · 9:00–11:00 AM",
           mode: "Online",
-          note: "Esters",
           status: "Confirmed",
-          ts: NOW - 3 * DAY,
+          minutes: 60,
+          ts: NOW - 30 * DAY,
           learner: "Wanjiku Muthoni",
-          mine: true,
-          done: [],
-          notes: "Covered esters"
+          mine: true
+        },
+        {
+          id: 1700000000010,
+          tutorId: "t1",
+          subject: "Chemistry",
+          slot: "Sat · 9:00–11:00 AM",
+          mode: "Online",
+          status: "Confirmed",
+          minutes: 60,
+          ts: NOW - 2 * DAY,
+          learner: "Wanjiku Muthoni",
+          mine: true
         }
       ],
-      share: { packProgress: true, packNotes: false },
-      safety: { signed: true },
-      onboarded: true
+      msgs: {
+        1700000000009: [{ from: "tutor", text: "Last month we did esters.", ts: NOW - 30 * DAY, read: true }],
+        1700000000010: [
+          { from: "me", text: "Can we do moles this time?", ts: NOW - 2 * DAY, read: false },
+          { from: "tutor", text: "Yes — bring your titration practical.", ts: NOW - DAY, read: false }
+        ]
+      }
     };
-    const { w, errs } = await load("student/room.html?b=1700000000009", STUDENT, BOOK);
-    check("room: no page errors with the pack switches", errs.length === 0, errs.join(" | "));
-    let wrote = "";
-    w.saveFile = (name, text) => {
-      wrote = text;
-      return true;
-    };
-    click(w, $("#roomPack", w));
-    check("room: the pack carries the grades when the switch is on", /Grades:/.test(wrote), wrote.slice(0, 80));
-    check("room: and keeps the notes out when the switch is off", /kept out of the pack/.test(wrote));
+    const { w, errs } = await load("student/messages.html", STUDENT, two);
+    const rows = $$(".ms-row", w);
+    check("inbox: two bookings with one tutor make one conversation", rows.length === 1, String(rows.length));
+    const tutorName = w.eval("PF_TUTORS[0] && PF_TUTORS[0].name");
+    check(
+      "inbox: the row is the person, not the booking",
+      !!tutorName && txt(rows[0]).includes(tutorName),
+      txt(rows[0]).slice(0, 80) + " vs " + tutorName
+    );
+    const body = txt($(w, "#inboxBox"));
+    check("inbox: the list says how many conversations are waiting", /conversation/i.test(body), body.slice(0, 90));
+
+    /* opening the thread shows the session on the table and one door: the call */
+    click(w, rows[0]);
+    const convo = txt($(w, "#msConvo"));
+    check("inbox: the header counts the sessions behind the thread", /2 sessions/.test(convo), convo.slice(0, 100));
+    check("thread: the current session is pinned in the conversation", /Chemistry/.test(convo), convo.slice(0, 120));
+    check(
+      "thread: the door to the call is in the header",
+      Boolean($(w, '#msConvo a[href*="lesson/index.html?b=1700000000010"]')),
+      "no call link"
+    );
+    check("thread: the older session is folded away, not lost", Boolean($(w, "#msConvo .ms-history")));
+    check(
+      "thread: the whole history reads in order",
+      /Last month we did esters/.test(convo) && /titration practical/.test(convo)
+    );
+    check("thread: no start button in a conversation", !$("[data-sess-start]", w));
+    check("thread: no page errors", errs.length === 0, errs.join(" | "));
   }
 
   {
@@ -876,7 +903,7 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
       !!mineRow && /2 of 4/.test(txt(mineRow)),
       txt(mineRow || dossiers[0]).slice(0, 160)
     );
-    check("tutor log: the dossier opens the room", !!$("[data-open-room]", w));
+    check("tutor log: the dossier opens", !!$("[data-open-dossier]", w));
   }
 
   {
@@ -1087,6 +1114,105 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
       })()
     );
     check("institutions: the tab counts are real", $('[data-type="public"] [data-count]', w).textContent === "(38)");
+
+    /* v28: a cover on every card, a crest that survives a short code, a preview
+       on hover and the whole card as one hit area */
+    const cards = $$(".inst-card", w);
+    const instCss = fs.readFileSync(path.join(ROOT, "assets/css/app.css"), "utf8");
+    check("cards: every card carries a cover", cards.length > 0 && cards.every((c) => c.querySelector(".inst-cover")));
+    check(
+      "cards: the cover is drawn in the institution's own colour",
+      cards.every((c) => /--c:\s*#[0-9a-f]{6}/i.test(c.querySelector(".inst-cover").getAttribute("style") || "")),
+      cards[0].querySelector(".inst-cover").getAttribute("style")
+    );
+    /* v29: a real photograph where one exists, and a drawn scene — labelled as
+       one — where it does not. The card must also be a single node: a missing
+       closing tag once nested all 86 cards inside each other and the grid
+       silently collapsed to one column. */
+    const photoCovers = $$(".inst-cover.has-photo img", w);
+    const artCovers = $$(".inst-cover.is-art", w);
+    check(
+      "cards: photos and drawn covers account for every card",
+      photoCovers.length + artCovers.length === cards.length,
+      `${photoCovers.length} photos + ${artCovers.length} drawn = ${cards.length}`
+    );
+    check("cards: the directory now carries real campus photos", photoCovers.length >= 14, String(photoCovers.length));
+    check(
+      "cards: a drawn cover says it is an illustration",
+      artCovers.every((c) => /Illustration of a campus/.test(c.getAttribute("aria-label") || "")),
+      artCovers[0] && artCovers[0].getAttribute("aria-label")
+    );
+    check(
+      "cards: the drawn cover is a scene, not a flat swatch",
+      artCovers.every((c) => (c.querySelector("svg.inst-art rect") ? true : false)) &&
+        artCovers[0].querySelectorAll("svg.inst-art rect").length >= 6,
+      artCovers[0] && String(artCovers[0].querySelectorAll("svg.inst-art rect").length)
+    );
+    check(
+      "cards: no card is nested inside another",
+      cards.every((c) => !c.querySelector(".inst-card")),
+      String(cards.filter((c) => c.querySelector(".inst-card")).length)
+    );
+    const crests = $$(".inst-cover .inst-crest", w);
+    check(
+      "cards: and a crest with the code in it",
+      crests.length === cards.length && crests[0].textContent.trim().length > 0
+    );
+    check(
+      "cards: a two-letter code is set larger than a long one",
+      (() => {
+        const short = cards.find((c) => c.querySelector(".inst-crest").textContent.trim().length <= 3);
+        const long = cards.find((c) => c.querySelector(".inst-crest").textContent.trim().length >= 6);
+        if (!short || !long) return false;
+        return short.querySelector(".inst-crest").className !== long.querySelector(".inst-crest").className;
+      })()
+    );
+    check(
+      "cards: the crest has a fixed box, so nothing spills",
+      /\.inst-crest \{[^}]*overflow:\s*hidden/.test(instCss) &&
+        /\.inst-crest \{[^}]*white-space:\s*nowrap/.test(instCss)
+    );
+    check(
+      /* the hover card used to slide up over the bottom of every card and sit on
+         top of the Compare tick — the one control the card exists to offer */
+      "cards: no hover overlay can cover the Compare tick",
+      cards.every((c) => !c.querySelector(".inst-hover")) && !/\.inst-hover\b/.test(instCss)
+    );
+    check(
+      "cards: the Compare tick is a real control with its own label",
+      cards.every((c) => {
+        const box = c.querySelector("input[data-cmp]");
+        const lbl = box && box.closest("label");
+        return Boolean(box && lbl && /compare/i.test(lbl.textContent));
+      })
+    );
+    check(
+      "cards: one click opens the details",
+      (() => {
+        const card = cards[3];
+        const name = card.querySelector("h3").textContent.trim();
+        card.dispatchEvent(new w.MouseEvent("click", { bubbles: true }));
+        const modal = $("#modalBox", w);
+        return (
+          Boolean(modal) && /inst-detail-head/.test(modal.innerHTML) && modal.textContent.includes(name.slice(0, 18))
+        );
+      })(),
+      ($("#modalBox", w) || {}).textContent && $("#modalBox", w).textContent.slice(0, 60)
+    );
+    check(
+      "cards: the card itself is reachable by keyboard",
+      cards.every((c) => c.getAttribute("tabindex") === "0" && /press Enter/i.test(c.getAttribute("aria-label") || ""))
+    );
+    check(
+      "cards: clicking the star does not also open the details",
+      (() => {
+        const close = $("#modalBox [data-close]", w);
+        if (close) close.dispatchEvent(new w.MouseEvent("click", { bubbles: true }));
+        const star = $(".inst-card [data-star]", w);
+        star.dispatchEvent(new w.MouseEvent("click", { bubbles: true }));
+        return !$("#modalBox", w) || !$("#modalBox", w).className.includes("open");
+      })()
+    );
     check("institutions: college tab exists", Boolean($('[data-type="college"]', w)));
     check(
       "institutions: a directory entry says what it does not hold",
@@ -1303,14 +1429,22 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     $("#vRef", w).value = "TSC/2019/004321";
     click(w, $("#vSend", w));
     const st = state(w);
+    /* the document has its own storage key now — the state keeps the list, the
+       bytes live where a quota failure can be reported instead of swallowed */
+    const kept = JSON.parse(w.localStorage.getItem("pf-docs-v1") || "null") || {};
     check(
       "upload: the document is stored against the check",
       Boolean(st.verifyDocs && st.verifyDocs.t4 && st.verifyDocs.t4.safe),
       JSON.stringify(st.verifyDocs)
     );
-    check("upload: the file is kept with it", st.verifyDocs.t4.safe.data.startsWith("data:application/pdf"));
-    check("upload: it starts as pending", st.verifyDocs.t4.safe.status === "pending");
-    check("upload: the reference travels with it", st.verifyDocs.t4.safe.ref === "TSC/2019/004321");
+    check(
+      "upload: the file is kept with it",
+      Boolean(kept.t4 && kept.t4.safe && String(kept.t4.safe.data).startsWith("data:application/pdf")),
+      JSON.stringify(Object.keys((kept || {}).t4 || {}))
+    );
+    check("upload: the state carries no file bytes", !JSON.stringify(st).includes("data:application/pdf"));
+    check("upload: it starts as pending", kept.t4.safe.status === "pending");
+    check("upload: the reference travels with it", kept.t4.safe.ref === "TSC/2019/004321");
     check(
       "upload: the tutor sees that it is with the reviewer",
       /With the reviewer/.test(txt($("#tsBox", w))),
@@ -1361,11 +1495,7 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
       ]
     };
     const { w, errs } = await load("student/messages.html", STUDENT, BOOK);
-    check(
-      "inbox: both kinds of thread are listed",
-      $$(".inbox-row", w).length === 2,
-      String($$(".inbox-row", w).length)
-    );
+    check("inbox: both kinds of thread are listed", $$(".ms-row", w).length === 2, String($$(".ms-row", w).length));
     check(
       "inbox: the tutor thread is named",
       /Brian Otieno/.test(txt($("#inboxBox", w))),
@@ -1373,7 +1503,7 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     );
     check(
       "inbox: the team thread is labelled",
-      /PathFinder team/.test(txt($("#inboxBox", w))) && /Team/.test(txt($("#inboxBox", w)))
+      /PathFinder team/.test(txt($("#inboxBox", w))) && Boolean($(".ms-av-team", w))
     );
     check("inbox: unread is counted", /1 unread/.test(txt($("#inboxBox", w))), txt($(".page-sub", w)));
     check("inbox: each row can report the person", $$("[data-report-row]", w).length === 2);
@@ -1443,10 +1573,14 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     check("link: anything else is text, never a clickable address", $$("#chatMsgs a.msg-link", w).length === 1);
 
     /* the session room link is one tap and stays in the app */
-    click(w, $('[data-thread-open="b900001"]', w));
+    const tutorRow = $$(".ms-row", w).find((r) => /Brian Otieno/.test(r.textContent));
+    click(w, tutorRow);
     check("inbox: a booking thread opens in the same pane", Boolean($("#chatMsgs", w)));
     check("inbox: prior messages are shown", /see you Saturday/.test(txt($("#chatMsgs", w))));
-    check("inbox: opening a thread clears its unread badge", !/1 unread/.test(txt($("#inboxBox", w))));
+    check(
+      "inbox: opening a thread clears its unread marker",
+      !$(".ms-row.unread", w) && !$(".ms-dot", w) && !/\d+ unread/.test(txt($(".ms-list", w)))
+    );
     check(
       "composer: one tool — the paperclip",
       Boolean($("#chatAttach", w)) && !$("#chatLink", w) && !$("#chatRoomLink", w) && !$("#chatLinkPop", w)
@@ -1535,8 +1669,8 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     const { w, errs } = await load("tutor/messages.html", TUTOR, TUT_STATE);
     check(
       "tutor inbox: learner thread and team thread",
-      $$(".inbox-row", w).length === 2,
-      String($$(".inbox-row", w).length)
+      $$(".ms-row", w).length === 2,
+      String($$(".ms-row", w).length)
     );
     check("tutor inbox: the learner is named", /Wanjiku Muthoni/.test(txt($("#inboxBox", w))));
     check("tutor inbox: the team message is there", /reached the reviewer/.test(txt($("#inboxBox", w))));
@@ -1589,7 +1723,7 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
         }
       )
     );
-    click(w3, $('[data-thread-open="b900003"]', w3));
+    click(w3, $(".ms-row", w3));
     check("restricted: the chat still opens", Boolean($("#chatMsgs", w3)));
     check("restricted: the composer is replaced by an explanation", !$("#chatText", w3) && !$("#chatSend", w3));
     check(
@@ -1608,13 +1742,13 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
       links.join(" | ")
     );
     check(
-      "sidebar: learner has My sessions",
-      links.some((l) => /My sessions/.test(l))
+      "sidebar: learner has the sessions page",
+      links.some((l) => /Sessions/.test(l))
     );
     check(
       "sidebar: the learner links point at the new pages",
       $$("#snav a", stu.w)
-        .filter((a) => /Messages|Scheduled sessions/.test(a.textContent))
+        .filter((a) => /Messages|Sessions/.test(a.textContent))
         .every((a) => /student\/(messages|sessions)\.html$/.test(a.getAttribute("href")))
     );
     const tut = await load("tutor/dashboard.html", TUTOR, { bookings: [] });
@@ -1688,7 +1822,15 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
   {
     const css = fs.readFileSync(path.join(ROOT, "assets/css/app.css"), "utf8");
     const navRule = (css.match(/\.snav a \{[^}]*\}/g) || []).join(" ");
-    check("chrome: nav rows are 34px, not 44", /min-height:\s*34px/.test(navRule), navRule.slice(0, 80));
+    /* 41px rows and 22px icons: at 20px in the collapsed rail the icon read as
+       a speck floating in a tall column, which was the complaint */
+    check("chrome: nav rows are 41px, not 44", /min-height:\s*41px/.test(navRule), navRule.slice(0, 80));
+    const iconRule = (css.match(/\.snav a svg \{[^}]*\}/g) || []).join(" ");
+    check("chrome: the nav icons are 22px", /width:\s*22px/.test(iconRule), iconRule.slice(0, 80));
+    check(
+      "chrome: the collapsed rail draws them a step larger still",
+      /\.sidebar\.collapsed \.snav a svg[\s\S]{0,120}width:\s*23px/.test(css)
+    );
     check("chrome: nine console tabs show short labels by default", /\.ac-tab \.full \{[^}]*display:\s*none/.test(css));
     check("chrome: the console head is clamped, not a paragraph block", /\.ac-head p \{[^}]*line-clamp:\s*2/.test(css));
 
@@ -1702,6 +1844,25 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
       String($$("[aria-controls='sidebar'], #sideToggle", w).length)
     );
     check("chrome: it starts open", w.document.documentElement.getAttribute("data-side") === "open");
+
+    /* a collapsed rail is a column of icons: each has to say its own name */
+    const rows = $$("#snav a", w);
+    check(
+      "chrome: every rail row carries its name for a tooltip",
+      rows.length > 0 && rows.every((a) => a.dataset.tip),
+      String(rows.length)
+    );
+    check(
+      "chrome: and the same name for a screen reader",
+      rows.every((a) => (a.getAttribute("aria-label") || "").length > 1),
+      rows[0] && rows[0].outerHTML.slice(0, 90)
+    );
+    check("chrome: the floating name is styled", /\.nav-tip \{[^}]*position:\s*fixed/.test(css));
+    const shellJs = fs.readFileSync(path.join(ROOT, "assets/js/shell.js"), "utf8");
+    check(
+      "chrome: it is shown on hover and on keyboard focus",
+      /function navTips/.test(shellJs) && /focusin/.test(shellJs) && /pointerover/.test(shellJs)
+    );
     click(w, $("#hambBtn", w));
     check("chrome: closing it marks the document", w.document.documentElement.getAttribute("data-side") === "closed");
     check("chrome: the choice is remembered", JSON.parse(w.localStorage.getItem("pf-ui-v1") || "{}").side === "closed");

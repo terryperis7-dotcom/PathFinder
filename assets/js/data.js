@@ -260,6 +260,7 @@ const PF_CLUSTERS = [
 const PF_INST = [
   {
     id: "uon",
+    photo: "assets/img/inst/uon.jpg",
     code: "UoN",
     name: "University of Nairobi",
     type: "Public University",
@@ -277,6 +278,7 @@ const PF_INST = [
   },
   {
     id: "jkuat",
+    photo: "assets/img/inst/jkuat.jpg",
     code: "JKU",
     name: "Jomo Kenyatta University of Agriculture and Technology",
     type: "Public University",
@@ -294,6 +296,7 @@ const PF_INST = [
   },
   {
     id: "ku",
+    photo: "assets/img/inst/ku.jpg",
     code: "KU",
     name: "Kenyatta University",
     type: "Public University",
@@ -311,6 +314,7 @@ const PF_INST = [
   },
   {
     id: "moi",
+    photo: "assets/img/inst/moi.jpg",
     code: "Moi",
     name: "Moi University",
     type: "Public University",
@@ -328,6 +332,7 @@ const PF_INST = [
   },
   {
     id: "egerton",
+    photo: "assets/img/inst/egerton.jpg",
     code: "EU",
     name: "Egerton University",
     type: "Public University",
@@ -345,6 +350,7 @@ const PF_INST = [
   },
   {
     id: "tuk",
+    photo: "assets/img/inst/tuk.jpg",
     code: "TUM",
     name: "Technical University of Mombasa",
     type: "Public University",
@@ -362,6 +368,7 @@ const PF_INST = [
   },
   {
     id: "dekut",
+    photo: "assets/img/inst/dekut.jpg",
     code: "DeKUT",
     name: "Dedan Kimathi University of Technology",
     type: "Public University",
@@ -379,6 +386,7 @@ const PF_INST = [
   },
   {
     id: "maseno",
+    photo: "assets/img/inst/maseno.jpg",
     code: "MU",
     name: "Maseno University",
     type: "Public University",
@@ -430,6 +438,7 @@ const PF_INST = [
   },
   {
     id: "chuka",
+    photo: "assets/img/inst/chuka.jpg",
     code: "CU",
     name: "Chuka University",
     type: "Public University",
@@ -464,6 +473,7 @@ const PF_INST = [
   },
   {
     id: "strathmore",
+    photo: "assets/img/inst/strathmore.jpg",
     code: "SU",
     name: "Strathmore University",
     type: "Private University",
@@ -532,6 +542,7 @@ const PF_INST = [
   },
   {
     id: "mku",
+    photo: "assets/img/inst/mku.jpg",
     code: "MKU",
     name: "Mount Kenya University",
     type: "Private University",
@@ -565,7 +576,7 @@ const PF_INST = [
     site: "https://www.zetech.ac.ke"
   },
   {
-    id: "merupoly",
+    id: "meru-national-polytechnic",
     code: "MNP",
     name: "Meru National Polytechnic",
     type: "National Polytechnic / TVET",
@@ -581,7 +592,7 @@ const PF_INST = [
     fees: "Subsidised capitation"
   },
   {
-    id: "kcoastpoly",
+    id: "kenya-coast-national-polytechnic",
     code: "KCNP",
     name: "Kenya Coast National Polytechnic",
     type: "National Polytechnic / TVET",
@@ -613,7 +624,7 @@ const PF_INST = [
     fees: "Subsidised capitation"
   },
   {
-    id: "nyeripoly",
+    id: "nyeri-national-polytechnic",
     code: "NNP",
     name: "Nyeri National Polytechnic",
     type: "National Polytechnic / TVET",
@@ -666,7 +677,7 @@ const PF_INST = [
      its county and town. These carry no cut-off, fee or programme list,
      because inventing those would be worse than leaving them out. ---- */
   {
-    id: "masinde-muliro-university-of",
+    id: "masinde-muliro-university-of-science-and-technology",
     code: "MMUST",
     name: "Masinde Muliro University of Science and Technology",
     type: "Public University",
@@ -677,9 +688,11 @@ const PF_INST = [
     color: "#0f5c46",
     minPts: 0,
     progs: [],
+    field: "Engineering",
     funding: "KUCCPS placement · Universities Fund · HELB",
     cutoff: "KUCCPS-placed — its cluster cut-off is not in this dataset",
-    fees: "Not in this dataset — confirm with the university"
+    fees: "Not in this dataset — confirm with the university",
+    site: "https://www.mmust.ac.ke"
   },
   {
     id: "technical-university-of-keny",
@@ -690,15 +703,18 @@ const PF_INST = [
     town: "Nairobi CBD",
     chartered: 2013,
     field: "",
-    color: "#7c5cff",
+    color: "#0e7357",
     minPts: 0,
     progs: [],
+    field: "Engineering",
     funding: "KUCCPS placement · Universities Fund · HELB",
     cutoff: "KUCCPS-placed — its cluster cut-off is not in this dataset",
-    fees: "Not in this dataset — confirm with the university"
+    fees: "Not in this dataset — confirm with the university",
+    site: "https://www.tukenya.ac.ke"
   },
   {
     id: "pwani-university",
+    photo: "assets/img/inst/pwani-university.jpg",
     code: "PU",
     name: "Pwani University",
     type: "Public University",
@@ -709,9 +725,11 @@ const PF_INST = [
     color: "#b45309",
     minPts: 0,
     progs: [],
+    field: "Health",
     funding: "KUCCPS placement · Universities Fund · HELB",
     cutoff: "KUCCPS-placed — its cluster cut-off is not in this dataset",
-    fees: "Not in this dataset — confirm with the university"
+    fees: "Not in this dataset — confirm with the university",
+    site: "https://www.pu.ac.ke"
   },
   {
     id: "university-of-eldoret",
@@ -725,9 +743,11 @@ const PF_INST = [
     color: "#0277bd",
     minPts: 0,
     progs: [],
+    field: "Agriculture",
     funding: "KUCCPS placement · Universities Fund · HELB",
     cutoff: "KUCCPS-placed — its cluster cut-off is not in this dataset",
-    fees: "Not in this dataset — confirm with the university"
+    fees: "Not in this dataset — confirm with the university",
+    site: "https://www.uoeld.ac.ke"
   },
   {
     id: "maasai-mara-university",
@@ -741,6 +761,7 @@ const PF_INST = [
     color: "#9d174d",
     minPts: 0,
     progs: [],
+    field: "Business",
     funding: "KUCCPS placement · Universities Fund · HELB",
     cutoff: "KUCCPS-placed — its cluster cut-off is not in this dataset",
     fees: "Not in this dataset — confirm with the university"
@@ -757,6 +778,7 @@ const PF_INST = [
     color: "#4d7c0f",
     minPts: 0,
     progs: [],
+    field: "ICT",
     funding: "KUCCPS placement · Universities Fund · HELB",
     cutoff: "KUCCPS-placed — its cluster cut-off is not in this dataset",
     fees: "Not in this dataset — confirm with the university"
@@ -773,6 +795,7 @@ const PF_INST = [
     color: "#6a1b9a",
     minPts: 0,
     progs: [],
+    field: "Education",
     funding: "KUCCPS placement · Universities Fund · HELB",
     cutoff: "KUCCPS-placed — its cluster cut-off is not in this dataset",
     fees: "Not in this dataset — confirm with the university"
@@ -789,9 +812,11 @@ const PF_INST = [
     color: "#0e7490",
     minPts: 0,
     progs: [],
+    field: "ICT",
     funding: "KUCCPS placement · Universities Fund · HELB",
     cutoff: "KUCCPS-placed — its cluster cut-off is not in this dataset",
-    fees: "Not in this dataset — confirm with the university"
+    fees: "Not in this dataset — confirm with the university",
+    site: "https://www.must.ac.ke"
   },
   {
     id: "multimedia-university-of-ken",
@@ -805,9 +830,11 @@ const PF_INST = [
     color: "#0f5c46",
     minPts: 0,
     progs: [],
+    field: "ICT",
     funding: "KUCCPS placement · Universities Fund · HELB",
     cutoff: "KUCCPS-placed — its cluster cut-off is not in this dataset",
-    fees: "Not in this dataset — confirm with the university"
+    fees: "Not in this dataset — confirm with the university",
+    site: "https://www.mmu.ac.ke"
   },
   {
     id: "university-of-kabianga",
@@ -818,9 +845,10 @@ const PF_INST = [
     town: "Kericho",
     chartered: 2013,
     field: "",
-    color: "#7c5cff",
+    color: "#1d4ed8",
     minPts: 0,
     progs: [],
+    field: "Education",
     funding: "KUCCPS placement · Universities Fund · HELB",
     cutoff: "KUCCPS-placed — its cluster cut-off is not in this dataset",
     fees: "Not in this dataset — confirm with the university"
@@ -837,9 +865,11 @@ const PF_INST = [
     color: "#b45309",
     minPts: 0,
     progs: [],
+    field: "Education",
     funding: "KUCCPS placement · Universities Fund · HELB",
     cutoff: "KUCCPS-placed — its cluster cut-off is not in this dataset",
-    fees: "Not in this dataset — confirm with the university"
+    fees: "Not in this dataset — confirm with the university",
+    site: "https://www.kibabii.ac.ke"
   },
   {
     id: "rongo-university",
@@ -853,9 +883,11 @@ const PF_INST = [
     color: "#0277bd",
     minPts: 0,
     progs: [],
+    field: "Education",
     funding: "KUCCPS placement · Universities Fund · HELB",
     cutoff: "KUCCPS-placed — its cluster cut-off is not in this dataset",
-    fees: "Not in this dataset — confirm with the university"
+    fees: "Not in this dataset — confirm with the university",
+    site: "https://www.rongo.ac.ke"
   },
   {
     id: "the-co-operative-university-",
@@ -869,6 +901,7 @@ const PF_INST = [
     color: "#9d174d",
     minPts: 0,
     progs: [],
+    field: "Business",
     funding: "KUCCPS placement · Universities Fund · HELB",
     cutoff: "KUCCPS-placed — its cluster cut-off is not in this dataset",
     fees: "Not in this dataset — confirm with the university"
@@ -885,6 +918,7 @@ const PF_INST = [
     color: "#4d7c0f",
     minPts: 0,
     progs: [],
+    field: "Engineering",
     funding: "KUCCPS placement · Universities Fund · HELB",
     cutoff: "KUCCPS-placed — its cluster cut-off is not in this dataset",
     fees: "Not in this dataset — confirm with the university"
@@ -901,9 +935,11 @@ const PF_INST = [
     color: "#6a1b9a",
     minPts: 0,
     progs: [],
+    field: "Engineering",
     funding: "KUCCPS placement · Universities Fund · HELB",
     cutoff: "KUCCPS-placed — its cluster cut-off is not in this dataset",
-    fees: "Not in this dataset — confirm with the university"
+    fees: "Not in this dataset — confirm with the university",
+    site: "https://www.mut.ac.ke"
   },
   {
     id: "university-of-embu",
@@ -917,9 +953,11 @@ const PF_INST = [
     color: "#0e7490",
     minPts: 0,
     progs: [],
+    field: "Agriculture",
     funding: "KUCCPS placement · Universities Fund · HELB",
     cutoff: "KUCCPS-placed — its cluster cut-off is not in this dataset",
-    fees: "Not in this dataset — confirm with the university"
+    fees: "Not in this dataset — confirm with the university",
+    site: "https://www.embuni.ac.ke"
   },
   {
     id: "machakos-university",
@@ -933,9 +971,11 @@ const PF_INST = [
     color: "#0f5c46",
     minPts: 0,
     progs: [],
+    field: "Engineering",
     funding: "KUCCPS placement · Universities Fund · HELB",
     cutoff: "KUCCPS-placed — its cluster cut-off is not in this dataset",
-    fees: "Not in this dataset — confirm with the university"
+    fees: "Not in this dataset — confirm with the university",
+    site: "https://www.mksu.ac.ke"
   },
   {
     id: "kirinyaga-university",
@@ -946,9 +986,10 @@ const PF_INST = [
     town: "Kerugoya",
     chartered: 2016,
     field: "",
-    color: "#7c5cff",
+    color: "#b45309",
     minPts: 0,
     progs: [],
+    field: "Health",
     funding: "KUCCPS placement · Universities Fund · HELB",
     cutoff: "KUCCPS-placed — its cluster cut-off is not in this dataset",
     fees: "Not in this dataset — confirm with the university"
@@ -965,6 +1006,7 @@ const PF_INST = [
     color: "#b45309",
     minPts: 0,
     progs: [],
+    field: "Education",
     funding: "KUCCPS placement · Universities Fund · HELB",
     cutoff: "KUCCPS-placed — its cluster cut-off is not in this dataset",
     fees: "Not in this dataset — confirm with the university"
@@ -981,6 +1023,7 @@ const PF_INST = [
     color: "#0277bd",
     minPts: 0,
     progs: [],
+    field: "Education",
     funding: "KUCCPS placement · Universities Fund · HELB",
     cutoff: "KUCCPS-placed — its cluster cut-off is not in this dataset",
     fees: "Not in this dataset — confirm with the university"
@@ -997,6 +1040,7 @@ const PF_INST = [
     color: "#9d174d",
     minPts: 0,
     progs: [],
+    field: "Education",
     funding: "KUCCPS placement · Universities Fund · HELB",
     cutoff: "KUCCPS-placed — its cluster cut-off is not in this dataset",
     fees: "Not in this dataset — confirm with the university"
@@ -1013,6 +1057,7 @@ const PF_INST = [
     color: "#4d7c0f",
     minPts: 0,
     progs: [],
+    field: "Education",
     funding: "KUCCPS placement · Universities Fund · HELB",
     cutoff: "KUCCPS-placed — its cluster cut-off is not in this dataset",
     fees: "Not in this dataset — confirm with the university"
@@ -1029,6 +1074,7 @@ const PF_INST = [
     color: "#6a1b9a",
     minPts: 0,
     progs: [],
+    field: "Education",
     funding: "KUCCPS placement · Universities Fund · HELB",
     cutoff: "KUCCPS-placed — its cluster cut-off is not in this dataset",
     fees: "Not in this dataset — confirm with the university"
@@ -1045,6 +1091,7 @@ const PF_INST = [
     color: "#0e7490",
     minPts: 0,
     progs: [],
+    field: "Business",
     funding: "KUCCPS placement · Universities Fund · HELB",
     cutoff: "KUCCPS-placed — its cluster cut-off is not in this dataset",
     fees: "Not in this dataset — confirm with the university"
@@ -1061,6 +1108,7 @@ const PF_INST = [
     color: "#0f5c46",
     minPts: 0,
     progs: [],
+    field: "ICT",
     funding: "KUCCPS placement · Universities Fund · HELB",
     cutoff: "KUCCPS-placed — its cluster cut-off is not in this dataset",
     fees: "Not in this dataset — confirm with the university"
@@ -1074,7 +1122,7 @@ const PF_INST = [
     town: "Nairobi",
     chartered: 2024,
     field: "",
-    color: "#7c5cff",
+    color: "#9d174d",
     minPts: 0,
     progs: [],
     funding: "KUCCPS placement · Universities Fund · HELB",
@@ -1093,6 +1141,7 @@ const PF_INST = [
     color: "#b45309",
     minPts: 0,
     progs: [],
+    field: "Education",
     funding: "KUCCPS placement · Universities Fund · HELB",
     cutoff: "KUCCPS-placed — its cluster cut-off is not in this dataset",
     fees: "Not in this dataset — confirm with the university"
@@ -1109,12 +1158,13 @@ const PF_INST = [
     color: "#0277bd",
     minPts: 0,
     progs: [],
+    field: "Education",
     funding: "KUCCPS placement · Universities Fund · HELB",
     cutoff: "KUCCPS-placed — its cluster cut-off is not in this dataset",
     fees: "Not in this dataset — confirm with the university"
   },
   {
-    id: "koitaleel-samoei-university-",
+    id: "koitaleel-samoei-university-college",
     code: "KSUC",
     name: "Koitaleel Samoei University College",
     type: "Public University College",
@@ -1125,12 +1175,13 @@ const PF_INST = [
     color: "#9d174d",
     minPts: 0,
     progs: [],
+    field: "Education",
     funding: "KUCCPS placement · Universities Fund · HELB",
     cutoff: "KUCCPS-placed — its cluster cut-off is not in this dataset",
     fees: "Not in this dataset — confirm with the university"
   },
   {
-    id: "mama-ngina-university-colleg",
+    id: "mama-ngina-university-college",
     code: "MNUC",
     name: "Mama Ngina University College",
     type: "Public University College",
@@ -1141,6 +1192,7 @@ const PF_INST = [
     color: "#4d7c0f",
     minPts: 0,
     progs: [],
+    field: "Education",
     funding: "KUCCPS placement · Universities Fund · HELB",
     cutoff: "KUCCPS-placed — its cluster cut-off is not in this dataset",
     fees: "Not in this dataset — confirm with the university"
@@ -1157,6 +1209,7 @@ const PF_INST = [
     color: "#6a1b9a",
     minPts: 0,
     progs: [],
+    field: "Agriculture",
     funding: "KUCCPS placement · Universities Fund · HELB",
     cutoff: "KUCCPS-placed — its cluster cut-off is not in this dataset",
     fees: "Not in this dataset — confirm with the university"
@@ -1173,6 +1226,7 @@ const PF_INST = [
     color: "#0e7490",
     minPts: 0,
     progs: [],
+    field: "Education",
     funding: "KUCCPS placement · Universities Fund · HELB",
     cutoff: "KUCCPS-placed — its cluster cut-off is not in this dataset",
     fees: "Not in this dataset — confirm with the university"
@@ -1189,12 +1243,13 @@ const PF_INST = [
     color: "#0f5c46",
     minPts: 0,
     progs: [],
+    field: "Agriculture",
     funding: "KUCCPS placement · Universities Fund · HELB",
     cutoff: "KUCCPS-placed — its cluster cut-off is not in this dataset",
     fees: "Not in this dataset — confirm with the university"
   },
   {
-    id: "university-of-eastern-africa",
+    id: "university-of-eastern-africa-baraton",
     code: "UEAB",
     name: "University of Eastern Africa, Baraton",
     type: "Private University",
@@ -1202,7 +1257,7 @@ const PF_INST = [
     town: "Baraton",
     chartered: 0,
     field: "",
-    color: "#7c5cff",
+    color: "#0e7490",
     minPts: 0,
     progs: [],
     funding: "Direct application · HELB loan eligible",
@@ -1210,7 +1265,7 @@ const PF_INST = [
     fees: "Not in this dataset — confirm with the university"
   },
   {
-    id: "catholic-university-of-easte",
+    id: "catholic-university-of-eastern-africa",
     code: "CUEA",
     name: "Catholic University of Eastern Africa",
     type: "Private University",
@@ -1223,7 +1278,8 @@ const PF_INST = [
     progs: [],
     funding: "Direct application · HELB loan eligible",
     cutoff: "Apply direct — no KUCCPS cluster cut-off",
-    fees: "Not in this dataset — confirm with the university"
+    fees: "Not in this dataset — confirm with the university",
+    site: "https://www.cuea.edu"
   },
   {
     id: "scott-christian-university",
@@ -1319,10 +1375,11 @@ const PF_INST = [
     progs: [],
     funding: "Direct application · HELB loan eligible",
     cutoff: "Apply direct — no KUCCPS cluster cut-off",
-    fees: "Not in this dataset — confirm with the university"
+    fees: "Not in this dataset — confirm with the university",
+    site: "https://www.kabarak.ac.ke"
   },
   {
-    id: "africa-international-univers",
+    id: "africa-international-university",
     code: "AIU",
     name: "Africa International University",
     type: "Private University",
@@ -1330,7 +1387,7 @@ const PF_INST = [
     town: "Karen",
     chartered: 0,
     field: "",
-    color: "#7c5cff",
+    color: "#4d7c0f",
     minPts: 0,
     progs: [],
     funding: "Direct application · HELB loan eligible",
@@ -1338,7 +1395,7 @@ const PF_INST = [
     fees: "Not in this dataset — confirm with the university"
   },
   {
-    id: "kenya-highlands-evangelical-",
+    id: "kenya-highlands-evangelical-university",
     code: "KHEU",
     name: "Kenya Highlands Evangelical University",
     type: "Private University",
@@ -1354,7 +1411,7 @@ const PF_INST = [
     fees: "Not in this dataset — confirm with the university"
   },
   {
-    id: "great-lakes-university-of-ki",
+    id: "great-lakes-university-of-kisumu",
     code: "GLUK",
     name: "Great Lakes University of Kisumu",
     type: "Private University",
@@ -1370,7 +1427,7 @@ const PF_INST = [
     fees: "Not in this dataset — confirm with the university"
   },
   {
-    id: "adventist-university-of-afri",
+    id: "adventist-university-of-africa",
     code: "AUA",
     name: "Adventist University of Africa",
     type: "Private University",
@@ -1418,7 +1475,7 @@ const PF_INST = [
     fees: "Not in this dataset — confirm with the university"
   },
   {
-    id: "presbyterian-university-of-e",
+    id: "presbyterian-university-of-east-africa",
     code: "PUEA",
     name: "Presbyterian University of East Africa",
     type: "Private University",
@@ -1447,10 +1504,11 @@ const PF_INST = [
     progs: [],
     funding: "Direct application · HELB loan eligible",
     cutoff: "Apply direct — no KUCCPS cluster cut-off",
-    fees: "Not in this dataset — confirm with the university"
+    fees: "Not in this dataset — confirm with the university",
+    site: "https://www.aku.edu"
   },
   {
-    id: "kiriri-women-s-university-of",
+    id: "kiriri-womens-university-of-science-and-technology",
     code: "KWUST",
     name: "Kiriri Women's University of Science and Technology",
     type: "Private University",
@@ -1458,7 +1516,7 @@ const PF_INST = [
     town: "Nairobi",
     chartered: 0,
     field: "",
-    color: "#7c5cff",
+    color: "#6d28d9",
     minPts: 0,
     progs: [],
     funding: "Direct application · HELB loan eligible",
@@ -1498,7 +1556,7 @@ const PF_INST = [
     fees: "Not in this dataset — confirm with the university"
   },
   {
-    id: "management-university-of-afr",
+    id: "management-university-of-africa",
     code: "MUA",
     name: "Management University of Africa",
     type: "Private University",
@@ -1547,6 +1605,7 @@ const PF_INST = [
   },
   {
     id: "riara-university",
+    photo: "assets/img/inst/riara-university.jpg",
     code: "RU-KE",
     name: "Riara University",
     type: "Private University",
@@ -1586,7 +1645,7 @@ const PF_INST = [
     town: "Thika",
     chartered: 2025,
     field: "",
-    color: "#7c5cff",
+    color: "#b91c1c",
     minPts: 0,
     progs: [],
     funding: "Direct application · HELB loan eligible",
@@ -1595,6 +1654,7 @@ const PF_INST = [
   },
   {
     id: "amref-international-universi",
+    photo: "assets/img/inst/amref-international-universi.jpg",
     code: "AMIU",
     name: "Amref International University",
     type: "Private University",
@@ -1626,7 +1686,7 @@ const PF_INST = [
     fees: "Not in this dataset — confirm with the university"
   },
   {
-    id: "marist-international-univers",
+    id: "marist-international-university-college",
     code: "MIUC",
     name: "Marist International University College",
     type: "Private University College",
@@ -1642,7 +1702,7 @@ const PF_INST = [
     fees: "Not in this dataset — confirm with the university"
   },
   {
-    id: "regina-pacis-university-coll",
+    id: "regina-pacis-university-college",
     code: "RPC",
     name: "Regina Pacis University College",
     type: "Private University College",
@@ -1658,6 +1718,23 @@ const PF_INST = [
     fees: "Not in this dataset — confirm with the university"
   }
 ];
+/* The directory as the app should read it: shipped data with any admin edits on
+   top. Everything that lists institutions goes through this, so an edit in the
+   console shows up on the learner's page without touching the dataset file. */
+function pfInstRows() {
+  let ed = {};
+  try {
+    ed = (typeof S !== "undefined" && S && S.instEdit) || {};
+  } catch (e) {
+    ed = {};
+  }
+  if (!Object.keys(ed).length) return PF_INST;
+  return PF_INST.map((i) => (ed[i.id] ? Object.assign({}, i, ed[i.id]) : i));
+}
+function pfInstOne(id) {
+  return pfInstRows().find((x) => x.id === id) || null;
+}
+
 const PF_FUNDS = [
   {
     b: "Band 1",
@@ -1795,8 +1872,8 @@ const PF_TUTORS = [
       { d: "Wed", t: "4:00–6:00 PM" },
       { d: "Sat", t: "9:00–11:00 AM" }
     ],
-    c1: "#7c5cff",
-    c2: "#a78bfa"
+    c1: "#0e7357",
+    c2: "#5eead4"
   },
   {
     id: "t2",

@@ -98,7 +98,7 @@ function renderDashboard() {
 
     <div class="grid g2 dash-low">
       <section class="card">
-        <div class="sec-head"><div><h3>${isCBC() ? "Levels by learning area" : "Scores vs targets"}</h3><p class="tiny muted">${isCBC() ? "Bars show how far each level sits on the 0–100 band scale." : "Purple is your grade, the red tick is the target you set."}</p></div></div>
+        <div class="sec-head"><div><h3>${isCBC() ? "Levels by learning area" : "Scores vs targets"}</h3><p class="tiny muted">${isCBC() ? "Bars show how far each level sits on the 0–100 band scale." : "Green is your grade, the red tick is the target you set."}</p></div></div>
         <div class="chart">
           ${rows
             .sort((a, b) => b.pct - a.pct)
@@ -231,13 +231,13 @@ function gradeMix(rows) {
   const bands = isCBC()
     ? [
         { label: "EE · Exceeding", test: (v) => v === 4, colour: "#22c58b" },
-        { label: "ME · Meeting", test: (v) => v === 3, colour: "#7c5cff" },
+        { label: "ME · Meeting", test: (v) => v === 3, colour: "#0e7357" },
         { label: "AE · Approaching", test: (v) => v === 2, colour: "#ffb020" },
         { label: "BE · Below", test: (v) => v === 1, colour: "#f472b6" }
       ]
     : [
         { label: "A – B+", test: (v) => v >= 10, colour: "#22c58b" },
-        { label: "B – B-", test: (v) => v >= 8, colour: "#7c5cff" },
+        { label: "B – B-", test: (v) => v >= 8, colour: "#0e7357" },
         { label: "C+ – C-", test: (v) => v >= 5, colour: "#ffb020" },
         { label: "D+ and below", test: (v) => v < 5, colour: "#f472b6" }
       ];

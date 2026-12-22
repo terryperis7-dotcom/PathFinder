@@ -130,6 +130,7 @@ function signInDemo(role) {
   const acc = ACCOUNTS.find((a) => a.demo && a.role === role);
   if (!acc) return;
   if (role === "tutor") seedDemoTutorData();
+  if (role === "student") seedDemoLearnerData();
   setSession(acc);
   /* the demo learner should land on a populated overview, and it is only ever
      the demo account that gets filled in for them */
@@ -155,6 +156,58 @@ function signInDemo(role) {
     return;
   }
   go(role === "tutor" ? "tspace" : role === "admin" ? "admin" : "dashboard");
+}
+/* The learner demo gets a conversation and a session of its own, so Messages,
+   My sessions, the call and the payment card all have something real to act on.
+   Without this the demo looked broken: every chat and session screen was empty
+   and the buttons had nothing to open. */
+function seedDemoLearnerData() {
+  if (S.demoSeeded) return;
+  const now = Date.now();
+  const me = (SESSION && SESSION.name) || "Wanjiku Muthoni";
+  const confirmed = {
+    id: now - 1.7e5,
+    tutorId: "t1",
+    subject: "Chemistry",
+    slot: "Sat 9:00–11:00 AM",
+    mode: "Online",
+    note: "Mole calculations and titration — I keep losing marks on the working",
+    status: "Confirmed",
+    minutes: 60,
+    learner: me,
+    mine: true,
+    ts: now - 864e5,
+    demoSeed: true
+  };
+  const requested = {
+    id: now - 1.2e5,
+    tutorId: "t1",
+    subject: "Physics",
+    slot: "Wed 4:00–6:00 PM",
+    mode: "Online",
+    note: "Paper 2 — electricity and magnetism",
+    status: "Requested",
+    minutes: 60,
+    learner: me,
+    mine: true,
+    ts: now - 36e5 * 6,
+    demoSeed: true
+  };
+  S.bookings.unshift(requested, confirmed);
+  S.msgs[confirmed.id] = [
+    { from: "me", text: "Hi Brian! Chemistry on Saturday — moles and titration.", ts: now - 864e5 + 3e5, read: true },
+    {
+      from: "tutor",
+      text: "Karibu! Bring your exercise book. We will start with the titration working, then time the mole questions.",
+      ts: now - 864e5 + 9e5,
+      read: false
+    }
+  ];
+  S.msgs[requested.id] = [
+    { from: "me", text: "Hello! Physics on Wednesday 4–6 — Paper 2 electricity.", ts: now - 36e5 * 6, read: true }
+  ];
+  S.demoSeeded = true;
+  save();
 }
 function seedDemoTutorData() {
   if (S.demoSeeded) return;

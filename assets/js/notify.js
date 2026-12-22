@@ -376,3 +376,28 @@ function seedNotes() {
   S.notesSeeded = true;
   save();
 }
+
+/* ============================================================
+   The router
+   ----------
+   One call for any event that a person should hear about. It writes the note,
+   which is what the bell badge counts, what the bell panel lists and what the
+   dot beside Messages counts; and it decides whether the event also deserves a
+   toast, so a page never has to raise both itself.
+
+   Roles, not names: "student" and "tutor" are the two sides of a session,
+   "admin" is the console, "all" is an announcement everyone sees.
+   ============================================================ */
+function pfNotify(o) {
+  const ev = o || {};
+  const note = addNote({
+    to: ev.to || "all",
+    kind: ev.kind || "system",
+    from: ev.from || "PathFinder",
+    title: ev.title || "Notification",
+    body: ev.body || "",
+    link: ev.link || ""
+  });
+  if (ev.toast && typeof toast === "function") toast(ev.toast, noteKind(note.kind).icon);
+  return note;
+}

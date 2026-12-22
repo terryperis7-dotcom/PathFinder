@@ -54,6 +54,72 @@ PBKDF2-SHA256(password, per-account 10-char salt, 60 000 iterations) → hex
 - Offline writes wait in `S.syncQueue` and replay in order. A row the server
   rejects for good is dropped so it cannot jam the queue.
 
+## The live lesson room
+
+The room is the one place this app talks to a third party (Agora) with a signed
+credential, so the rules are worth stating plainly.
+
+| Thing                   | Where it lives                     | Why that is safe                                                                                                      |
+| ----------------------- | ---------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `AGORA_APP_ID`          | edge function env, and the browser | the App ID is not a secret; every client has one                                                                      |
+| `AGORA_APP_CERTIFICATE` | **edge function env only**         | it signs tokens. It is not in `assets/`, not in `supabase-config.js`, not in any table, not in `seed.sql`, not in git |
+| `service_role` key      | edge function env only             | the function reads the booking with it; it never reaches a page                                                       |
+| lesson token            | minted per request                 | publisher rights on `lesson-<id>` only, one hour, renewed before expiry                                               |
+
+- **The role is decided on the server, twice.** `lesson_role()` in SQL and
+  `agora-token` in the function each read `bookings.learner_id` and
+  `tutor_profiles.profile_id`. Neither reads a role, a uid or a channel from the
+  request body, so a learner cannot ask to be a tutor and cannot pick someone
+  else's Agora uid.
+- **A stranger is refused before anything is signed.** Not on the lesson → `403`
+  with the same sentence as "no such lesson", so the endpoint cannot be used to
+  probe for bookings. No token, no channel, no rows.
+- **The room's tables are read-only to a browser.** `revoke insert, update,
+delete` on all four, and five `security definer` functions are the only way
+  in — each one checks the role, the size and the rate. `lesson_board_clear()`
+  refuses anyone who is not the tutor, so the hidden button is not the rule.
+- **The chat is filtered on the server**, with `pf_text_flags()` — the same
+  filter as the inbox. A message carrying a phone number or a social handle is
+  refused, filed in `safety_log`, and the sender is told why. A live room is
+  exactly where a contact detail gets typed, which is why it is refused rather
+  than quietly stored.
+- **Nothing is recorded.** There is no call recording, no screenshot, no file in
+  storage. A lesson leaves rows (chat, notes, strokes), not video.
+- **The price is not negotiable from the browser.** `lesson_finish()` and
+  `lesson_settle_open()` price the lesson with `pf_session_fee()` from the
+  booking's own `started_at`, `ended_at` and `extra_minutes`; the request body
+  carries no amount. `lesson_sign()` stores a path and a box, refuses anything
+  over 20 kB, and — when both sides have signed — pins `bookings.fee_kes`. The
+  M-Pesa function then charges that pinned figure in preference to its own
+  arithmetic, so the number that was signed is the only number that can be
+  charged.
+- **A signature is a signature, not a general write.** `lesson_settlements` is
+  readable by the two people on the lesson and writable by nobody: `insert`,
+  `update` and `delete` are revoked from `anon` and `authenticated`, and
+  `lesson_sign()` is the single door. It records one side per call, from the
+  role the database knows, so nobody can sign twice as the other person or
+  overwrite an existing signature.
+- **A request can hold a room, and that is a deliberate opening.** Every session
+  may open a room, including one still waiting for the tutor, because the room
+  is now where a lesson starts. What it does not do is widen anything: the
+  token, the channel and every row stay scoped to the booking, and
+  `lesson_start()`/`lesson_finish()` still check membership before they move a
+  status. `agora-token` refuses only lessons that are cancelled, declined or
+  already over.
+- **A teacher hears "you are on"** — the header says Connected, and a dropped
+  connection says Reconnecting rather than pretending the video is live.
+
+Known limits, stated rather than hidden:
+
+- Agora relays the media. Audio and video pass through their servers, under
+  their retention settings, not ours. A deployment that needs a Kenyan-region
+  media path must choose a different provider.
+- `presence` is self-reported for display: someone could label their own tile
+  wrongly. Labels are cosmetic; the token and the rows are not.
+- The board is a drawing, not a document. It is capped at 400 strokes / 400 kB,
+  and the oldest lesson's board is overwritten by the next save rather than
+  versioned.
+
 ## Content Security Policy
 
 `_headers` (Vercel/Netlify format):
@@ -62,18 +128,34 @@ PBKDF2-SHA256(password, per-account 10-char salt, 60 000 iterations) → hex
 default-src 'self'; img-src 'self' data:;
 style-src 'self' 'unsafe-inline' https://fonts.googleapis.com;
 font-src 'self' https://fonts.gstatic.com;
-script-src 'self'; connect-src 'self' https://*.supabase.co;
+script-src 'self'; worker-src 'self' blob:; media-src 'self' blob: mediastream:;
+connect-src 'self' https://*.supabase.co wss://*.supabase.co
+            https://*.agora.io wss://*.agora.io https://*.edge.agora.io wss://*.edge.agora.io
+            https://*.sd-rtn.com wss://*.sd-rtn.com https://*.edge.sd-rtn.com wss://*.edge.sd-rtn.com;
 frame-ancestors 'self'; base-uri 'self'; form-action 'self'
 ```
 
+The Agora hosts and their WebSocket twins, plus `wss://*.supabase.co`, were added
+with the live lesson room: without them the video would negotiate and then be
+refused by the browser, which looks exactly like a network fault. `worker-src
+blob:` is for the media SDK's worker; `media-src mediastream:` is for the local
+preview.
+
 - `script-src 'self'` — **no inline JavaScript anywhere**. `tools/check_html.py`
-  fails CI if an inline `<script>` or `onclick=` appears.
+  fails CI if an inline `<script>` or `onclick=` appears. The one script that
+  must run before the first paint — `assets/js/theme.js`, which sets
+  `<html data-theme>` so a dark-mode reader never sees a white page — is
+  therefore a same-origin file of about 6 kB, not an inline block. It reads one
+  `localStorage` key, writes one attribute and touches nothing else.
 - `style-src 'unsafe-inline'` is required because some layout values are computed
   inline (progress widths, avatar colours); no user-supplied CSS is ever injected.
 - `frame-ancestors 'self'` blocks clickjacking embeds.
 - Also set: `X-Content-Type-Options: nosniff`, `Referrer-Policy:
-strict-origin-when-cross-origin`, `Permissions-Policy` (geolocation, camera and
-  microphone denied), `Strict-Transport-Security` on HTTPS deployments.
+strict-origin-when-cross-origin`, `Permissions-Policy
+geolocation=(), microphone=(self), camera=(self), payment=()`,
+  `Strict-Transport-Security` on HTTPS deployments. Camera and microphone were
+  denied site-wide until the lesson room existed; they are now allowed for this
+  origin only (`self`), which is what a lesson needs and nothing more.
 
 ## Output escaping
 
