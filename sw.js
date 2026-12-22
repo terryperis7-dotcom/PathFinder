@@ -13,7 +13,7 @@
 
    Bump CACHE_VERSION whenever you ship changed assets. */
 
-const CACHE_VERSION = "pf-v1.28.1";
+const CACHE_VERSION = "pf-v1.28.2";
 const OFFLINE_PAGE = "index.html";
 
 const PRECACHE = [
@@ -160,6 +160,13 @@ self.addEventListener("activate", (event) => {
   );
 });
 
+/* Vercel's cleanUrls redirects page.html to page, and a browser rejects a
+   redirected response for a navigation, so hand back a plain copy */
+const unredirected = (res) =>
+  res && res.redirected
+    ? new Response(res.body, { status: res.status, statusText: res.statusText, headers: res.headers })
+    : res;
+
 self.addEventListener("fetch", (event) => {
   const req = event.request;
   if (req.method !== "GET") return;
@@ -188,9 +195,9 @@ self.addEventListener("fetch", (event) => {
           .catch(() => null);
         if (hit) {
           fresh.catch(() => {});
-          return hit;
+          return unredirected(hit);
         }
-        return fresh.then((res) => res || caches.match(OFFLINE_PAGE));
+        return fresh.then((res) => res || caches.match(OFFLINE_PAGE).then(unredirected));
       })
     );
     return;
