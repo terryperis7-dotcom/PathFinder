@@ -600,6 +600,206 @@
   border-color: rgba(255, 122, 148, 0.32);
   color: #ffb0c2;
 }
+/* ============================================================
+   v34 · the inverse surfaces
+   ------------------------------------------------------------
+   Three things in this app are a dark plate with white writing on it: the
+   toast, the compare bar and the "member of staff" ribbon. All three were
+   painted with --pine3, which is the deep green in daylight and a near-white
+   at night — the same token doing two opposite jobs. At night they came out
+   white on white, which is exactly what a person standing in a dark room saw
+   instead of "Signed in as Brian Otieno".
+
+   So they get their own pair of tokens, and both themes define them honestly.
+   ============================================================ */
+:root {
+  --inverse-bg: #0e3a2c;
+  --inverse-ink: #ffffff;
+  --inverse-muted: rgba(255, 255, 255, 0.78);
+  --inverse-line: rgba(255, 255, 255, 0.22);
+}
+
+:root[data-theme="dark"] {
+  --inverse-bg: #2b2e36;
+  --inverse-ink: #f4f6fa;
+  --inverse-muted: rgba(244, 246, 250, 0.8);
+  --inverse-line: rgba(255, 255, 255, 0.18);
+}
+
+/* the toast is the one surface that must be readable at a glance */
+.toast {
+  background: var(--inverse-bg);
+  color: var(--inverse-ink);
+  border: 1px solid var(--inverse-line);
+}
+
+.toast .ic {
+  color: #7fe0c0;
+}
+
+.toast.warn {
+  background: #5a3d00;
+  color: #fff5dd;
+}
+
+:root[data-theme="dark"] .toast.warn {
+  background: #4a3300;
+  color: #ffe4b0;
+}
+
+.toast.warn .ic {
+  color: #ffd479;
+}
+
+/* the compare bar at the bottom of the institutions list */
+.compare-bar {
+  background: var(--inverse-bg);
+  color: var(--inverse-ink);
+}
+
+.compare-bar .btn,
+.compare-bar button {
+  color: var(--inverse-ink);
+}
+
+/* the demo marker is a plate, not a tint: at night a 12% wash disappeared */
+.chip.demo {
+  background: var(--inverse-bg);
+  color: var(--inverse-ink);
+  border-color: var(--inverse-line);
+}
+/* the document locker at night: every slot was a white sheet of paper with
+   near-white ink on it, so a signed document read as an empty one. The "on"
+   slot keeps the green edge — that is what says signed — on a deep plate. */
+:root[data-theme="dark"] .doc-card {
+  border-color: rgba(255, 255, 255, 0.14);
+}
+:root[data-theme="dark"] .doc-card.on {
+  background: #14231d;
+  border-color: rgba(52, 211, 153, 0.38);
+}
+/* cluster cards at night: the pathway cards carried light-mode inks of their
+   own — #3f4c46 body text and a deep-green label — on a now-dark plate. The
+   tone colour stays as the accent, lifted so it can be read. */
+:root[data-theme="dark"] .cp-study,
+:root[data-theme="dark"] .cp-lead {
+  color: #c6cdd8;
+}
+:root[data-theme="dark"] .cp-study b,
+:root[data-theme="dark"] .cp-lead b,
+:root[data-theme="dark"] .cp-score {
+  color: #9fe6c6;
+}
+:root[data-theme="dark"] .cp-watch {
+  color: #f0d79a;
+}
+:root[data-theme="dark"] .cp-band.good {
+  background: rgba(52, 211, 153, 0.18);
+  color: #8ee7c4;
+}
+:root[data-theme="dark"] .cp-band.mid {
+  background: rgba(255, 195, 82, 0.18);
+  color: #ffd79a;
+}
+:root[data-theme="dark"] .cp-band.low {
+  background: rgba(255, 122, 148, 0.18);
+  color: #ffb0c2;
+}
+/* the trust badges on a tutor card: #1e6b2e on a dark-green wash is a badge
+   you have to squint at. Same meaning, readable ink at night. */
+:root[data-theme="dark"] .vbadge {
+  color: #8ee7c4;
+  border-color: rgba(52, 211, 153, 0.34);
+}
+:root[data-theme="dark"] .vbadge.pending {
+  color: #ffd79a;
+  border-color: rgba(255, 195, 82, 0.34);
+}
+/* the stage note ("KCSE — 8-4-4…") wrote its own deep-green ink over a wash that
+   turns to ink at night. Same note, readable. */
+:root[data-theme="dark"] .stage-note {
+  color: #d5dee8;
+  border-color: rgba(255, 255, 255, 0.12);
+}
+/* the admin console's own furniture, brought into the dark
+   ------------------------------------------------------------------
+   Three plates in the console were literals: the welcome banner was a
+   cream-to-white gradient, the "signed in as" strip was #fff, and the four
+   money tiles sat on --sunk, which has no night value at all. In daylight they
+   are paper; at night they were the only white things on the screen, and every
+   line of text on them was a light token. Now they are graphite plates with a
+   warm edge, and the ink is the theme's own. */
+:root[data-theme="dark"] .ac-head {
+  background: linear-gradient(135deg, #241d1a, #1a1b21 58%, #17181d);
+  border-color: rgba(248, 150, 116, 0.28);
+}
+:root[data-theme="dark"] .ac-head h1 {
+  color: #f4f6fa;
+}
+:root[data-theme="dark"] .ac-head .ac-eyebrow {
+  color: #f0a98d;
+}
+:root[data-theme="dark"] .ac-head p {
+  color: #b9bfcc;
+}
+:root[data-theme="dark"] .ac-today {
+  background: #191a20;
+  border-color: rgba(236, 238, 242, 0.12);
+}
+:root[data-theme="dark"] .ac-today-l b {
+  color: #f4f6fa;
+}
+:root[data-theme="dark"] .ac-money > div {
+  background: #1e1f26;
+}
+:root[data-theme="dark"] .ac-money span {
+  color: #a3a8b6;
+}
+:root[data-theme="dark"] .ac-money b {
+  color: #f4f6fa;
+}
+/* the week grid's day headers were a lilac-white pill with near-white text, so
+   the grid read as seven anonymous columns. At night: a lifted graphite pill. */
+:root[data-theme="dark"] .avail-day {
+  background: #262832;
+  color: #eceef2;
+}
+/* a role chip is a label, not a button: the green stays, the ink goes dark */
+:root[data-theme="dark"] .chip.role-chip,
+:root[data-theme="dark"] .chip.role-admin {
+  background: rgba(18, 163, 124, 0.22);
+  border-color: rgba(18, 163, 124, 0.4);
+  color: #9ff0d2;
+}
+/* pastel notices at night
+   ------------------------------------------------------------------
+   The cluster cards and the subject picker both use a pale wash to say "this
+   one matters". The wash was a literal, so at night it stayed pale while the
+   ink on it became a theme token — pale on pale. Each wash becomes its own hue
+   at low opacity, which is how the signals already work in this theme. */
+:root[data-theme="dark"] .cp-watch {
+  background: #2a2418;
+  color: #f0d79a;
+}
+:root[data-theme="dark"] .cp-card.sf-mint { --cp-soft: rgba(52, 211, 153, 0.14); }
+:root[data-theme="dark"] .cp-card.sf-sky { --cp-soft: rgba(90, 196, 240, 0.14); }
+:root[data-theme="dark"] .cp-card.sf-amber { --cp-soft: rgba(240, 191, 82, 0.14); }
+:root[data-theme="dark"] .cp-card.sf-violet { --cp-soft: rgba(171, 146, 255, 0.16); }
+:root[data-theme="dark"] .cp-card.sf-rose { --cp-soft: rgba(251, 125, 148, 0.16); }
+:root[data-theme="dark"] .cp-card.sf-teal { --cp-soft: rgba(94, 214, 222, 0.14); }
+:root[data-theme="dark"] .pf-sub-why {
+  background: rgba(240, 191, 82, 0.16);
+  color: #ffd79a;
+}
+:root[data-theme="dark"] .pf-sub-why.good {
+  background: rgba(52, 211, 153, 0.16);
+  color: #8ee7c4;
+}
+/* the photograph covers are pictures, so the plate behind them is graphite in
+   both themes — it is only ever seen for the instant before the image lands */
+:root[data-theme="dark"] .fund-cover.has-photo {
+  background: #1a1b21;
+}
 
 /* ===== system-dark mirror (generated) =====
    A phone that is dark and has saved no choice keeps no data-theme attribute,
@@ -608,7 +808,7 @@
    tests/theme.test.js fails if a new dark rule is not mirrored. */
 @media (prefers-color-scheme: dark) {
   /* ---------- the same night palette, written once for a choice ---------- */
-  /* ---------- the night palette ----------
+/* ---------- the night palette ----------
    A rethink, not a tint. The first night theme kept the daylight violet in the
    paper itself, so every surface was a shade of the accent: cards, page and
    chrome all pulled toward the same purple, and the accent had nothing left to
@@ -626,21 +826,21 @@
         a smudge, not as depth.
    Green, amber and red keep their meaning; they are desaturated a little so a
    page of status chips does not glow. */
-  :root:not([data-theme]) {
+:root:not([data-theme]) {
     color-scheme: dark;
-
+  
     /* paper: three steps, each one clearly above the last */
     --cream: #0f1013;
     --cream2: #14151a;
     --surface-2: #212228;
     --card: #191a20;
-
+  
     /* ink: off-white for reading, lifted muted for the second line */
     --ink: #eceef2;
     --muted: #a3a8b6;
     --line: rgba(236, 238, 242, 0.1);
     --line-2: rgba(236, 238, 242, 0.2);
-
+  
     /* brand — the green is lifted so white on it still reads against graphite,
        and the deep green becomes a pale one, because it is used as text. Violet
        stays as the secondary accent, a step brighter than daylight. */
@@ -654,7 +854,7 @@
     --accent-deep: #7fe0c0;
     --lime: var(--pine);
     --lime-soft: var(--accent-soft);
-
+  
     /* signal — lifted until each one is legible on ink, then calmed */
     --terra: #f89674;
     --terra-d: #ffc0a8;
@@ -665,12 +865,12 @@
     --green-soft: rgba(64, 211, 154, 0.14);
     --red-soft: rgba(251, 125, 148, 0.14);
     --amber-soft: rgba(240, 191, 82, 0.14);
-
+  
     /* depth — near-black and tight; a coloured glow reads as a smudge on ink */
     --shadow: 0 1px 2px rgba(0, 0, 0, 0.55), 0 6px 16px -10px rgba(0, 0, 0, 0.7);
     --shadow2: 0 10px 26px -14px rgba(0, 0, 0, 0.75), 0 24px 48px -22px rgba(0, 0, 0, 0.6);
     --ring: 0 0 0 3px rgba(127, 224, 192, 0.3);
-
+  
     /* the second palette in app.css (the console's reference styling) */
     --rf-bg: #0f1013;
     --rf-line: #2a2c34;
@@ -686,7 +886,7 @@
     --rf-bad: #fb7d94;
     --rf-shadow: 0 1px 2px rgba(0, 0, 0, 0.55);
     --rf-shadow-lg: 0 18px 40px -34px rgba(0, 0, 0, 0.9);
-
+  
     /* the named shades from style.css, answered with the night value each of
        them already had when it was still an unnamed colour: the dark pages are
        unchanged, and daylight simply got its own names for the same washes */
@@ -734,41 +934,41 @@
    at night. Each rule is written for both themes so the daylight page is
    untouched. */
 
-  /* brand-accent text on ink: the button violet is too dim to read as a word */
-  :root:not([data-theme]) a:not(.btn):not(.chip):not(.tab):not(.lsn-btn) {
+/* brand-accent text on ink: the button violet is too dim to read as a word */
+:root:not([data-theme]) a:not(.btn):not(.chip):not(.tab):not(.lsn-btn) {
     color: #bda9ff;
   }
   :root:not([data-theme]) a.btn {
     color: #fff;
   }
   :root:not([data-theme]) .side-logo small,
-  :root:not([data-theme]) .eyebrow,
-  :root:not([data-theme]) .kicker {
+:root:not([data-theme]) .eyebrow,
+:root:not([data-theme]) .kicker {
     color: #bda9ff;
   }
   /* native controls follow color-scheme, but Safari needs a nudge */
-  :root:not([data-theme]) input,
-  :root:not([data-theme]) select,
-  :root:not([data-theme]) textarea {
+:root:not([data-theme]) input,
+:root:not([data-theme]) select,
+:root:not([data-theme]) textarea {
     color-scheme: dark;
   }
   :root:not([data-theme]) input::placeholder,
-  :root:not([data-theme]) textarea::placeholder {
+:root:not([data-theme]) textarea::placeholder {
     color: #83889a;
   }
   /* a white plate is a white plate: charts, avatars and photos keep their own
    ground, so they are framed instead of tinted */
-  :root:not([data-theme]) .chart,
-  :root:not([data-theme]) .chart-plate,
-  :root:not([data-theme]) canvas {
+:root:not([data-theme]) .chart,
+:root:not([data-theme]) .chart-plate,
+:root:not([data-theme]) canvas {
     background: var(--surface-2);
   }
   :root:not([data-theme]) img,
-  :root:not([data-theme]) video {
+:root:not([data-theme]) video {
     color-scheme: light;
   }
   /* tables: the zebra and the header rule are drawn with light tokens */
-  :root:not([data-theme]) thead th {
+:root:not([data-theme]) thead th {
     background: var(--cream2);
     color: var(--muted);
   }
@@ -776,13 +976,13 @@
     background: var(--surface-2);
   }
   /* an overlay that dims the page needs more, not less, at night */
-  :root:not([data-theme]) .modal-back,
-  :root:not([data-theme]) .sheet-back,
-  :root:not([data-theme]) .drawer-back {
+:root:not([data-theme]) .modal-back,
+:root:not([data-theme]) .sheet-back,
+:root:not([data-theme]) .drawer-back {
     background: rgba(4, 5, 8, 0.7);
   }
   /* scrollbars, so a dark page does not grow a white stripe */
-  :root:not([data-theme]) * {
+:root:not([data-theme]) * {
     scrollbar-color: rgba(236, 238, 242, 0.24) transparent;
   }
   :root:not([data-theme]) ::-webkit-scrollbar-thumb {
@@ -791,7 +991,7 @@
   /* ---------- the tinted cards keep their colour, at night ----------
    A band card carries its own tone in four variables, and one of them is a
    near-white wash. On ink that wash becomes a glow of the same hue. */
-  :root:not([data-theme]) .band-card {
+:root:not([data-theme]) .band-card {
     --bsoft: rgba(124, 92, 255, 0.16);
     --bink: #c3aeff;
   }
@@ -818,14 +1018,14 @@
   /* ---------- frosted bars ----------
    The top bar and the public header are a translucent wash of the page behind
    them. At night that wash is the page's own ink, not white. */
-  :root:not([data-theme]) .pnav,
-  :root:not([data-theme]) .topbar,
-  :root:not([data-theme]) .lsn-top {
+:root:not([data-theme]) .pnav,
+:root:not([data-theme]) .topbar,
+:root:not([data-theme]) .lsn-top {
     background: rgba(15, 16, 19, 0.92);
     border-bottom-color: var(--line);
   }
   :root:not([data-theme]) .pnav a,
-  :root:not([data-theme]) .pnav .brand {
+:root:not([data-theme]) .pnav .brand {
     color: var(--ink);
   }
   :root:not([data-theme]) .brand small {
@@ -833,33 +1033,33 @@
     color: #d7c9ff;
   }
   /* a status chip drawn on a soft wash needs its ink, not white */
-  :root:not([data-theme]) .chip,
-  :root:not([data-theme]) .pill {
+:root:not([data-theme]) .chip,
+:root:not([data-theme]) .pill {
     color: var(--ink);
   }
   :root:not([data-theme]) .hero-badges span,
-  :root:not([data-theme]) .hero-badges a {
+:root:not([data-theme]) .hero-badges a {
     color: var(--ink);
   }
   /* ---------- the soft tints ----------
    Status chips and alerts are a pastel wash with a dark ink on it. At night
    each wash becomes the same hue at low opacity, because a pastel block on ink
    glares. The ink stays light so the chip still reads. */
-  :root:not([data-theme]) .chip.amber,
-  :root:not([data-theme]) .alert-mock {
+:root:not([data-theme]) .chip.amber,
+:root:not([data-theme]) .alert-mock {
     background: rgba(255, 195, 82, 0.16);
     border-color: rgba(255, 195, 82, 0.32);
     color: #ffd79a;
   }
   :root:not([data-theme]) .chip.green,
-  :root:not([data-theme]) .alert-green {
+:root:not([data-theme]) .alert-green {
     background: rgba(52, 211, 153, 0.16);
     border-color: rgba(52, 211, 153, 0.3);
     color: #8ee7c4;
   }
   :root:not([data-theme]) .chip.red,
-  :root:not([data-theme]) .chip.rose,
-  :root:not([data-theme]) .alert-red {
+:root:not([data-theme]) .chip.rose,
+:root:not([data-theme]) .alert-red {
     background: rgba(255, 122, 148, 0.16);
     border-color: rgba(255, 122, 148, 0.32);
     color: #ffb0c2;
@@ -870,8 +1070,8 @@
     color: #a6e2fb;
   }
   :root:not([data-theme]) .chip.lime,
-  :root:not([data-theme]) .chip.pine,
-  :root:not([data-theme]) .alert-violet {
+:root:not([data-theme]) .chip.pine,
+:root:not([data-theme]) .alert-violet {
     background: rgba(124, 92, 255, 0.18);
     border-color: rgba(124, 92, 255, 0.34);
     color: #cfbcff;
@@ -881,8 +1081,8 @@
     color: #cfc6ea;
   }
   /* ---------- fields and plates ---------- */
-  :root:not([data-theme]) #topSearch,
-  :root:not([data-theme]) .search {
+:root:not([data-theme]) #topSearch,
+:root:not([data-theme]) .search {
     background: var(--surface-2);
     border-color: var(--line-2);
     color: var(--ink);
@@ -891,8 +1091,8 @@
     color: var(--ink);
   }
   :root:not([data-theme]) #siSyncNote,
-  :root:not([data-theme]) .note,
-  :root:not([data-theme]) .callout {
+:root:not([data-theme]) .note,
+:root:not([data-theme]) .callout {
     background: var(--surface-2);
     border-color: var(--line-2);
     color: var(--ink);
@@ -900,25 +1100,25 @@
   /* A ghost button is a plate at night, not a sheet of paper — but the filled
    violet buttons keep their gradient: "Join the call" must not become the
    quietest thing on a night page. */
-  :root:not([data-theme]) .btn:not(.primary):not(.btn-primary):not(.btn-lime):not(.btn-dark),
-  :root:not([data-theme]) .btn-ghost {
+:root:not([data-theme]) .btn:not(.primary):not(.btn-primary):not(.btn-lime):not(.btn-dark),
+:root:not([data-theme]) .btn-ghost {
     background: var(--surface-2);
     border-color: var(--line-2);
     color: var(--ink);
   }
   :root:not([data-theme]) .btn:not(.primary):not(.btn-primary):not(.btn-lime):not(.btn-dark):hover,
-  :root:not([data-theme]) .btn-ghost:hover {
+:root:not([data-theme]) .btn-ghost:hover {
     background: var(--cream2);
     border-color: var(--pine-soft);
   }
   :root:not([data-theme]) .btn-lime,
-  :root:not([data-theme]) .btn-dark {
+:root:not([data-theme]) .btn-dark {
     box-shadow: 0 8px 22px -12px rgba(124, 92, 255, 0.8);
   }
   /* ---------- the icon tiles ----------
    A 44-pixel pastel square behind a glyph. At night it is the same hue as a
    faint glow, so the glyph still reads as the colour it stands for. */
-  :root:not([data-theme]) .tile.mint {
+:root:not([data-theme]) .tile.mint {
     background: rgba(16, 185, 129, 0.16);
     color: #6ee7b7;
   }
@@ -939,24 +1139,24 @@
     color: #fcd34d;
   }
   :root:not([data-theme]) .tile.lav,
-  :root:not([data-theme]) .tile.vio {
+:root:not([data-theme]) .tile.vio {
     background: rgba(124, 92, 255, 0.2);
     color: #c3aeff;
   }
   /* the empty part of a progress bar */
-  :root:not([data-theme]) .bar,
-  :root:not([data-theme]) .bar-track,
-  :root:not([data-theme]) .progress {
+:root:not([data-theme]) .bar,
+:root:not([data-theme]) .bar-track,
+:root:not([data-theme]) .progress {
     background: rgba(236, 238, 242, 0.12);
   }
   /* the pale half of a split bar (scholarship / loan) */
-  :root:not([data-theme]) .band-bar i.l,
-  :root:not([data-theme]) .band-legend i.l {
+:root:not([data-theme]) .band-bar i.l,
+:root:not([data-theme]) .band-legend i.l {
     background: #453a68;
   }
   /* a green button keeps white lettering at night: the mint used for ink on
    paper would be the same green as the button itself */
-  :root:not([data-theme]) .lsn-btn:not(.is-ghost):not(.is-quiet) {
+:root:not([data-theme]) .lsn-btn:not(.is-ghost):not(.is-quiet) {
     background: #1a8261;
     color: #fff;
   }
@@ -966,8 +1166,8 @@
   /* three surfaces the reference design repainted in daylight — the role chip in
    the rail, the rail's footer and an empty-state panel — keep the night ground
    they already had, so the dark pages are untouched by the daylight change */
-  :root:not([data-theme]) .side-role,
-  :root:not([data-theme]) .side-foot {
+:root:not([data-theme]) .side-role,
+:root:not([data-theme]) .side-foot {
     background: var(--card);
   }
   :root:not([data-theme]) .empty {
@@ -975,7 +1175,7 @@
   }
   /* the activity chips are tinted washes in daylight and stay washes at night;
    the glyph is lifted so it still reads on ink */
-  :root:not([data-theme]) .act-ic.tone-rose {
+:root:not([data-theme]) .act-ic.tone-rose {
     color: #ff9a7a;
   }
   :root:not([data-theme]) .act-ic.tone-amber {
@@ -986,7 +1186,7 @@
   }
   /* the four KPI corner chips are pastel in daylight; at night they are the same
    hue at low alpha, with the glyph lifted to read on ink */
-  :root:not([data-theme]) .kpi-ic.amber {
+:root:not([data-theme]) .kpi-ic.amber {
     background: rgba(255, 195, 82, 0.15);
     color: #ffc352;
   }
@@ -1006,7 +1206,7 @@
    A request, a confirmed session and a decline are pastel washes with a dark
    ink. At night the wash is the same hue at low alpha and the ink is lifted,
    so "Confirmed" stays readable in a conversation header. */
-  :root:not([data-theme]) .status-pill.req {
+:root:not([data-theme]) .status-pill.req {
     background: var(--amber-soft);
     border-color: rgba(255, 195, 82, 0.32);
     color: #ffd79a;
@@ -1020,6 +1220,160 @@
     background: var(--red-soft);
     border-color: rgba(255, 122, 148, 0.32);
     color: #ffb0c2;
+  }
+  :root:not([data-theme]) {
+    --inverse-bg: #2b2e36;
+    --inverse-ink: #f4f6fa;
+    --inverse-muted: rgba(244, 246, 250, 0.8);
+    --inverse-line: rgba(255, 255, 255, 0.18);
+  }
+  :root:not([data-theme]) .toast.warn {
+    background: #4a3300;
+    color: #ffe4b0;
+  }
+  /* the document locker at night: every slot was a white sheet of paper with
+   near-white ink on it, so a signed document read as an empty one. The "on"
+   slot keeps the green edge — that is what says signed — on a deep plate. */
+:root:not([data-theme]) .doc-card {
+    border-color: rgba(255, 255, 255, 0.14);
+  }
+  :root:not([data-theme]) .doc-card.on {
+    background: #14231d;
+    border-color: rgba(52, 211, 153, 0.38);
+  }
+  /* cluster cards at night: the pathway cards carried light-mode inks of their
+   own — #3f4c46 body text and a deep-green label — on a now-dark plate. The
+   tone colour stays as the accent, lifted so it can be read. */
+:root:not([data-theme]) .cp-study,
+:root:not([data-theme]) .cp-lead {
+    color: #c6cdd8;
+  }
+  :root:not([data-theme]) .cp-study b,
+:root:not([data-theme]) .cp-lead b,
+:root:not([data-theme]) .cp-score {
+    color: #9fe6c6;
+  }
+  :root:not([data-theme]) .cp-watch {
+    color: #f0d79a;
+  }
+  :root:not([data-theme]) .cp-band.good {
+    background: rgba(52, 211, 153, 0.18);
+    color: #8ee7c4;
+  }
+  :root:not([data-theme]) .cp-band.mid {
+    background: rgba(255, 195, 82, 0.18);
+    color: #ffd79a;
+  }
+  :root:not([data-theme]) .cp-band.low {
+    background: rgba(255, 122, 148, 0.18);
+    color: #ffb0c2;
+  }
+  /* the trust badges on a tutor card: #1e6b2e on a dark-green wash is a badge
+   you have to squint at. Same meaning, readable ink at night. */
+:root:not([data-theme]) .vbadge {
+    color: #8ee7c4;
+    border-color: rgba(52, 211, 153, 0.34);
+  }
+  :root:not([data-theme]) .vbadge.pending {
+    color: #ffd79a;
+    border-color: rgba(255, 195, 82, 0.34);
+  }
+  /* the stage note ("KCSE — 8-4-4…") wrote its own deep-green ink over a wash that
+   turns to ink at night. Same note, readable. */
+:root:not([data-theme]) .stage-note {
+    color: #d5dee8;
+    border-color: rgba(255, 255, 255, 0.12);
+  }
+  /* the admin console's own furniture, brought into the dark
+   ------------------------------------------------------------------
+   Three plates in the console were literals: the welcome banner was a
+   cream-to-white gradient, the "signed in as" strip was #fff, and the four
+   money tiles sat on --sunk, which has no night value at all. In daylight they
+   are paper; at night they were the only white things on the screen, and every
+   line of text on them was a light token. Now they are graphite plates with a
+   warm edge, and the ink is the theme's own. */
+:root:not([data-theme]) .ac-head {
+    background: linear-gradient(135deg, #241d1a, #1a1b21 58%, #17181d);
+    border-color: rgba(248, 150, 116, 0.28);
+  }
+  :root:not([data-theme]) .ac-head h1 {
+    color: #f4f6fa;
+  }
+  :root:not([data-theme]) .ac-head .ac-eyebrow {
+    color: #f0a98d;
+  }
+  :root:not([data-theme]) .ac-head p {
+    color: #b9bfcc;
+  }
+  :root:not([data-theme]) .ac-today {
+    background: #191a20;
+    border-color: rgba(236, 238, 242, 0.12);
+  }
+  :root:not([data-theme]) .ac-today-l b {
+    color: #f4f6fa;
+  }
+  :root:not([data-theme]) .ac-money > div {
+    background: #1e1f26;
+  }
+  :root:not([data-theme]) .ac-money span {
+    color: #a3a8b6;
+  }
+  :root:not([data-theme]) .ac-money b {
+    color: #f4f6fa;
+  }
+  /* the week grid's day headers were a lilac-white pill with near-white text, so
+   the grid read as seven anonymous columns. At night: a lifted graphite pill. */
+:root:not([data-theme]) .avail-day {
+    background: #262832;
+    color: #eceef2;
+  }
+  /* a role chip is a label, not a button: the green stays, the ink goes dark */
+:root:not([data-theme]) .chip.role-chip,
+:root:not([data-theme]) .chip.role-admin {
+    background: rgba(18, 163, 124, 0.22);
+    border-color: rgba(18, 163, 124, 0.4);
+    color: #9ff0d2;
+  }
+  /* pastel notices at night
+   ------------------------------------------------------------------
+   The cluster cards and the subject picker both use a pale wash to say "this
+   one matters". The wash was a literal, so at night it stayed pale while the
+   ink on it became a theme token — pale on pale. Each wash becomes its own hue
+   at low opacity, which is how the signals already work in this theme. */
+:root:not([data-theme]) .cp-watch {
+    background: #2a2418;
+    color: #f0d79a;
+  }
+  :root:not([data-theme]) .cp-card.sf-mint {
+   --cp-soft: rgba(52, 211, 153, 0.14); 
+  }
+  :root:not([data-theme]) .cp-card.sf-sky {
+   --cp-soft: rgba(90, 196, 240, 0.14); 
+  }
+  :root:not([data-theme]) .cp-card.sf-amber {
+   --cp-soft: rgba(240, 191, 82, 0.14); 
+  }
+  :root:not([data-theme]) .cp-card.sf-violet {
+   --cp-soft: rgba(171, 146, 255, 0.16); 
+  }
+  :root:not([data-theme]) .cp-card.sf-rose {
+   --cp-soft: rgba(251, 125, 148, 0.16); 
+  }
+  :root:not([data-theme]) .cp-card.sf-teal {
+   --cp-soft: rgba(94, 214, 222, 0.14); 
+  }
+  :root:not([data-theme]) .pf-sub-why {
+    background: rgba(240, 191, 82, 0.16);
+    color: #ffd79a;
+  }
+  :root:not([data-theme]) .pf-sub-why.good {
+    background: rgba(52, 211, 153, 0.16);
+    color: #8ee7c4;
+  }
+  /* the photograph covers are pictures, so the plate behind them is graphite in
+   both themes — it is only ever seen for the instant before the image lands */
+:root:not([data-theme]) .fund-cover.has-photo {
+    background: #1a1b21;
   }
 }
 /* ===== end system-dark mirror ===== */

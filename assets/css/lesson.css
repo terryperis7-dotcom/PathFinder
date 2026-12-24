@@ -4165,3 +4165,802 @@ body.lsn.is-live {
   background: rgba(127, 224, 192, 0.14);
   color: #7fe0c0;
 }
+
+/* ============================================================
+   THE CLOCK YOU CANNOT MISS, AND A CALL THAT KNOWS HOW WIDE IT IS
+   (2026-12: the timer existed only as a small chip in a crowded
+   toolbar row, and the video ran edge to edge on a desktop, which
+   letterboxed a 16:9 camera into a 21:9 hole.)
+   ============================================================ */
+
+.lsn-live .lsn-clockbig {
+  position: absolute;
+  top: 16px;
+  left: 50%;
+  z-index: 8;
+  transform: translateX(-50%);
+  display: grid;
+  grid-auto-flow: column;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 16px 12px;
+  border-radius: 999px;
+  background: rgba(8, 19, 14, 0.74);
+  color: #fff;
+  box-shadow: 0 8px 26px rgba(6, 18, 13, 0.3);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  user-select: none;
+}
+
+.lsn-clockbig-num {
+  font-size: 21px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: 0.06em;
+}
+
+.lsn-clockbig-lbl {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  opacity: 0.8;
+}
+
+.lsn-clockbig-bar {
+  position: absolute;
+  right: 16px;
+  bottom: 5px;
+  left: 16px;
+  height: 3px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.24);
+}
+
+.lsn-clockbig-bar b {
+  display: block;
+  width: 0;
+  height: 100%;
+  border-radius: 2px;
+  background: #7fe3b6;
+  transition:
+    width 0.9s linear,
+    background 0.3s ease;
+}
+
+.lsn-clockbig[data-state="warn"] {
+  background: rgba(120, 68, 6, 0.82);
+}
+
+.lsn-clockbig[data-state="warn"] .lsn-clockbig-bar b {
+  background: #ffd166;
+}
+
+.lsn-clockbig[data-state="over"] {
+  background: rgba(122, 22, 22, 0.86);
+  animation: lsn-clock-pulse 1.8s ease-in-out infinite;
+}
+
+.lsn-clockbig[data-state="over"] .lsn-clockbig-bar b {
+  background: #ff8f8f;
+}
+
+.lsn-clockbig[data-state="settling"],
+.lsn-clockbig[data-state="agreed"] {
+  background: rgba(11, 74, 55, 0.86);
+}
+
+@keyframes lsn-clock-pulse {
+  0%,
+  100% {
+    box-shadow: 0 8px 26px rgba(6, 18, 13, 0.3);
+  }
+  50% {
+    box-shadow: 0 8px 30px rgba(190, 40, 40, 0.5);
+  }
+}
+
+/* the toolbar copy stays — it survives when the picture is hidden — but it is
+   no longer the only place the time is written */
+.lsn-live .lsn-timer b {
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+
+/* ---------- the call keeps its shape ----------
+   A 16:9 camera in a 21:9 window is a picture with two bars of nothing. On a
+   wide screen the stage takes a column instead of the whole room, and the
+   picture keeps the camera's own proportions. */
+@media (min-width: 1024px) {
+  .lsn-live .lsn-stage {
+    width: 100%;
+    max-width: 1180px;
+    margin-inline: auto;
+  }
+
+  .lsn-live[data-view="gallery"] .lsn-canvas {
+    width: 100%;
+    max-width: 1120px;
+    margin-inline: auto;
+    align-content: start;
+  }
+
+  /* width first, then the ratio: a box with only an aspect-ratio and a
+     max-height takes its width from the height and overflows its column */
+  .lsn-live[data-view="gallery"] .lsn-video-main {
+    width: 100%;
+    max-width: 100%;
+    max-height: calc(100dvh - 232px);
+    aspect-ratio: 16 / 9;
+    margin: auto;
+  }
+
+  .lsn-live[data-view="gallery"] .lsn-video-main video {
+    width: 100%;
+    height: 100%;
+  }
+}
+
+/* ---------- phone: the clock sits under the top bar, not over a face ---------- */
+@media (max-width: 720px) {
+  .lsn-live .lsn-clockbig {
+    top: 8px;
+    gap: 8px;
+    padding: 7px 13px 10px;
+  }
+
+  .lsn-clockbig-num {
+    font-size: 17px;
+  }
+
+  .lsn-clockbig-lbl {
+    font-size: 9.5px;
+  }
+}
+
+/* the toolbar clock reads as a clock, not as grey text near the edge */
+.lsn-live .lsn-timer {
+  background: var(--lsn-paper);
+  border: 1px solid var(--lsn-line);
+  border-radius: 999px;
+  color: var(--lsn-ink);
+}
+
+.lsn-live .lsn-timer[data-state="warn"] {
+  background: #fff6e2;
+  border-color: #f0d9a4;
+  color: #7a4c00;
+}
+
+.lsn-live .lsn-timer[data-state="over"] {
+  background: #fdecec;
+  border-color: #f3c9c9;
+  color: #8c2020;
+}
+
+/* the clock follows the picture: over the video in the two video views, and
+   clear of the pen and swatches when the board has the whole stage */
+.lsn-live[data-view="board"] .lsn-clockbig {
+  top: auto;
+  right: 16px;
+  bottom: 16px;
+  left: auto;
+  transform: none;
+}
+
+.lsn-live[data-view="split"] .lsn-clockbig {
+  left: 27.4%;
+}
+
+/* a phone screen is tall: a 16:9 tile at the top leaves half the room empty */
+@media (max-width: 1023px) {
+  .lsn-live[data-view="gallery"] .lsn-canvas {
+    height: 100%;
+  }
+
+  .lsn-live[data-view="gallery"] .lsn-video-main {
+    height: 100%;
+    max-height: 100%;
+    aspect-ratio: auto;
+  }
+}
+
+/* ============================================================
+   v32 · the call is the shape of a call
+   ------------------------------------------------------------
+   v31 stretched the picture to the full height of the stage so a phone would
+   stop showing dead space. On a laptop that read as a wall of face: nobody
+   calls that way. Zoom and Meet both give you a 16:9 tile that sits in the
+   room you have and leaves the chrome and the participants where they belong.
+
+   So: 16:9, as wide as the column allows, vertically centred in the stage, and
+   never taller than the stage. The tiles keep their own corner.
+   ============================================================ */
+.lsn-live .lsn-stage {
+  align-items: center;
+}
+
+.lsn-live[data-view="gallery"] .lsn-canvas {
+  align-content: center;
+  align-items: center;
+}
+
+.lsn-live[data-view="gallery"] .lsn-video-main,
+.lsn-live[data-view="split"] .lsn-video-main {
+  width: 100%;
+  max-width: 100%;
+  height: auto;
+  max-height: 100%;
+  aspect-ratio: 16 / 9;
+  margin: 0 auto;
+}
+
+.lsn-live[data-view="gallery"] .lsn-video-main video,
+.lsn-live[data-view="split"] .lsn-video-main video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* a laptop that is short: the tile gives up height before it gives up shape */
+@media (min-height: 760px) and (min-width: 1024px) {
+  .lsn-live[data-view="gallery"] .lsn-video-main {
+    max-height: calc(100vh - 210px);
+  }
+}
+
+/* phone: the same 16:9 tile, not a full-bleed portrait strip */
+@media (max-width: 1023px) {
+  .lsn-live[data-view="gallery"] .lsn-video-main,
+  .lsn-live[data-view="split"] .lsn-video-main {
+    width: 100%;
+    height: auto;
+    max-height: none;
+    aspect-ratio: 16 / 9;
+    border-radius: 16px;
+  }
+
+  .lsn-live .lsn-stage {
+    align-items: start;
+    padding: 10px 12px 0;
+  }
+
+  .lsn-live .lsn-tiles {
+    right: 10px;
+    bottom: 10px;
+    width: 108px;
+  }
+}
+
+/* ============================================================
+   v34 · the room has ONE layout, and four things it guarantees
+   ------------------------------------------------------------
+   Everything above this line was written a version at a time, and the versions
+   disagree with each other. v31 stretched the picture to the stage; v32 gave it
+   16:9 and centred everything; the panel rules from an earlier round set a
+   column that the centre-alignment then shrank to its content. The result was a
+   chat card floating in the middle of the room, a board 57px tall in board view,
+   and a whiteboard that a learner could not see at all.
+
+   So this block states the rules once, at the end, where it wins:
+
+     1. the stage fills the room between the top bar and the dock
+     2. whatever is in the stage fills the stage — it is never centred to its
+        own content height
+     3. the panel is a column down the right-hand edge, full height, and it
+        never floats in the middle of the picture
+     4. the board fills its own box; the picture is the thing that letterboxes,
+        not the board
+
+   Nothing here changes what the buttons do, and every selector is scoped to
+   .lsn-live, so the lobby and the ended screen are untouched.
+   ============================================================ */
+
+.lsn-live.is-on {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.lsn-live > .lsn-stage {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.lsn-live .lsn-stage {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 344px;
+  grid-template-rows: minmax(0, 1fr);
+  align-items: stretch;
+  align-content: stretch;
+  gap: 12px;
+  padding: 12px 14px 0;
+  min-height: 0;
+  min-width: 0;
+}
+
+.lsn-live .lsn-stage:not(:has(.lsn-rail)) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.lsn-live:not(.is-panel) .lsn-stage,
+.lsn-live[data-view]:not(.is-panel) .lsn-stage {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.lsn-live:not(.is-panel) .lsn-rail {
+  display: none;
+}
+
+/* ---------- 2 · the canvas fills the stage, in every view ---------- */
+.lsn-live .lsn-canvas {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+  align-items: stretch;
+  align-content: stretch;
+}
+
+/* ---------- 3 · the panel: a full-height column at the edge ---------- */
+.lsn-live .lsn-rail {
+  display: flex;
+  align-items: stretch;
+  height: 100%;
+  min-height: 0;
+  align-self: stretch;
+}
+
+.lsn-live .lsn-panel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  width: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.lsn-live .lsn-pane.is-on {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.lsn-live .lsn-tabs {
+  flex: 0 0 auto;
+}
+
+.lsn-live .lsn-compose {
+  flex: 0 0 auto;
+  margin-top: auto;
+}
+
+/* ---------- 4 · the board fills its box ---------- */
+.lsn-live .lsn-board-wrap {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.lsn-live .lsn-tools {
+  flex: 0 0 auto;
+}
+
+.lsn-live .lsn-board {
+  flex: 1 1 auto;
+  position: relative;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.lsn-live .lsn-board canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+
+/* the hint sits over the board's first stroke, not over the room */
+.lsn-live .lsn-board-hint {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+/* ---------- gallery: one 16:9 tile, as wide as the column allows ---------- */
+.lsn-live[data-view="gallery"] .lsn-canvas {
+  place-items: center;
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.lsn-live[data-view="gallery"] .lsn-video-main {
+  width: 100%;
+  height: auto;
+  max-height: 100%;
+  aspect-ratio: 16 / 9;
+  align-self: center;
+  justify-self: center;
+}
+
+.lsn-live[data-view="gallery"] .lsn-board-wrap {
+  display: none;
+}
+
+/* ---------- split: picture | board, both full height ---------- */
+.lsn-live[data-view="split"] .lsn-canvas {
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  gap: 12px;
+  place-items: stretch;
+}
+
+.lsn-live[data-view="split"] .lsn-video-main {
+  grid-column: 1;
+  grid-row: 1;
+  width: 100%;
+  height: 100%;
+  max-height: 100%;
+  aspect-ratio: auto;
+  align-self: stretch;
+}
+
+.lsn-live[data-view="split"] .lsn-canvas > .lsn-board-wrap {
+  grid-column: 2;
+  grid-row: 1;
+  display: flex;
+  height: 100%;
+}
+
+/* ---------- board: the board is the stage, the person keeps a corner -------- */
+.lsn-live[data-view="board"] .lsn-canvas {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  place-items: stretch;
+}
+
+.lsn-live[data-view="board"] .lsn-canvas > .lsn-board-wrap {
+  grid-column: 1;
+  grid-row: 1;
+  display: flex;
+  height: 100%;
+}
+
+.lsn-live[data-view="board"] #mainVideoBox {
+  position: absolute;
+  right: 20px;
+  bottom: 20px;
+  width: clamp(160px, 22vw, 260px);
+  height: auto;
+  aspect-ratio: 16 / 10;
+  z-index: 6;
+  border-radius: 14px;
+  overflow: hidden;
+  box-shadow: 0 18px 36px -20px rgba(6, 18, 13, 0.85);
+}
+
+.lsn-live[data-view="board"] #mainVideoBox video {
+  border-radius: 14px;
+}
+
+/* the clock belongs to the picture; on the board it would sit on the working */
+.lsn-live[data-view="board"] .lsn-clockbig {
+  left: 20px;
+  right: auto;
+  top: 76px;
+  bottom: auto;
+  transform: none;
+  padding: 6px 12px 8px;
+}
+
+.lsn-live[data-view="board"] .lsn-clockbig-num {
+  font-size: 16px;
+}
+
+.lsn-live[data-view="board"] .lsn-clockbig-bar {
+  display: none;
+}
+
+/* ---------- the dock, the notice: fixed heights, never pushed ---------- */
+.lsn-live .lsn-dock {
+  flex: 0 0 auto;
+}
+
+.lsn-live .lsn-notice {
+  flex: 0 0 auto;
+}
+
+/* ---------- narrow: the panel becomes a sheet, the stage keeps its shape ---- */
+@media (max-width: 1023px) {
+  .lsn-live .lsn-stage,
+  .lsn-live[data-view] .lsn-stage {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    padding: 10px 10px 0;
+  }
+
+  .lsn-live .lsn-rail {
+    display: none;
+  }
+
+  .lsn-live.is-panel .lsn-rail {
+    display: flex;
+    position: fixed;
+    inset: auto 0 0 0;
+    height: 62vh;
+    z-index: 40;
+    padding: 0 10px 10px;
+  }
+
+  .lsn-live[data-view="split"] .lsn-canvas {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .lsn-live[data-view="split"] .lsn-video-main {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .lsn-live[data-view="split"] .lsn-canvas > .lsn-board-wrap {
+    grid-column: 1;
+    grid-row: 2;
+  }
+}
+
+/* ---------- v34 · the board at night, and the dock's toasts ----------
+   A pure-white canvas on a graphite page is a flashbulb at 9pm. It stays paper,
+   but paper in a room with the lamp on: a warm off-white that ink still reads
+   against, and a hairline so the edge is visible. */
+:root[data-theme="dark"] .lsn-live .lsn-board-wrap {
+  border-color: rgba(255, 255, 255, 0.14);
+}
+
+:root[data-theme="dark"] .lsn-live .lsn-tools {
+  background: #ffffff;
+  border-bottom-color: rgba(12, 27, 20, 0.12);
+}
+
+:root[data-theme="dark"] .lsn-live .lsn-board-hint {
+  background: rgba(12, 27, 20, 0.06);
+  color: #44514a;
+}
+
+:root[data-theme="dark"] .lsn-live .lsn-tool {
+  background: #f4f5f0;
+  color: #33403a;
+  border-color: rgba(12, 27, 20, 0.1);
+}
+
+:root[data-theme="dark"] .lsn-live .lsn-tool.is-on {
+  background: #d9efe6;
+  color: #0b5c46;
+}
+
+/* the toolbar is dense in a narrow column: keep it on one line and let the
+   swatches shrink rather than wrap the fullscreen button onto a second row */
+.lsn-live .lsn-tools {
+  gap: 4px;
+  padding: 6px 8px;
+  flex-wrap: nowrap;
+  overflow: hidden;
+}
+
+.lsn-live .lsn-tool {
+  width: 32px;
+  height: 32px;
+  flex: 0 0 auto;
+}
+
+.lsn-live .lsn-swatch {
+  width: 22px;
+  height: 22px;
+  flex: 0 0 auto;
+}
+
+/* a toast in the room belongs above the controls, never on the working */
+.lsn-live .toast-wrap,
+.lsn:has(.lsn-live.is-on) .toast-wrap {
+  bottom: calc(96px + var(--safe-b, 0px));
+}
+
+/* the room's own toasts: above the dock, never over the board's bottom edge */
+/* A toast in the room goes bottom-left, above the controls: the picture's
+   person-tile owns the bottom-right corner, the board's toolbar owns the top,
+   and the notice owns the very bottom. This is the one strip left empty. */
+.lsn:has(.lsn-live.is-on) .lsn-toasts,
+body:has(.lsn-live.is-on) .lsn-toasts {
+  left: 20px;
+  right: auto;
+  bottom: calc(88px + env(safe-area-inset-bottom, 0px));
+  transform: none;
+  align-items: flex-start;
+  max-width: min(420px, calc(100vw - 40px));
+}
+
+@media (max-width: 1023px) {
+  .lsn:has(.lsn-live.is-on) .lsn-toasts,
+  body:has(.lsn-live.is-on) .lsn-toasts {
+    left: 12px;
+    right: 12px;
+    bottom: calc(84px + env(safe-area-inset-bottom, 0px));
+    max-width: none;
+  }
+}
+
+:root[data-theme="dark"] .lsn-toast {
+  background: #2b2e36;
+  color: #f4f6fa;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+:root[data-theme="dark"] .lsn-toast.is-warn {
+  background: #4a3300;
+  color: #ffe4b0;
+}
+
+/* ============================================================
+   v34b · the room is the screen
+   ------------------------------------------------------------
+   The stage was a 1180px column centred in the window with 183px of empty
+   black on either side, the dock floated inside padded gutters, and the legal
+   notice carried a 12px bottom margin, so the last strip of every screen was
+   dead space. A call window is not an article: the picture, the board and the
+   panel run to the edges of the window, and the only thing that is inset is the
+   text inside them.
+   ============================================================ */
+.lsn-live .lsn-stage {
+  margin: 0;
+  padding: 0;
+  gap: 0;
+  max-width: none;
+  width: auto;
+}
+
+.lsn-live #liveCanvas {
+  padding: 0;
+  gap: 0;
+}
+
+/* the picture side: no radius, no inset, no gap — a tile that touches the edge */
+.lsn-live .lsn-video-main,
+.lsn-live #mainVideoBox,
+.lsn-live .lsn-preview,
+.lsn-live .lsn-board-wrap,
+.lsn-live .lsn-board,
+.lsn-live .lsn-tiles {
+  border-radius: 0;
+}
+
+/* the panel is a column of the window, not a floating card */
+.lsn-live .lsn-rail {
+  margin: 0;
+  border-left: 1px solid var(--lsn-line);
+  border-radius: 0;
+}
+
+.lsn-live .lsn-panel {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+/* the dock sits on the bottom edge of the window */
+.lsn-live .lsn-dock {
+  padding: 10px 14px calc(10px + env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid var(--lsn-line);
+}
+
+/* the notice is the last strip: full width, flush to the bottom */
+.lsn-live .lsn-notice {
+  margin: 0;
+  border-radius: 0;
+  border-left: 0;
+  border-right: 0;
+  border-bottom: 0;
+}
+
+/* split keeps one hairline between the two halves, and nothing else */
+.lsn-live[data-view="split"] .lsn-canvas {
+  gap: 1px;
+  background: var(--lsn-line);
+}
+
+.lsn-live[data-view="split"] .lsn-video-main,
+.lsn-live[data-view="split"] .lsn-board-wrap {
+  background: var(--lsn-paper);
+}
+
+/* a short window keeps the controls and drops the prose: at 640px tall the
+   notice was taking a quarter of the stage to say something the lobby already
+   said, and at 520 it pushed the dock off the screen entirely */
+@media (max-height: 720px) {
+  .lsn-live .lsn-notice {
+    display: none;
+  }
+  .lsn-live .lsn-dock {
+    padding-top: 8px;
+    padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+  }
+  .lsn-live .lsn-dock .lsn-ctl,
+  .lsn-live .lsn-dock .lsn-toolbtn {
+    height: 46px;
+  }
+}
+
+/* the last of the centring: the canvas was capped at 1120px with auto margins,
+   which is where the black gutters came from */
+.lsn-live .lsn-canvas,
+.lsn-live[data-view="gallery"] .lsn-canvas,
+.lsn-live[data-view="split"] .lsn-canvas,
+.lsn-live[data-view="board"] .lsn-canvas {
+  width: 100%;
+  max-width: none;
+  margin: 0;
+}
+
+/* the picture side fills its cell. The *window* runs edge to edge; the camera
+   keeps its own proportions inside it, so nothing is cropped and nothing is
+   stretched — a video call, not a poster. */
+.lsn-live[data-view="gallery"] .lsn-video-main,
+.lsn-live[data-view="split"] .lsn-video-main {
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  aspect-ratio: auto;
+  margin: 0;
+  background: #0b1310;
+}
+
+.lsn-live[data-view="gallery"] .lsn-video-main video,
+.lsn-live[data-view="split"] .lsn-video-main video {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+/* the same edge-to-edge rule on a phone: a 10px frame around the picture read as
+   a picture in a frame, and a call is not framed */
+@media (max-width: 1023px) {
+  .lsn-live .lsn-stage,
+  .lsn-live[data-view] .lsn-stage,
+  .lsn-live .lsn-canvas,
+  .lsn-live[data-view="gallery"] .lsn-canvas,
+  .lsn-live[data-view="board"] .lsn-canvas {
+    padding: 0;
+    gap: 0;
+  }
+
+  .lsn-live .lsn-video-main,
+  .lsn-live .lsn-board-wrap,
+  .lsn-live .lsn-panel,
+  .lsn-live .lsn-rail {
+    border-radius: 0;
+  }
+
+  /* the toast clears the participant chip and wraps inside the screen instead
+     of running off its right edge */
+  .lsn:has(.lsn-live.is-on) .lsn-toasts,
+  body:has(.lsn-live.is-on) .lsn-toasts {
+    top: 88px;
+    width: auto;
+    max-width: calc(100vw - 24px);
+  }
+
+  .lsn-toast {
+    white-space: normal;
+    word-break: break-word;
+  }
+}

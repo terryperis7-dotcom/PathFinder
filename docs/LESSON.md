@@ -535,3 +535,20 @@ What a demo call **cannot** do, and says so on the screen:
   what is drawn; the saved strokes are the record for the next visit.
 - **No "the tutor is typing" indicator, no breakout rooms, no polls.** Each is
   a row and a channel away, and none of them was asked for.
+
+## The clock, and how wide the call is
+
+Two things were wrong with the first live layout, both fixed in `assets/css/lesson.css`
+(the section headed *the clock you cannot miss*):
+
+- **The time was a small chip at the end of a crowded toolbar row.** It is now also a
+  large pill over the picture — `#stageClock`, mirrored from the same
+  `settlePaintClock()` reading as `#lessonClock`, with a bar that empties as the hour is
+  used. Amber under five minutes, red and pulsing when the time is up. In **full
+  whiteboard** it moves to the bottom-right so it never sits on the pen and swatches.
+- **The picture ran edge to edge.** On a screen wider than 1024 px the stage is capped at
+  1180 px and centred, the picture keeps 16:9 inside its column, and the chat panel no
+  longer overlaps it. On a phone the picture fills the room instead of leaving half the
+  screen empty below a 16:9 tile.
+
+The demo call shows all of this with no server, which is the point of the demo.

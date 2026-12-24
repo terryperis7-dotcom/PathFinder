@@ -4,17 +4,132 @@
    monogram, or a photo,
    with a colour of your choosing — because "change my pfp" should take one tap,
    not a hunt through settings. */
+function pfMyRole() {
+  if (SESSION && SESSION.role) return SESSION.role;
+  return "student";
+}
+function pfRoleLabel(role) {
+  return role === "admin" ? "Administrator" : role === "tutor" ? "Tutor" : "Student";
+}
+
+/* ---------- the subjects a learner actually sits ----------
+   KCSE does not have twelve subjects. It has a compulsory core, a science
+   requirement, a humanities requirement, and a person takes eight or nine in
+   total; the rest of the twelve exist on the timetable so that schools can
+   offer them. This is the picker, with the rules stated in the same words a
+   teacher would use, and everything downstream (tracker, career check,
+   overview, targets, aggregate) reads the result through mySubjects(). */
+function pfSubjectCardHTML() {
+  const s = stage();
+  if (s.id === "senior") {
+    const p = cbePathway();
+    return `<section class="card">
+      <div class="sec-head"><div><h3>Your subjects</h3><p class="tiny muted">Seven learning areas: four core, plus the three electives of your pathway.</p></div>
+        <span class="chip lav">${esc(p ? p.label : "Pathway not chosen")}</span></div>
+      <div class="pf-sub-list">${mySubjects().map((x) => `<span class="subj-chip on">${esc(x)}</span>`).join("")}</div>
+      <p class="tiny muted" style="margin-top:8px">Change your pathway above and the electives change with it.</p>
+    </section>`;
+  }
+  if (s.system === "cbc") {
+    return `<section class="card">
+      <div class="sec-head"><div><h3>Your learning areas</h3><p class="tiny muted">The core learning areas for ${esc(s.label)}.</p></div></div>
+      <div class="pf-sub-list">${mySubjects().map((x) => `<span class="subj-chip on">${esc(x)}</span>`).join("")}</div>
+    </section>`;
+  }
+  const chosen = new Set(mySubjects());
+  return `<section class="card" id="pfSubjCard">
+    <div class="sec-head"><div><h3>Subjects you take</h3>
+      <p class="tiny muted">Pick the eight or nine you actually sit. Everything on this site — your average, your aggregate, the career check — uses this list and nothing else.</p></div>
+      <span class="chip lime" id="pfSubCount">${chosen.size} chosen</span></div>
+    <div class="pf-sub-list subj-pick" id="pfSubjPick">
+      ${KCSE_GROUPS.map(
+        (g) => `<div class="pf-sub-group"><span class="pf-sub-gl">${esc(g.label || "")}${
+          g.locked ? ' <span class="chip" style="font-size:9px">compulsory</span>' : g.min ? ` <span class="chip" style="font-size:9px">at least ${g.min}</span>` : ""
+        }${g.note ? " · " + esc(g.note) : ""}</span>${g.subs
+          .map((sub) => `<button type="button" class="subj-chip${chosen.has(sub) ? " on" : ""}" data-pick="${esc(sub)}" aria-pressed="${chosen.has(sub)}">${esc(sub)}</button>`)
+          .join("")}</div>`
+      ).join("")}
+    </div>
+    <div class="pf-sub-why" id="pfSubWhy" role="status"></div>
+    <button class="btn btn-line btn-sm" id="pfSubjSave" style="margin-top:10px">${ic("i-check", "sm")} Save subjects</button>
+  </section>`;
+}
+function pfWireSubjectCard() {
+  const pick = $("#pfSubjPick");
+  if (!pick) return;
+  const chosen = new Set(mySubjects());
+  const count = $("#pfSubCount");
+  const why = $("#pfSubWhy");
+  const say = () => {
+    if (!count) return;
+    count.textContent = chosen.size + " chosen";
+    const check = kcseSubjectCheck([...chosen]);
+    if (why) {
+      why.className = "pf-sub-why" + (check.ok ? " good" : "");
+      why.textContent = check.ok
+        ? "That is a valid KCSE combination."
+        : check.problems.join(" · ");
+    }
+  };
+  $$("[data-pick]", pick).forEach((b) =>
+    b.addEventListener("click", () => {
+      const sub = b.dataset.pick;
+      if (chosen.has(sub)) chosen.delete(sub);
+      else chosen.add(sub);
+      b.classList.toggle("on", chosen.has(sub));
+      b.setAttribute("aria-pressed", String(chosen.has(sub)));
+      say();
+    })
+  );
+  say();
+  const saveBtn = $("#pfSubjSave");
+  if (saveBtn)
+    saveBtn.addEventListener("click", () => {
+      const list = [...chosen];
+      const check = kcseSubjectCheck(list);
+      if (!check.ok) {
+        toast("Not saved: " + check.problems[0], "i-info", true);
+        return;
+      }
+      const res = pfSaveProfile({ subjects: list });
+      toast(res.ok ? "Saved " + list.length + " subjects" : "This device refused the save", res.ok ? "i-check" : "i-info", !res.ok);
+      if (res.ok) renderProfile();
+    });
+}
+
 function renderProfile() {
   const box = $("#profileBox");
   if (!box) return;
   const p = S.profile;
+  const role = pfMyRole();
+  const isStudent = role === "student";
   const who = p.name || sessionName() || "Guest";
   const s = stage();
   const fits = cbePathwayFit();
+  /* Only a learner has a stage, subjects and a school. An administrator used to
+     land here and see a Form 3–4 chip and "12/12 learning areas" — the page was
+     reading the learner defaults straight into an admin's face. Role decides
+     what this page is about, not the stored default. */
+  const stageBlock = !isStudent
+    ? `<div class="pf-roleline"><span class="chip ${role === "admin" ? "pink" : "lav"}">${ic(role === "admin" ? "i-shield" : "i-user", "sm")} ${esc(pfRoleLabel(role))}</span>
+         <span class="tiny muted">${role === "admin" ? "Full console access. Your role is changed by another administrator." : "You teach on PathFinder. Your verification lives on the Verification page."}</span></div>`
+    : `<label class="flab" for="pfStage" style="margin-top:12px">Stage</label>
+        <select class="input" id="pfStage">${PF_STAGES.map((x) => `<option value="${esc(x.label)}"${s.id === x.id ? " selected" : ""}>${esc(x.label)} — ${esc(x.system === "cbc" ? "CBC" : "8-4-4")}</option>`).join("")}</select>
+        <p class="tiny muted" style="margin-top:6px">${esc(s.examNote || "This changes your subjects, grading scale and advice.")}</p>
+        ${
+          s.id === "senior"
+            ? `<label class="flab" style="margin-top:12px">Senior pathway</label>
+               <div class="cbe-paths">${CBE_PATHWAYS.map((x) => `<button type="button" class="cbe-path${cbePathway() && cbePathway().id === x.id ? " on" : ""}" data-pathway="${x.id}"><b>${esc(x.label)}</b><span>${esc(x.blurb)}</span></button>`).join("")}</div>`
+            : s.system === "cbc"
+              ? `<div class="cv-block" style="margin-top:12px"><b>Likely senior pathway</b><p class="tiny muted">From your levels: <b>${esc(fits[0] && fits[0].has ? fits[0].label : "not enough entered yet")}</b>. You will confirm this in Grade 10.</p></div>`
+              : ""
+        }
+        <label class="flab" for="pfSchool" style="margin-top:12px">School</label>
+        <input class="input" id="pfSchool" value="${esc(p.school || "")}" placeholder="e.g. Nakuru High">`;
 
   box.innerHTML = `
-    <div class="page-head"><div><span class="eyebrow">Account & data</span><h2 class="page-title">My profile</h2>
-      <p class="page-sub"><span class="chip">${esc(s.label)}</span><span class="chip">${sb.live() ? "Supabase" : "Local demo"}</span></p></div></div>
+    <div class="page-head"><div><span class="eyebrow">Account &amp; data</span><h2 class="page-title">${isStudent ? "My profile" : "My account"}</h2>
+      <p class="page-sub"><span class="chip ${role === "admin" ? "pink" : role === "tutor" ? "lav" : "mint"}">${esc(pfRoleLabel(role))}</span><span class="chip">${sb.live() ? "Supabase" : "This device"}</span>${isStudent ? `<span class="chip">${esc(s.label)}</span>` : ""}</p></div></div>
 
     <div class="grid g2" style="align-items:start">
       <section class="card">
@@ -28,26 +143,30 @@ function renderProfile() {
         </div>
         <div class="divider"></div>
         <label class="flab" for="pfName">Full name</label>
-        <input class="input" id="pfName" value="${esc(p.name || sessionName())}" autocomplete="name">
-        <label class="flab" for="pfStage" style="margin-top:12px">Stage</label>
-        <select class="input" id="pfStage">${PF_STAGES.map((x) => `<option value="${esc(x.label)}"${s.id === x.id ? " selected" : ""}>${esc(x.label)} — ${esc(x.system === "cbc" ? "CBC" : "8-4-4")}</option>`).join("")}</select>
-        <p class="tiny muted" style="margin-top:6px">${esc(s.examNote || "This changes your subjects, grading scale and advice.")}</p>
-        ${
-          s.id === "senior"
-            ? `<label class="flab" style="margin-top:12px">Senior pathway</label>
-               <div class="cbe-paths">${CBE_PATHWAYS.map((x) => `<button type="button" class="cbe-path${cbePathway() && cbePathway().id === x.id ? " on" : ""}" data-pathway="${x.id}"><b>${esc(x.label)}</b><span>${esc(x.blurb)}</span></button>`).join("")}</div>`
-            : s.system === "cbc"
-              ? `<div class="cv-block" style="margin-top:12px"><b>Likely senior pathway</b><p class="tiny muted">From your levels: <b>${esc(fits[0] && fits[0].has ? fits[0].label : "not enough entered yet")}</b>. You will confirm this in Grade 10.</p></div>`
-              : ""
-        }
-        <label class="flab" for="pfCounty" style="margin-top:12px">County</label>
+        <input class="input" id="pfName" value="${esc(p.name || sessionName() || "")}" autocomplete="name" placeholder="Your name as it should appear">
+        <label class="flab" for="pfPhone" style="margin-top:12px">Phone (for WhatsApp and calls)</label>
+        <input class="input" id="pfPhone" value="${esc(p.phone || "")}" inputmode="tel" autocomplete="tel" placeholder="07xx xxx xxx">
+        <p class="tiny muted" style="margin-top:4px">Used when an admin or a tutor has to reach you. Never shown on your public profile.</p>
+        <label class="flab" for="pfAlt" style="margin-top:12px">Alternative email (optional)</label>
+        <input class="input" id="pfAlt" type="email" value="${esc(p.altEmail || "")}" placeholder="A second address — a parent's, or a school one">
+        ${stageBlock}
+        <label class="flab" for="pfCounty" style="margin-top:12px">${isStudent ? "County" : "Base county"}</label>
         <select class="input" id="pfCounty">${COUNTIES.map((c) => `<option${(p.county || (SESSION && SESSION.county)) === c ? " selected" : ""}>${esc(c)}</option>`).join("")}</select>
-        <label class="flab" for="pfSchool" style="margin-top:12px">School</label>
-        <input class="input" id="pfSchool" value="${esc(p.school || "")}" placeholder="e.g. Nakuru High">
         <button class="btn btn-lime btn-block" id="pfSave" style="margin-top:16px">${ic("i-check", "sm")} Save profile</button>
+        <p class="pf-savestate tiny" id="pfSaveState" role="status">${
+          p.savedAt ? "Saved on this device · " + pfDateFromISO(String(p.savedAt).slice(0, 10)) : "Not saved yet"
+        }</p>
       </section>
 
       <div class="stack">
+        ${isStudent ? pfSubjectCardHTML() : ""}
+        <section class="card">
+          <div class="sec-head"><div><h3>Sign-in</h3><p class="tiny muted">How this account is identified.</p></div></div>
+          <div class="cmp-cell"><span>Email</span><b>${esc((SESSION && SESSION.email) || "—")}</b></div>
+          <div class="cmp-cell"><span>Role</span><b>${esc(pfRoleLabel(role))}</b></div>
+          <div class="cmp-cell"><span>${isStudent ? "Stage" : "Access"}</span><b>${esc(isStudent ? s.label : role === "admin" ? "Console" : "Tutor desk")}</b></div>
+          <p class="tiny muted" style="margin-top:10px">${role === "admin" ? "Another admin can change your role from User control. You cannot change your own." : "Only an administrator can change a role."}</p>
+        </section>
         <section class="card">
           <div class="sec-head"><div><h3>Safety check</h3><p class="tiny muted">The rules you agreed to, and when.</p></div></div>
           ${safetySignatureHTML()}
@@ -59,65 +178,153 @@ function renderProfile() {
         </section>
         <section class="card">
           <div class="sec-head"><div><h3>At a glance</h3></div></div>
-          <div class="cmp-cell"><span>Learning areas entered</span><b>${stageSubjects().filter((x) => S.grades[x]).length} / ${stageSubjects().length}</b></div>
-          <div class="cmp-cell"><span>Assessments logged</span><b>${S.assessments.length}</b></div>
-          <div class="cmp-cell"><span>Shortlisted</span><b>${S.shortlist.length}</b></div>
-          <div class="cmp-cell"><span>Sessions</span><b>${S.bookings.filter((b) => b.mine).length}</b></div>
+          ${
+            isStudent
+              ? `<div class="cmp-cell"><span>Subjects entered</span><b>${mySubjects().filter((x) => S.grades[x]).length} / ${mySubjects().length}</b></div>
+                 <div class="cmp-cell"><span>Assessments logged</span><b>${S.assessments.length}</b></div>
+                 <div class="cmp-cell"><span>Shortlisted</span><b>${S.shortlist.length}</b></div>
+                 <div class="cmp-cell"><span>Sessions</span><b>${S.bookings.filter((b) => b.mine).length}</b></div>`
+              : `<div class="cmp-cell"><span>Sessions on the platform</span><b>${(S.bookings || []).length}</b></div>
+                 <div class="cmp-cell"><span>Accounts</span><b>${(ACCOUNTS || []).length}</b></div>
+                 <div class="cmp-cell"><span>Reports open</span><b>${(S.reports || []).filter((r) => r.status !== "closed").length}</b></div>`
+          }
           <div class="cmp-cell"><span>Messages blocked</span><b>${S.safetyLog.length}</b></div>
           <div class="cmp-cell"><span>Mode</span><b>${sb.live() ? "Supabase" : "Local demo"}</b></div>
         </section>
       </div>
     </div>
 
-    <section class="card" id="pfLocker" style="margin-top:16px"></section>
+    ${isStudent ? `<section class="card" id="pfLocker" style="margin-top:16px"></section>
 
     <div class="grid g2" style="margin-top:16px;align-items:start">
       <section class="card" id="pfShare"></section>
       <section class="card" id="pfDanger"></section>
-    </div>`;
+    </div>` : `<section class="card" id="pfDanger" style="margin-top:16px"></section>`}`;
 
   const openPicker = () => openAvatarPicker();
   $("#pfAvatar").addEventListener("click", openPicker);
   $("#pfAvatar2").addEventListener("click", openPicker);
   $$("[data-pathway]", box).forEach((b) =>
     b.addEventListener("click", () => {
-      S.profile.pathway = b.dataset.pathway;
-      const path = cbePathway();
-      S.profile.electives = path ? path.electives.slice(0, 3) : [];
-      save();
+      const res = pfSaveProfile({ pathway: b.dataset.pathway, electives: (CBE_PATHWAYS.find((x) => x.id === b.dataset.pathway) || {}).electives?.slice(0, 3) || [] });
       renderProfile();
-      toast("Pathway set to " + path.label, "i-check");
+      toast(res.ok ? "Pathway set to " + (cbePathway() || {}).label : "Pathway set, but the device could not store it", res.ok ? "i-check" : "i-info", !res.ok);
     })
   );
   $("#pfSave").addEventListener("click", () => {
-    S.profile.name = $("#pfName").value.trim();
-    S.profile.stage = $("#pfStage").value;
-    S.profile.county = $("#pfCounty").value;
-    S.profile.school = $("#pfSchool").value.trim();
-    save();
+    const name = $("#pfName").value.trim();
+    const phone = $("#pfPhone").value.trim();
+    const state = $("#pfSaveState");
+    if (name.length < 2) {
+      state.textContent = "Add your name before saving.";
+      state.className = "pf-savestate tiny bad";
+      $("#pfName").focus();
+      return;
+    }
+    if (phone && !pfPhoneLooksReal(phone)) {
+      state.textContent = "That phone number looks short — use the 07xx or 2547xx form.";
+      state.className = "pf-savestate tiny bad";
+      $("#pfPhone").focus();
+      return;
+    }
+    const patch = {
+      name,
+      phone,
+      altEmail: ($("#pfAlt") || {}).value ? $("#pfAlt").value.trim() : "",
+      county: $("#pfCounty").value,
+      savedAt: new Date().toISOString()
+    };
+    if (isStudent) {
+      patch.stage = $("#pfStage").value;
+      patch.school = $("#pfSchool").value.trim();
+    }
+    /* the one write that matters is the profile's own, and it reports back */
+    const res = pfSaveProfile(patch);
+    if (SESSION) {
+      SESSION.name = name;
+      SESSION.phone = phone;
+      if (isStudent) SESSION.county = patch.county;
+      store.set("pf-session-v1", SESSION);
+      const acc = (ACCOUNTS || []).find((a) => a.id === SESSION.id);
+      if (acc) {
+        acc.name = name;
+        acc.phone = phone;
+        if (isStudent) acc.county = patch.county;
+        saveAccounts();
+      }
+    }
     renderShell();
     renderProfile();
-    toast("Profile saved", "i-check");
+    const now = $("#pfSaveState");
+    if (res.ok) {
+      now.textContent = "Saved on this device · " + new Date().toLocaleTimeString();
+      now.className = "pf-savestate tiny good";
+      toast("Profile saved", "i-check");
+      if (typeof sb !== "undefined" && sb.live && sb.live() && SESSION)
+        sb.patch("profiles", "id=eq." + encodeURIComponent(SESSION.id), {
+          name,
+          county: patch.county || null,
+          school: isStudent ? patch.school || null : null,
+          /* the stage is on this page too, so leaving it out of the live write
+             meant a learner changed it, saw "Saved", and found it unchanged
+             after the next sign-in */
+          stage: isStudent ? patch.stage || null : null
+        }).catch(() => {});
+    } else if (res.reason === "picture") {
+      now.textContent = "Saved, but your picture was too big for this browser and was reset to initials.";
+      now.className = "pf-savestate tiny bad";
+      toast("Saved — the picture did not fit, so it went back to initials", "i-info", true);
+    } else {
+      now.textContent = "Not saved: this browser refused the write. Free some space and try again.";
+      now.className = "pf-savestate tiny bad";
+      toast("This device refused the save — nothing was changed", "i-info", true);
+    }
   });
+  pfWireSubjectCard();
+  /* A data-protection export is a document, not a JSON dump: a person has a
+     right to see what is held about them in a form they can read. */
   $("#jsonExport").addEventListener("click", () => {
-    const data = {
-      profile: S.profile,
-      stage: stageId(),
-      grades: S.grades,
-      targets: S.targets,
-      assessments: S.assessments,
-      result: S.result,
-      shortlist: S.shortlist,
-      exported: new Date().toISOString()
-    };
-    if (saveFile("pathfinder-my-data.json", JSON.stringify(data, null, 2), "application/json"))
-      toast("My data exported", "i-download");
+    const p = S.profile || {};
+    const rowsOf = (obj) => Object.entries(obj || {}).map(([k, v]) => [k.replace(/_/g, " "), typeof v === "object" ? JSON.stringify(v) : String(v == null ? "" : v)]);
+    return pfExportPDF({
+      title: "Everything we hold about you",
+      subtitle: "Data Protection Act, 2019 · subject access export",
+      chips: [role, stageId()],
+      sections: [
+        { type: "rows", heading: "Account and profile", items: [
+          ["Name", p.name || (SESSION && SESSION.name) || ""],
+          ["Email", (SESSION && SESSION.email) || ""],
+          ["Alternative email", p.altEmail || "not given"],
+          ["Phone", p.phone || "not given"],
+          ["County", p.county || "not given"],
+          ["Stage", (stage() || {}).label || ""],
+          ["Role", role]
+        ] },
+        { type: "table", heading: "Grades on file", head: ["Subject", "Grade"], rows: rowsOf(S.grades), empty: "No grades entered." },
+        { type: "table", heading: "Assessments", head: ["Date", "Subject", "Score", "Target"], rows: (S.assessments || []).map((a) => [a.date, a.subj, a.score, (S.targets || {})[a.subj] || ""]), align: ["", "", "num", ""], empty: "Nothing logged." },
+        { type: "table", heading: "Career check result", head: ["Field", "Answer"], rows: rowsOf(S.result), empty: "You have not taken the career check." },
+        { type: "text", heading: "What this file is", body: [
+          "This is everything PathFinder holds about your account on this device: the profile you filled in, the grades and scores you typed, and the result of your career check.",
+          "It does not include messages, which are stored per conversation and can be read in the app, or payment records, which are receipts issued by M-Pesa and kept by the paybill.",
+          "Nothing here has been shared with a third party. Data is never sold."
+        ] }
+      ],
+      note: "Generated at your request from your own account. Keep it somewhere private: it identifies you.",
+      sign: true
+    });
   });
-  paintLocker();
-  paintShare();
+  if ($("#pfLocker")) paintLocker();
+  if ($("#pfShare")) paintShare();
   paintDanger();
   const so = $("#pfSignOut");
   if (so) so.addEventListener("click", signOut);
+}
+
+/* A Kenyan mobile number, loosely: 07xx/01xx, +2547xx, or 2541xx. Long enough
+   that a five-digit typo is caught, loose enough that nobody is blocked. */
+function pfPhoneLooksReal(v) {
+  const d = String(v || "").replace(/[^\d+]/g, "");
+  return /^(\+?254|0)?[17]\d{8}$/.test(d);
 }
 
 /* ============================================================

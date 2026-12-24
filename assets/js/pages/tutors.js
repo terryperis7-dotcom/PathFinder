@@ -21,7 +21,35 @@ $("#tutorTabs").addEventListener("click", (e) => {
 function renderFind(box) {
   const subj = S._tutorSubject || "";
   const list0 = activeTutors();
-  box.innerHTML = `<div class="inst-tools" style="margin-top:0"><select class="input" id="tutSubj" style="width:auto;flex:0 1 230px"><option value="">All subjects</option>${[...new Set(list0.flatMap((t) => t.subjects))].map((s) => `<option${s === subj ? " selected" : ""}>${s}</option>`).join("")}</select><select class="input" id="tutMode" style="width:auto;flex:0 1 190px"><option value="">Online & in-person</option><option value="online">Online only</option><option value="inperson">In-person only</option></select><span class="chip" style="margin-left:auto">${ic("i-shield", "sm")} ${list0.length} verified pilot tutors</span></div>${subj ? `<div class="alert-violet" style="margin-bottom:14px">Showing tutors for <b>${esc(subj)}</b>. <button style="background:none;border:0;color:var(--pine);font-weight:700" id="clearSubj">Clear</button></div>` : ""}<div class="alert-green" style="margin-bottom:16px">${ic("i-shield", "sm")} <b>Learner-safe:</b> chat blocks phone numbers, socials and abuse; every tutor can be reported; admins can suspend instantly.</div><div class="grid g2" id="tutorList"></div>
+  if (!list0.length) {
+    /* a real account on a build with no real tutors yet: say so, rather than
+       dressing eight samples up as colleagues */
+    box.innerHTML = `<div class="alert-mock" style="margin-bottom:14px">${ic("i-shield", "sm")} <b>No verified tutors are listed yet.</b> PathFinder is in pilot: tutors appear here only after a reviewer has recorded their identity and teaching checks.</div>
+      <div class="empty">
+        ${ic("i-users")}
+        <b style="display:block;color:var(--pine3);font-family:var(--font-d);margin:6px 0">The directory is empty</b>
+        <p class="small" style="max-width:440px;margin:0 auto 16px">Nothing fake is going to appear here to fill the space. While the pilot fills up you can still use the career check, the tracker and the funding guide — and if you teach, you can apply below.</p>
+        <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap">
+          <button class="btn btn-lime" data-tut-tab="join">${ic("i-send", "sm")} Apply to teach</button>
+          <button class="btn btn-ghost" id="tutShowDemo">${ic("i-eye", "sm")} Show the sample directory (DEMO)</button>
+        </div>
+      </div>`;
+    const demoBtn = $("#tutShowDemo", box);
+    if (demoBtn)
+      demoBtn.addEventListener("click", () => {
+        pfSetDemoDirectory(true);
+        renderTutors();
+      });
+    $$("[data-tut-tab]", box).forEach((b) =>
+      b.addEventListener("click", () => {
+        S.tutTab = b.dataset.tutTab;
+        save();
+        renderTutors();
+      })
+    );
+    return;
+  }
+  box.innerHTML = `${pfDemoAccount() || !SESSION ? "" : `<div class="alert-violet" style="margin-bottom:12px">${ic("i-info", "sm")} <b>These are samples.</b> This directory is demonstration data, not real tutors — nothing here can take a real booking or a payment. <button class="link-mini" id="tutHideDemo">Hide</button></div>`}<div class="inst-tools" style="margin-top:0"><select class="input" id="tutSubj" style="width:auto;flex:0 1 230px"><option value="">All subjects</option>${[...new Set(list0.flatMap((t) => t.subjects))].map((s) => `<option${s === subj ? " selected" : ""}>${s}</option>`).join("")}</select><select class="input" id="tutMode" style="width:auto;flex:0 1 190px"><option value="">Online & in-person</option><option value="online">Online only</option><option value="inperson">In-person only</option></select><span class="chip" style="margin-left:auto">${ic("i-shield", "sm")} ${list0.length} verified pilot tutors</span></div>${subj ? `<div class="alert-violet" style="margin-bottom:14px">Showing tutors for <b>${esc(subj)}</b>. <button style="background:none;border:0;color:var(--pine);font-weight:700" id="clearSubj">Clear</button></div>` : ""}<div class="alert-green" style="margin-bottom:16px">${ic("i-shield", "sm")} <b>Learner-safe:</b> chat blocks phone numbers, socials and abuse; every tutor can be reported; admins can suspend instantly.</div><div class="grid g2" id="tutorList"></div>
     <div class="grid g3" style="margin-top:18px" id="tutorSteps">
       ${[
         [
@@ -106,7 +134,7 @@ function requestModal(tid) {
   if (!t) return;
   const pref = S._tutorSubject && t.subjects.includes(S._tutorSubject) ? S._tutorSubject : t.subjects[0];
   openModal(
-    `<div style="display:flex;gap:12px;align-items:center;margin-bottom:6px">${tutorAvatar(t, 44)}<div style="flex:1;min-width:0"><h3 style="font-size:18px">Request a session</h3><p class="tiny muted">${esc(t.name)} · KES ${t.rate}/hr</p></div><button class="modal-x" data-close>${ic("i-x")}</button></div><div class="divider"></div><label class="flab">Subject</label><div class="prog-chips" id="reqSubj" style="margin-bottom:16px">${t.subjects.map((s, i) => `<button class="quiz-opt sel" style="width:auto;padding:9px 16px;border-radius:99px;font-weight:700;font-size:13px" data-s="${esc(s)}"><span class="k" style="width:22px;height:22px;border-radius:7px;font-size:10px">${i + 1}</span>${esc(s)}</button>`).join("")}</div><label class="flab">Time slot</label><div style="display:flex;flex-direction:column;gap:8px;margin-bottom:16px" id="reqSlots">${t.slots.map((s, i) => `<button class="slot-opt" data-slot="${i}">${ic("i-cal")} <b style="min-width:44px">${s.d}</b> <span class="muted">${s.t}</span></button>`).join("")}</div><label class="flab" for="reqNote">Notes (optional)</label><textarea class="input" id="reqNote" rows="2" placeholder="e.g. Chemistry Paper 2, organic chemistry"></textarea><div style="display:flex;gap:10px;margin-top:18px"><button class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-lime" id="reqSend" style="margin-left:auto">${ic("i-send", "sm")} Send request</button></div>`
+    `<div style="display:flex;gap:12px;align-items:center;margin-bottom:6px">${tutorAvatar(t, 44)}<div style="flex:1;min-width:0"><h3 style="font-size:18px">Request a session</h3><p class="tiny muted">${esc(t.name)} · KES ${t.rate}/hr</p></div><button class="modal-x" data-close>${ic("i-x")}</button></div><div class="divider"></div><label class="flab">Subject</label><div class="prog-chips" id="reqSubj" style="margin-bottom:16px">${t.subjects.map((s, i) => `<button class="quiz-opt sel" style="width:auto;padding:9px 16px;border-radius:99px;font-weight:700;font-size:13px" data-s="${esc(s)}"><span class="k" style="width:22px;height:22px;border-radius:7px;font-size:10px">${i + 1}</span>${esc(s)}</button>`).join("")}</div><label class="flab">Time slot</label><div style="display:flex;flex-direction:column;gap:8px;margin-bottom:16px" id="reqSlots">${pfTutorSlots(t).map((s, i) => `<button class="slot-opt" data-slot="${i}">${ic("i-cal")} <b style="min-width:44px">${s.d}</b> <span class="muted">${s.t}</span></button>`).join("")}</div><label class="flab" for="reqNote">Notes (optional)</label><textarea class="input" id="reqNote" rows="2" placeholder="e.g. Chemistry Paper 2, organic chemistry"></textarea><div style="display:flex;gap:10px;margin-top:18px"><button class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-lime" id="reqSend" style="margin-left:auto">${ic("i-send", "sm")} Send request</button></div>`
   );
   let subj = pref,
     slot = 0;
@@ -127,7 +155,7 @@ function requestModal(tid) {
   );
   $("#reqSend").addEventListener("click", () => {
     const note = $("#reqNote").value.trim();
-    const label = `${t.slots[slot].d} ${t.slots[slot].t}`;
+    const label = `${pfTutorSlots(t)[slot].d} ${pfTutorSlots(t)[slot].t}`;
     /* one request path for the whole app — see pfRequestSession in shell.js */
     const b = pfRequestSession({ tutorId: t.id, subject: subj, slot: label, note, noteLink: "tutors" });
     if (!b) return;

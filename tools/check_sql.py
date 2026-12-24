@@ -150,6 +150,73 @@ if not re.search(r"msisdn_masked", schema):
 if "create or replace function public.notify_payment(" not in schema:
     bad("notify_payment() is missing: a learner would not be told the money arrived")
 
+
+# --- JSON literals: a brace outside a string is a row constructor, not JSON
+# to_jsonb({"I":0.55}::jsonb)  ✗  42601 syntax error at or near "{"
+# to_jsonb('{"I":0.55}'::jsonb) ✓  the literal must be a quoted SQL string
+def unquoted_json(sql):
+    s = re.sub(r"\$\$.*?\$\$", " ", sql, flags=re.S)
+    s = re.sub(r"'(?:[^']|'')*'", " ", s)
+    return re.findall(r'[\[{]\s*"', s)
+
+
+sql_files = [SCHEMA, SEED, ROOT / "supabase" / "verify.sql"] + sorted(
+    (ROOT / "supabase" / "migrations").glob("*.sql")
+)
+for path in sql_files:
+    if not path.exists():
+        continue
+    hits = unquoted_json(strip_comments(path.read_text(encoding="utf-8")))
+    if hits:
+        bad(
+            f"{path.name}: {len(hits)} JSON literal(s) not wrapped in single quotes "
+            "— to_jsonb('{\"k\":1}'::jsonb), not to_jsonb({\"k\":1}::jsonb)"
+        )
+
+# --- empty array literals: `array[]` alone is 42P18 "cannot determine type"
+for path in sql_files:
+    if not path.exists():
+        continue
+    bare = re.findall(r"array\s*\[\s*\]\s*(?!::)", strip_comments(path.read_text(encoding="utf-8")), re.I)
+    if bare:
+        bad(f"{path.name}: {len(bare)} bare `array[]` literal(s) — write `array[]::text[]`")
+
+# --- statuses: a word the enum does not have fails at install *and* at runtime
+# booking_status is capitalised ('Running'), payment_status is lowercase
+# ('success'), so the case of the literal says which type it belongs to.
+schema_src = strip_comments(SCHEMA.read_text(encoding="utf-8")) if SCHEMA.exists() else ""
+enum_src = re.search(r"create type public\.booking_status as enum\s*\((.*?)\)\s*;", schema_src, re.S)
+booking_values = set(re.findall(r"'([A-Za-z][A-Za-z ]*)'", enum_src.group(1))) if enum_src else set()
+if len(booking_values) < 10:
+    bad(
+        "schema.sql declares booking_status with "
+        f"{len(booking_values)} values; the app writes ten "
+        "(Requested, Confirmed, Running, Ended, Paid, Completed, Declined, Cancelled, Refund requested, Refunded)"
+    )
+
+# only literals on the right of `status =` / inside `status in (…)` count
+ASSIGN = re.compile(r"status\s*(?:::\s*text)?\s*(?:=|<>|!=)\s*'([A-Za-z_][A-Za-z_ ]*)'")
+IN_SET = re.compile(r"status\s*(?:::\s*text)?\s+in\s*\(([^()]*)\)", re.I)
+for path in sorted((ROOT / "supabase" / "migrations").glob("*.sql")):
+    sql = strip_comments(path.read_text(encoding="utf-8"))
+    found = [(m.group(1), sql[: m.start()].count("\n") + 1) for m in ASSIGN.finditer(sql)]
+    for m in IN_SET.finditer(sql):
+        found += [
+            (lit, sql[: m.start()].count("\n") + 1)
+            for lit in re.findall(r"'([A-Za-z_][A-Za-z_ ]*)'", m.group(1))
+        ]
+    for lit, line_no in found:
+        if not lit[:1].isupper():
+            continue  # lowercase belongs to payment_status
+        if lit not in booking_values:
+            bad(
+                f"{path.name}:{line_no} moves a booking to '{lit}', which "
+                "booking_status does not have — add it with `alter type … add value`"
+            )
+    for lit in re.findall(r"add value if not exists '([A-Za-z][A-Za-z ]*)'", sql):
+        if lit not in booking_values:
+            bad(f"{path.name}: adds booking_status '{lit}', which schema.sql does not declare")
+
 # --- report
 if problems:
     print(f"\n{len(problems)} SQL problem(s):")

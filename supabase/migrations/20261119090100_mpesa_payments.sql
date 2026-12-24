@@ -39,7 +39,15 @@ create table if not exists public.payments (
   updated_at          timestamptz not null default now()
 );
 
+/* A payment no longer has to belong to a session. Two reasons: a live test of
+   the Daraja connection has no booking to hang off, and a deposit or a top-up
+   will not either. Everything that settles a lesson still requires the booking,
+   so a row with no booking can never mark anything paid. */
+alter table public.payments alter column booking_id drop not null;
+alter table public.payments add column if not exists note text;
+
 alter table public.payments enable row level security;
+drop policy if exists "payment read own" on public.payments;
 create policy "payment read own" on public.payments for select
   using (
     learner_id = auth.uid()

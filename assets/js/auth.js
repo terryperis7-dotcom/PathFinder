@@ -10,6 +10,9 @@ function setSession(acc, token, refresh) {
     email: acc.email,
     role: acc.role,
     county: acc.county,
+    /* carried from sign-up so the profile, the quiz and the grading scale all
+       start from the stage the person already chose */
+    stage: acc.stage || "",
     demo: !!acc.demo,
     tutorId: acc.tutorId || null,
     token: token || null,
@@ -72,7 +75,8 @@ async function doSignUp(o) {
     let r = await sb.signUp(o.email, o.pw, {
       name: o.name,
       role: o.role === "tutor" ? "tutor" : "student",
-      county: o.county
+      county: o.county,
+      stage: o.stage || ""
     });
     /* A project with email confirmation switched off returns a session straight
        away and this is the end of it. When Supabase answers with a user but no
@@ -100,6 +104,8 @@ async function doSignUp(o) {
     email: o.email,
     role: o.role,
     county: o.county,
+    /* what they told us at sign-up; the profile copies it and owns it after */
+    stage: o.stage || "",
     salt: "s" + Math.random().toString(36).slice(2, 12),
     created: Date.now(),
     demo: false,

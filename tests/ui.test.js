@@ -291,38 +291,55 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
       targets: { Mathematics: "A-", Physics: "B+" },
       assessments: LOGS
     });
-    const svg = $(".gchart svg", w);
+    /* v32: the overview has two graphs now — the assessment trend stays first
+       and a subject-shape graph was added above it, so these checks name the
+       trend chart's container instead of "the first chart on the page" */
+    const T = ".prog-chart";
+    const svg = $(T + " .gchart svg", w);
     check("graph: renders an svg", !!svg);
-    check("graph: one point per logged date", $$(".gc-dot", w).length === 3, String($$(".gc-dot", w).length));
-    check("graph: draws the line", !!$(".gc-line", w));
-    check("graph: fills the area", !!$(".gc-area", w));
-    check("graph: marks the target", !!$(".gc-tgt", w));
-    const labels = $$(".gchart .gc-ax", w).map(txt).join(",");
+    check("graph: one point per logged date", $$(T + " .gc-dot", w).length === 3, String($$(T + " .gc-dot", w).length));
+    check("graph: draws the line", !!$(T + " .gc-line", w));
+    check("graph: fills the area", !!$(T + " .gc-area", w));
+    check("graph: marks the target", !!$(T + " .gc-tgt", w));
+    const labels = $$(T + " .gc-ax", w).map(txt).join(",");
     check("graph: dates are readable", /4 Aug/.test(labels) && /20 Oct/.test(labels), labels);
     check("graph: axis labelled with units", /100%/.test(labels), labels);
-    const dots = $$(".gc-dot title", w).map(txt);
+    const dots = $$(T + " .gc-dot title", w).map(txt);
     check(
       "graph: each point states its value",
       /4 Aug|Aug/.test(dots.join(" ")) && /55%/.test(dots.join(" ")),
       dots.join(" | ")
     );
-    check("graph: no invented series", $$(".gc-dot", w).length === LOGS.length / 2);
+    check("graph: no invented series", $$(T + " .gc-dot", w).length === LOGS.length / 2);
     check("graph: delta chip is real", /\+17 pts/.test(txt($(".card .chip", w))), txt($(".card .chip", w)));
-    check("graph: legend names the series", /Your average/.test(txt($(".gc-legend", w))), txt($(".gc-legend", w)));
+    check("graph: legend names the series", /Your average/.test(txt($(T + " .gc-legend", w))), txt($(T + " .gc-legend", w)));
+    /* the new shape graph is the second one, and it has a subject per point */
+    const shapeSel = ".dash-shape";
+    check(
+      "graph: a second graph puts every subject on one line",
+      $$(shapeSel + " .gc-dot", w).length === w.eval("mySubjects().filter((s) => S.grades[s]).length"),
+      String($$(shapeSel + " .gc-dot", w).length)
+    );
+    check("graph: and names the strongest and weakest", /Strongest/.test(txt($(shapeSel, w))) && /Weakest/.test(txt($(shapeSel, w))));
   }
 
   /* ---------- nothing logged → empty state, never a fake line ---------- */
   {
     const { w } = await load("student/dashboard.html", STUDENT, { grades: GRADES });
-    check("graph: no data means no svg", !$(".gchart svg", w));
+    check("graph: no data means no trend line", !$(".prog-chart .gchart svg", w));
+    check("graph: but the subject shape still draws from grades alone", !!$(".dash-shape .gchart svg", w));
     check("graph: empty state explains why", /No assessments logged/.test(txt($("#dashBox", w))));
     check("graph: offers the way forward", /Log your first score/.test(txt($("#dashBox", w))));
   }
   {
     const { w } = await load("student/dashboard.html", STUDENT, { grades: GRADES, assessments: [LOGS[0]] });
-    check("graph: a single log still renders a point", $$(".gc-dot", w).length === 1);
-    check("graph: single point has no line to draw", !$(".gc-line", w));
-    check("graph: asks for a second log", /Log another assessment/.test(txt($(".gc-foot", w))), txt($(".gc-foot", w)));
+    check("graph: a single log still renders a point", $$(".prog-chart .gc-dot", w).length === 1);
+    check("graph: single point has no line to draw", !$(".prog-chart .gc-line", w));
+    check(
+      "graph: asks for a second log",
+      /Log another assessment/.test(txt($(".prog-chart .gc-foot", w))),
+      txt($(".prog-chart .gc-foot", w))
+    );
   }
 
   /* ---------- the panel stays until it is closed, and notes can go ---------- */
@@ -707,16 +724,26 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     check("tracker: four figures in the identity strip", $$(".tr-stat", w).length === 4);
     check("tracker: the aggregate is quoted out of 84", /\/84/.test(txt($$(".tr-stat", w)[1])));
     const kpis = $$(".tr-kpis .kpi", w);
-    check("tracker: three KPI cards", kpis.length === 3);
+    check("tracker: four compact KPI cards", kpis.length === 4);
     const clusterNum = parseFloat(txt(kpis[1].querySelector(".kpi-num")));
     check("tracker: cluster points never exceed 48", clusterNum > 0 && clusterNum <= 48, String(clusterNum));
     check("tracker: the weakest subject is named", txt(kpis[2].querySelector(".kpi-num")).length > 1);
     const rows = $$(".tr-tbl tbody tr", w);
-    check("tracker: one row per learning area", rows.length === Object.keys(GRADES).length, String(rows.length));
+    /* v32: one row per subject the learner actually sits, not the whole catalogue */
+    check(
+      "tracker: one row per subject taken",
+      rows.length === w.eval("mySubjects().length") && rows.length < Object.keys(GRADES).length,
+      String(rows.length)
+    );
+    check(
+      "tracker: and the subject bar names them",
+      $$(".tr-subj", w).length === w.eval("mySubjects().length"),
+      String($$(".tr-subj", w).length)
+    );
     check("tracker: a short row offers the action that closes it", $$("[data-row-act^='book:']", w).length >= 1);
     check("tracker: only a real gap earns a button", $$("[data-row-act]", w).length < rows.length);
     check("tracker: the last three rounds are shown", $$(".tr-mock", w).length >= 3);
-    check("tracker: a sparkline once there are two scores", !!$(".tr-spark", w));
+    check("tracker: a trend graph once a subject has a second score", !!$(".tr-mini svg", w));
     check("tracker: recommendations are derived, not listed", $$(".act-row", w).length >= 1);
     const slider = $("#trBudget", w);
     slider.value = "12";
@@ -755,7 +782,9 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
   {
     const { w, errs } = await load("student/funding.html", STUDENT, {});
     check("funding: no page errors", errs.length === 0, errs.join(" | "));
-    check("funding: the five bands sit in one table", $$("#fundTable tbody tr", w).length === 5);
+    /* v32: the duplicate comparison table was removed — the five band cards are
+       the comparison, and a second table of the same five rows was clutter */
+    check("funding: the five bands are cards, and the duplicate table is gone", $$(".band-card", w).length === 5 && !$("#fundTable", w));
     const tuition = $("#fcTuition", w);
     tuition.value = "100000";
     tuition.dispatchEvent(new w.Event("input", { bubbles: true }));
@@ -777,8 +806,48 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
       `${schCards.length} + ${loanCards.length}`
     );
     check(
-      "funding: every fund card carries a cover",
-      [...schCards, ...loanCards].every((c) => Boolean(c.querySelector(".fund-cover svg.fund-art")))
+      "funding: every fund card carries a drawn emblem",
+      [...schCards, ...loanCards].every((c) => Boolean(c.querySelector(".fund-cover svg.fund-emblem")))
+    );
+    check(
+      "funding: and each emblem says it is not the fund's logo",
+      [...schCards, ...loanCards].every((c) =>
+        /not the fund's logo/i.test(c.querySelector("svg.fund-emblem").getAttribute("aria-label") || "")
+      )
+    );
+    /* v34: a photograph of what the money is for, not a picture of the fund.
+       The rules that survive: the mark is still drawn, the picture is credited
+       on its face, and its alt says in words that it is stock and not the fund. */
+    const covers = [...schCards, ...loanCards];
+    check(
+      "funding: every cover carries a photograph",
+      covers.every((c) => Boolean(c.querySelector(".fund-cover img.fund-photo")))
+    );
+    check(
+      "funding: no cover asks a fund's own server for a picture",
+      covers.every((c) => /^(\.\.\/|\/)?assets\/img\/funding\//.test(c.querySelector("img.fund-photo").getAttribute("src")))
+    );
+    check(
+      "funding: every photograph names its source on the cover",
+      covers.every((c) => /^Photo: .*Pexels/.test((c.querySelector(".fund-credit") || {}).textContent || "")),
+      (covers[0].querySelector(".fund-credit") || {}).textContent
+    );
+    check(
+      "funding: every photograph says it is not the fund",
+      covers.every((c) => {
+        const img = c.querySelector("img.fund-photo");
+        return (
+          /not this fund/i.test(img.getAttribute("alt") || "") &&
+          /stock photograph/i.test(img.getAttribute("alt") || "") &&
+          /not the fund/i.test((c.querySelector(".fund-credit") || {}).textContent || "")
+        );
+      })
+    );
+    check(
+      "funding: the mark beside the picture is still drawn, never lifted",
+      covers.every(
+        (c) => c.querySelector("svg.fund-emblem") && !c.querySelector("img[src*='logo' i]")
+      )
     );
     check(
       "funding: the cover names the fund's own initials",
@@ -795,8 +864,8 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
       })()
     );
     check(
-      "funding: the covers are labelled as drawings, not logos",
-      $$(".fund-cover", w).every((c) => /not the fund's logo/.test(c.getAttribute("aria-label") || ""))
+      "funding: no fund's logo is copied anywhere on the page",
+      !$$(".fund-cover img", w).some((i) => /logo/i.test(i.getAttribute("src") || ""))
     );
     check(
       "funding: the loans are not listed twice",
@@ -1075,6 +1144,36 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     check("signup: the button comes back", !btn.disabled);
   }
 
+  /* ---------- v33: sign-up asks for the stage once and sends it ---------- */
+  {
+    const { w } = await load("signup.html", null, {});
+    check("signup: the stage is asked here", Boolean($("#suStage", w)) && $$("#suStage option", w).length >= 4);
+    /* capture what the form hands to the account layer */
+    w.eval(`
+      window.__sent = null;
+      const realSignUp = doSignUp;
+      doSignUp = async (o) => { window.__sent = o; };
+    `);
+    $("#suName", w).value = "Amina Wanjiru";
+    $("#suEmail", w).value = "amina@example.co.ke";
+    $("#suPw", w).value = "secret123";
+    $("#suConsent", w).checked = true;
+    $("#suStage", w).value = "CBC Grade 7–9";
+    $("#suBtn", w).click();
+    await new Promise((r) => setTimeout(r, 120));
+    check(
+      "signup: and it is sent with the account",
+      w.__sent && w.__sent.stage === "CBC Grade 7–9",
+      w.__sent ? JSON.stringify(w.__sent).slice(0, 120) : "nothing sent"
+    );
+    /* a tutor has no timetable, so the question is hidden for them */
+    const tutorCard = Array.from($$("#suRoles .role-card", w)).find((c) => c.dataset.role === "tutor");
+    if (tutorCard) {
+      click(w, tutorCard);
+      check("signup: a tutor is not asked for a stage", $("#suStageWrap", w).style.display === "none");
+    }
+  }
+
   /* ---------- v12: sign-up succeeds directly when confirmation is off ------ */
   {
     const { w } = await load("signup.html", null, {});
@@ -1281,11 +1380,20 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
       txt($("#gradeGrid", w)).slice(0, 120)
     );
     check("stage: names the exam", /KJSEA/.test(txt($("#quizBox", w))));
-    check("stage: six stages to pick from", $$("[data-stage]", w).length === 6, String($$("[data-stage]", w).length));
+    /* v33: the stage is not asked for again here — it was answered at sign-up
+       and is changed in one place, the profile */
+    check(
+      "stage: the quiz states the stage instead of asking for it",
+      $$("[data-stage]", w).length === 0 && /CBC Grade 7\u20139/.test(txt($("#quizBox", w)))
+    );
+    check(
+      "stage: and points at the one place it can be changed",
+      /Change stage or subjects/.test(txt($("#quizBox", w))) && /student\/profile\.html/.test($("#quizBox", w).innerHTML)
+    );
     check("stage: quiz has no errors", errs.length === 0, errs.join(" | "));
   }
   {
-    /* switching stage inside the quiz re-renders the scale */
+    /* a Form 3 learner's quiz offers A–E and never a stage picker */
     const { w } = await load("student/quiz.html", STUDENT, {
       profile: { stage: "KCSE Form 3–4", county: "Nakuru" },
       grades: {},
@@ -1294,14 +1402,18 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     });
     const kcseOpts = Array.from($$("#gradeGrid select", w)[0].options).map((o) => o.value);
     check("stage: KCSE mode offers A–E", kcseOpts.includes("A") && kcseOpts.includes("E"), kcseOpts.join(","));
-    click(w, $('[data-stage="junior"]', w));
-    const after = Array.from($$("#gradeGrid select", w)[0].options).map((o) => o.value);
-    check(
-      "stage: switching to Grade 7–9 swaps the scale",
-      after.includes("EE") && !after.includes("A"),
-      after.join(",")
-    );
-    check("stage: the choice is saved", state(w).profile.stage === "junior");
+    check("stage: and no stage buttons", $$("[data-stage]", w).length === 0, String($$("[data-stage]", w).length));
+
+    /* the same quiz, for a Grade 8 learner, reads CBC levels from the profile */
+    const { w: wj } = await load("student/quiz.html", STUDENT, {
+      profile: { stage: "CBC Grade 7–9", county: "Nakuru" },
+      grades: {},
+      answers: [],
+      qStep: 0
+    });
+    const juniorOpts = Array.from($$("#gradeGrid select", wj)[0].options).map((o) => o.value);
+    check("stage: a junior learner gets EE/ME/AE/BE", juniorOpts.includes("EE") && !juniorOpts.includes("A"), juniorOpts.join(","));
+    check("stage: reading the stage, not writing it", (state(wj).profile.stage || "") === "CBC Grade 7–9", state(wj).profile.stage);
   }
   {
     const { w } = await load("student/dashboard.html", STUDENT, {
@@ -2120,26 +2232,28 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
       /Data/.test(cardTxt) && /Local demo|Configured · local|Supabase live/.test(cardTxt),
       cardTxt.match(/Local demo|Configured · local|Supabase live/)?.[0]
     );
+    /* Edit profile is a door now, not a fold-out: a full record does not fit in
+       a 340px popover, and the learner's subject list was never in it at all. */
     click(st.w, $("#profPop [data-pp-edit]", st.w));
-    check("card: edit opens in place", Boolean($("#ppName", st.w)));
-    $("#ppName", st.w).value = "Wanjiku M.";
-    $("#ppCounty", st.w).value = "Kisumu";
-    click(st.w, $("#profPop [data-pp-save]", st.w));
-    await new Promise((r) => setTimeout(r, 250));
-    const after = state(st.w);
     check(
-      "card: the name is saved to this account's profile",
-      after.profile && after.profile.name === "Wanjiku M.",
-      after.profile && after.profile.name
+      "card: Edit profile goes to the learner's own page",
+      /student\/profile\.html$/.test(String(st.w.PF_LAST_NAV || "")),
+      String(st.w.PF_LAST_NAV)
+    );
+    check("card: and the popover closes behind it", !$("#profPop", st.w).classList.contains("show"));
+    check("card: nothing is edited inside the popover any more", !$("#ppName", st.w));
+    /* that page really carries the full record — not four fields */
+    const pf = await load("student/profile.html", STUDENT, {
+      grades: GRADES,
+      profile: { name: "Wanjiku Muthoni", county: "Nakuru", stage: "KCSE Form 3–4", phone: "0712 345 678" }
+    });
+    ["#pfName", "#pfPhone", "#pfAlt", "#pfCounty", "#pfSubjSave"].forEach((sel) =>
+      check("profile page: " + sel + " is there to edit", Boolean($(sel, pf.w)))
     );
     check(
-      "card: it stays per account",
-      after.profiles && after.profiles["demo-stu"] && after.profiles["demo-stu"].name === "Wanjiku M."
-    );
-    check("card: the top bar updates with it", /Wanjiku/.test(txt($("#userChip", st.w))), txt($("#userChip", st.w)));
-    check(
-      "card: it closes again",
-      (click(st.w, $("#profPop [data-pp-close]", st.w)), !$("#profPop", st.w).classList.contains("show"))
+      "profile page: the phone it opened with is the one on record",
+      ($("#pfPhone", pf.w).value || "").replace(/\s/g, "") === "0712345678",
+      $("#pfPhone", pf.w) && $("#pfPhone", pf.w).value
     );
 
     /* a tutor's card shows the rate, which is recorded, never charged */
@@ -2149,6 +2263,40 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     check("card: the tutor sees their rate", /KES \d+\/hr/.test(tCard), tCard.slice(0, 90));
     check("card: and that it is never charged", /never charged/.test(tCard));
     check("card: the tutor card offers a photo", Boolean($("#profPop [data-pp-photo]", tu.w)));
+    check(
+      "card: a tutor's Edit profile goes to My details",
+      (click(tu.w, $("#profPop [data-pp-edit]", tu.w)), /tutor\/details\.html$/.test(String(tu.w.PF_LAST_NAV || ""))),
+      String(tu.w.PF_LAST_NAV)
+    );
+
+    /* and My details is where a tutor changes what they teach */
+    const det = await load("tutor/details.html", TUTOR, {
+      grades: GRADES,
+      profile: { name: "Brian Otieno", county: "Nairobi", phone: "0722 000 111", altEmail: "b@example.com" }
+    });
+    ["#meName", "#mePhone", "#meAlt", "#meCounty", "#meRate", "#meBio", "#meSubjects"].forEach((sel) =>
+      check("details page: " + sel + " is there to edit", Boolean($(sel, det.w)))
+    );
+    const picks = det.w.document.querySelectorAll("#meSubjects [data-sub]");
+    check("details page: the subject list is offered", picks.length >= 8, String(picks.length));
+    const pickOne = [...picks].find((n) => !n.classList.contains("on"));
+    check("details page: some subjects start unpicked", Boolean(pickOne));
+    if (pickOne) {
+      click(det.w, pickOne);
+      const saveSub = det.w.document.querySelector("#meSave");
+      check("details page: subjects can be saved", Boolean(saveSub));
+      if (saveSub) {
+        click(det.w, saveSub);
+        await new Promise((r) => setTimeout(r, 200));
+        const st2 = state(det.w);
+        const list = (st2.profile && st2.profile.subjects) || [];
+        check(
+          "details page: the picked subject is now on the tutor's record",
+          list.includes(pickOne.dataset.sub),
+          list.join(", ")
+        );
+      }
+    }
   }
 
   /* ---------- the public header: the chip is not glued to the links ---------- */
@@ -2246,11 +2394,25 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     await new Promise((r) => setTimeout(r, 320));
     const d = w.document;
     check("live card: says Supabase live", /Supabase live/.test(d.getElementById("profPop").textContent));
-    d.querySelector("#profPop [data-pp-edit]").dispatchEvent(new w.MouseEvent("click", { bubbles: true }));
-    d.querySelector("#ppName").value = "Wanjiku M.";
-    d.querySelector("#ppCounty").value = "Nakuru";
-    d.querySelector("#profPop [data-pp-save]").dispatchEvent(new w.MouseEvent("click", { bubbles: true }));
+    /* the learner's save now lives on their own page, so that is where the live
+       write is measured: same table, same guard, one document away */
+    const pfDom = new JSDOM(inline("student/profile.html") + probe, {
+      runScripts: "dangerously",
+      pretendToBeVisual: true,
+      url: "http://localhost/student/profile.html",
+      beforeParse(x) {
+        x.localStorage.setItem("pf-session-v1", JSON.stringify(Object.assign({}, STUDENT, { token: "tkn" })));
+        x.localStorage.setItem("pf-state-v1", JSON.stringify({ grades: GRADES }));
+      }
+    });
+    const pw = pfDom.window;
+    await new Promise((r) => setTimeout(r, 320));
+    pw.document.querySelector("#pfName").value = "Wanjiku M.";
+    pw.document.querySelector("#pfCounty").value = "Nakuru";
+    pw.document.querySelector("#pfSave").dispatchEvent(new pw.MouseEvent("click", { bubbles: true }));
     await new Promise((r) => setTimeout(r, 260));
+    w.__calls.push(...pw.__calls);
+    w.document;
     const patch = w.__calls.find((c) => c.kind === "patch" && /profiles/.test(c.table));
     check(
       "live card: the save is a PATCH on this profile",
@@ -2263,6 +2425,7 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
       patch && Object.keys(patch.row).join(",")
     );
     check("live card: it never sends a role", patch && !("role" in patch.row));
+    pfDom.window.close();
     dom.window.close();
   }
 

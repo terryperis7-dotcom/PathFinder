@@ -21,7 +21,7 @@ ICONS = (ROOT / "assets/js/icons.js").read_text(encoding="utf-8")
 SPRITE_IDS = set(re.findall(r'<symbol id=\\?"([^"\\]+)', ICONS)) or set(re.findall(r'id=\\"(i-[a-z0-9-]+)\\"', ICONS))
 SHELL = (ROOT / "assets/js/shell.js").read_text(encoding="utf-8")
 KNOWN_PAGES = set(re.findall(r'"?([a-z-]+)"?:\s*"[a-z0-9/.\-]+\.html"', SHELL))
-CORE_ORDER = ["theme", "icons", "supabase-config", "data", "stages", "core", "camera", "charts", "notify", "avatar", "supabase", "safety",
+CORE_ORDER = ["theme", "icons", "supabase-config", "data", "stages", "core", "camera", "charts", "pdf", "notify", "avatar", "supabase", "safety",
               "chat", "session",
     "inbox", "onboarding", "cluster", "recommend", "motion", "locked", "shell", "auth", "profcard", "mpesa"]
 
@@ -113,7 +113,11 @@ if not m:
     problems.append(bad_global)
 else:
     listed = set(re.findall(r'"([^"]+)"', m.group(1)))
-    actual = {str(p.relative_to(ROOT)).replace("\\", "/") for p in ROOT.rglob("*.html")}
+    actual = {
+        str(p.relative_to(ROOT)).replace("\\", "/")
+        for p in ROOT.rglob("*.html")
+        if "node_modules" not in p.parts
+    }
     actual |= {str(p.relative_to(ROOT)).replace("\\", "/") for p in (ROOT / "assets/js").rglob("*.js")}
     actual |= {str(p.relative_to(ROOT)).replace("\\", "/") for p in (ROOT / "assets/css").glob("*.css")}
     missing = sorted(actual - listed)

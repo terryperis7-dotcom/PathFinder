@@ -278,7 +278,7 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     const card = txt($(w, "#sessionsBox"));
     check(
       "requested: the price is quoted, not charged",
-      /Quoted KES 500/.test(card) && /pay after the session runs/i.test(card),
+      /Quoted KES 500/.test(card) && /you pay then, and that payment opens the call/i.test(card),
       card.slice(0, 140)
     );
     check("requested: no button", !$(w, "[data-pay-start]"));

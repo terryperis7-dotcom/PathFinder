@@ -4,6 +4,14 @@
 
 with checks as (
   select
+    'statuses · a booking can be Running, Ended, Paid, Cancelled' as what,
+    (
+      select count(*) = 8
+      from unnest(enum_range(null::public.booking_status)) as e
+    ) as ok,
+    'run supabase/migrations/20261119090250_booking_status_values.sql' as fix
+  union all
+  select
     'moderation · messages go through send_message()' as what,
     exists (
       select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace

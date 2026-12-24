@@ -44,7 +44,11 @@
    supabase/functions/_shared/rules.ts. Every surface in the browser reads
    pfPhase(booking) — no other file compares a raw status string.
    ============================================================ */
-const PF_PHASES = ["Requested", "Confirmed", "Running", "Ended", "Paid", "Completed"];
+const PF_PHASES = ["Requested", "Confirmed", "Running", "Ended", "Paid", "Completed", "Refund requested", "Refunded"];
+/* How long an admin has to decide a refund. Three days is short enough that a
+   learner is not kept waiting on their own money, and long enough to actually
+   ask the tutor what happened. */
+const PF_REFUND_WINDOW_MS = 72 * 3600 * 1000;
 const PF_CLOSED = ["Declined", "Cancelled"];
 const PF_MOVES = {
   Requested: [
@@ -64,9 +68,22 @@ const PF_MOVES = {
   ],
   Ended: [
     { to: "Paid", by: "system" },
-    { to: "Completed", by: "tutor" }
+    { to: "Completed", by: "tutor" },
+    /* the learner decides at the end: sign it off, or ask for the money back */
+    { to: "Completed", by: "learner" },
+    { to: "Refund requested", by: "learner" }
   ],
-  Paid: [{ to: "Completed", by: "tutor" }],
+  Paid: [
+    { to: "Completed", by: "tutor" },
+    { to: "Refund requested", by: "learner" }
+  ],
+  "Refund requested": [
+    /* an admin resolves it, once, inside the 72 hours */
+    { to: "Refunded", by: "admin" },
+    { to: "Paid", by: "admin" },
+    { to: "Completed", by: "admin" }
+  ],
+  Refunded: [],
   Completed: [],
   Declined: [],
   Cancelled: []
@@ -79,7 +96,9 @@ const PF_PHASE_SAY = {
   Paid: "Paid.",
   Completed: "Session completed.",
   Declined: "Request declined.",
-  Cancelled: "Session cancelled."
+  Cancelled: "Session cancelled.",
+  "Refund requested": "Refund requested — an admin has three days to decide.",
+  Refunded: "Refunded."
 };
 
 /* The phase of a booking. Rows written before the phases existed carry a clock
@@ -87,6 +106,7 @@ const PF_PHASE_SAY = {
 function pfPhase(b) {
   if (!b) return "Requested";
   const s = String(b.status || "");
+  if (s === "Refund requested" || s === "Refunded") return s;
   if (PF_CLOSED.indexOf(s) !== -1) return s;
   if (s === "Paid" || s === "Completed") return s;
   /* rows written before the phases carry a paid flag instead of a status */
@@ -140,7 +160,9 @@ function pfPhaseWord(p) {
       Paid: "Paid",
       Completed: "Completed",
       Declined: "Declined",
-      Cancelled: "Cancelled"
+      Cancelled: "Cancelled",
+      "Refund requested": "Refund asked",
+      Refunded: "Refunded"
     }[p] || "Requested"
   );
 }
@@ -154,7 +176,9 @@ function pfPhaseTone(p) {
       Paid: "green",
       Completed: "green",
       Declined: "red",
-      Cancelled: "red"
+      Cancelled: "red",
+      "Refund requested": "amber",
+      Refunded: "green"
     }[p] || ""
   );
 }
@@ -230,6 +254,111 @@ function pfMove(id, to, o) {
   return true;
 }
 
+/* ============================================================
+   The end of a session: sign it, or ask for the money back
+   ------------------------------------------------------------
+   A learner who pays and then finds the tutor was not teaching has no lever in
+   most marketplaces. Here the lever is explicit: at the end they either sign
+   the session complete, or they ask for a refund and say why. The request
+   starts a 72-hour clock that the console counts down, and the money is only
+   moved by an admin decision — the browser records the request, it never
+   refunds anything itself.
+   ============================================================ */
+function pfSignComplete(id) {
+  const b = typeof id === "object" && id ? id : pfSessFind(id);
+  if (!b) return false;
+  b.signedAt = Date.now();
+  b.signedBy = "learner";
+  const phase = pfPhase(b);
+  if (phase === "Ended") pfMove(b, "Paid", { by: "system" });
+  if (pfIsPaid(b) && pfCanMove(b, "Completed", "learner")) pfMove(b, "Completed", { by: "learner" });
+  else {
+    b.status = "Completed";
+    b.completedAt = Date.now();
+  }
+  pfSessSay(b, "The learner signed the session complete.");
+  save();
+  return true;
+}
+function pfRequestRefund(id, reason) {
+  const b = typeof id === "object" && id ? id : pfSessFind(id);
+  if (!b) return { ok: false, why: "That session is not here." };
+  const phase = pfPhase(b);
+  if (phase !== "Ended" && phase !== "Paid")
+    return { ok: false, why: "A refund can only be asked for once the session has ended." };
+  const why = String(reason || "").trim();
+  if (why.length < 10) return { ok: false, why: "Say what happened — one line is enough, ten characters minimum." };
+  b.status = "Refund requested";
+  b.refundReason = why;
+  b.refundAskedAt = Date.now();
+  b.refundDueAt = Date.now() + PF_REFUND_WINDOW_MS;
+  b.refundDecision = null;
+  pfSessSay(b, "The learner asked for a refund: " + why);
+  if (typeof addNote === "function")
+    addNote({
+      to: "admin",
+      kind: "safety",
+      from: b.learner || "Learner",
+      title: "Refund asked · " + (b.subject || "Session"),
+      body: why + " — decide within 72 hours, or confirm with the tutor first.",
+      link: "admin-sessions"
+    });
+  if (typeof sb !== "undefined" && sb.live && sb.live() && sb.rpc)
+    sb.rpc("pf_request_refund", { p_booking: b.dbId || b.id, p_reason: why }).catch(() => {});
+  save();
+  return { ok: true, dueAt: b.refundDueAt };
+}
+function pfRefundRows() {
+  return (S.bookings || []).filter((b) => pfPhase(b) === "Refund requested");
+}
+function pfRefundHoursLeft(b) {
+  if (!b || !b.refundDueAt) return null;
+  return Math.max(0, Math.round((b.refundDueAt - Date.now()) / 3600000));
+}
+function pfResolveRefund(id, decision, note) {
+  const b = typeof id === "object" && id ? id : pfSessFind(id);
+  if (!b) return false;
+  const due = b.refundDueAt && Date.now() > b.refundDueAt;
+  b.refundDecision = decision;
+  b.refundDecidedAt = Date.now();
+  b.refundNote = note || "";
+  b.refundLate = !!due;
+  if (decision === "refund") {
+    b.status = "Refunded";
+    b.refundedAt = Date.now();
+    if (typeof addNote === "function")
+      addNote({
+        to: "student",
+        kind: "funding",
+        from: "PathFinder",
+        title: "Refund approved · " + (b.subject || "session"),
+        body: "The decision is recorded. The money goes back the way it came: M-Pesa reversals are issued from the server, so watch for the confirmation on the number that paid.",
+        link: "sessions"
+      });
+  } else {
+    b.status = "Paid";
+    b.paid = true;
+    if (typeof addNote === "function")
+      addNote({
+        to: "student",
+        kind: "funding",
+        from: "PathFinder",
+        title: "Refund declined · " + (b.subject || "session"),
+        body: (note ? note + " " : "") + "The tutor was paid for the session. If you disagree, reply and an admin will look again.",
+        link: "sessions"
+      });
+  }
+  pfSessSay(b, decision === "refund" ? "An admin approved the refund." : "An admin confirmed the session with the tutor.");
+  if (typeof sb !== "undefined" && sb.live && sb.live() && sb.rpc)
+    sb.rpc("pf_resolve_refund", {
+      p_booking: b.dbId || b.id,
+      p_decision: decision === "refund" ? "refund" : "pay_tutor",
+      p_note: note || ""
+    }).catch(() => {});
+  save();
+  return true;
+}
+
 /* the lengths a tutor can agree when confirming */
 const PF_SESS_CHOICES = [30, 45, 60, 90];
 const PF_SESS_MIN = 15;
@@ -296,7 +425,17 @@ function pfSessRate(b) {
    Kept in step with amountForSession() in supabase/functions/_shared/rules.ts,
    which is the copy that decides. tests/session.test.js runs both over the
    same table of cases. */
+const PF_SESSION_FEE_MIN = 100;
+const PF_SESSION_FEE_MAX = 20000;
 function pfSessFee(b) {
+  /* A tutor may agree a different fee for one particular session — a longer
+     slot, a block of two papers, a learner who cannot meet the rate. It is not a
+     hidden edit: the learner sees the figure on the session before paying, and
+     it is cleared if anybody tries to make it absurd. */
+  const agreedOne = Math.round(Number(b && b.sessionFee));
+  if (Number.isFinite(agreedOne) && agreedOne > 0 && pfPhase(b) !== "Requested") {
+    return Math.min(PF_SESSION_FEE_MAX, Math.max(PF_SESSION_FEE_MIN, agreedOne));
+  }
   /* a settled lesson has a figure both people signed; it wins over the clock */
   const pinned = Math.round(Number(b && b.agreedFee));
   if (Number.isFinite(pinned) && pinned > 0 && pfPhase(b) !== "Requested") {

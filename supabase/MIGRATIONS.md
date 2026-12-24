@@ -44,10 +44,18 @@ If you prefer to apply only what is new:
 supabase/migrations/20261119090000_moderation_and_telemetry.sql
 supabase/migrations/20261119090100_mpesa_payments.sql
 supabase/migrations/20261119090200_session_timer.sql
+supabase/migrations/20261119090250_booking_status_values.sql   ← run this one ALONE
 supabase/migrations/20261119090300_session_lifecycle.sql
 supabase/migrations/20261119090400_lesson_room.sql
 supabase/migrations/20261119090500_lesson_settlement.sql
+supabase/migrations/20261119090700_admin_roles.sql
+supabase/migrations/20261119090800_session_refunds.sql
 ```
+
+`20261119090250_booking_status_values.sql` adds values to an enum. Postgres will
+not let a value be added and used in the same transaction, and the SQL editor
+sends a file as one transaction — so paste that file on its own, press run, and
+only then carry on with the next one.
 
 Paste them into the SQL editor one after the other, **in that order**, or with the
 CLI:
@@ -120,6 +128,15 @@ The Agora secrets are not in SQL: they are edge-function secrets. See
 [`docs/LESSON.md`](../docs/LESSON.md) §3.
 
 ## 3c. What the settlement migration adds
+
+`20261119090800_session_refunds.sql` is the end of a session: the learner pays
+to open the call, sits it, then either signs it complete or asks for a refund
+within 72 hours; an admin decides between the learner and the tutor. It adds the
+two states (`Refund requested`, `Refunded`), the deadline columns, and two
+functions — `pf_request_refund()` and `pf_resolve_refund()` — that refuse a
+request before the session has ended, a tutor deciding their own case, and a
+second decision on the same session. Nothing in it moves money: it records the
+decision, and the reversal is issued by the payment provider.
 
 `20261119090500_lesson_settlement.sql` is the timed call: the clock, the
 extension, and the figure both people sign before any money moves. It runs after

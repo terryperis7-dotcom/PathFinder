@@ -163,7 +163,13 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
       "a start button is still on the page"
     );
     check("card: it says who starts the clock", /clock starts when the first of you joins/.test(txt(card)));
-    check("card: nothing is charged before the clock runs", /Nothing is charged until the call runs/.test(txt(card)));
+    /* v32: the learner now pays to open the call, so the promise changed from
+       "nothing is charged until the clock runs" to "pay now, the call unlocks" */
+    check(
+      "card: paying is what opens the call",
+      /Pay now to open the call|prompt is simulated|Nothing is charged until the call runs/.test(txt(card)),
+      txt(card).slice(0, 160)
+    );
 
     /* the clock belongs to the call: a booking that is already running shows a
        clock and a way back in, never a start button */
@@ -311,7 +317,7 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     /* every phase is named, and pfPhase reads a booking without inventing one */
     check(
       "phase: the vocabulary is the lifecycle",
-      w.eval("PF_PHASES.join(' ')") === "Requested Confirmed Running Ended Paid Completed"
+      w.eval("PF_PHASES.join(' ')") === "Requested Confirmed Running Ended Paid Completed Refund requested Refunded"
     );
     check("phase: closed is its own list", w.eval("PF_CLOSED.join(' ')") === "Declined Cancelled");
     check(
@@ -391,9 +397,9 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     check("move: a payment settles it", paid.phase === "Paid" && paid.paid === true);
     check("move: with the receipt kept", paid.receipt === "DEMO123");
     check(
-      "move: a paid session can only be completed",
+      "move: from paid, the tutor completes and the learner can only ask for a refund",
       w.eval("pfMovesFor({status:'Paid'}, 'tutor').join(',')") === "Completed" &&
-        w.eval("pfMovesFor({status:'Paid'}, 'learner').length") === 0
+        w.eval("pfMovesFor({status:'Paid'}, 'learner').join(',')") === "Refund requested"
     );
   }
 

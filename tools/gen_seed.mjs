@@ -19,7 +19,9 @@ vm.runInContext(dataSource + ";globalThis.__data={PF_INST,PF_SCH,PF_FUNDS,PF_CLU
 const { PF_INST, PF_SCH, PF_FUNDS, PF_CLUSTERS, PF_PATHS, COUNTIES } = sandbox.__data;
 
 const q = (v) => (v === null || v === undefined ? "null" : "'" + String(v).replace(/'/g, "''") + "'");
-const arr = (a) => "array[" + a.map(q).join(",") + "]";
+/* always cast: `array[]` alone is 42P18 "cannot determine type of empty array".
+   A cast costs nothing on a full array and rescues the empty ones. */
+const arr = (a) => "array[" + a.map(q).join(",") + "]::text[]";
 
 const lines = [];
 lines.push("-- ---------------------------------------------------------------");
@@ -101,7 +103,15 @@ lines.push(
   PF_PATHS.map(
     (p) =>
       "  (" +
-      [q(p.id), q(p.name), String(p.target), "to_jsonb(" + JSON.stringify(p.letters) + "::jsonb)"].join(", ") +
+      [
+        q(p.id),
+        q(p.name),
+        String(p.target),
+        /* the JSON must be a *quoted* SQL string: to_jsonb('{"I":0.55}'::jsonb).
+           Without the quotes Postgres reads the brace as a row constructor and
+           fails with 42601 syntax error at or near "{" */
+        q(JSON.stringify(p.letters)) + "::jsonb"
+      ].join(", ") +
       ")"
   ).join(",\n") + ";"
 );

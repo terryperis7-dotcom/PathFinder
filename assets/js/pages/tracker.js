@@ -110,35 +110,25 @@ function trackExamLabel() {
 function renderTracker() {
   const box = $("#trackerBox");
   if (!box) return;
-  const subs = stageSubjects();
+  const subs = mySubjects();
   const targetOpts = isCBC() ? CBC_LEVELS.map((l) => l.code) : GRADES.map((g) => g[0]);
   const rows = trackRows(subs);
   const known = rows.filter((r) => r.has);
+  const entered = rows.filter((r) => S.grades[r.s]);
   const traj = trackTrajectory();
   const mean = traj.length ? traj[traj.length - 1] : 0;
   const prevMean = traj.length > 1 ? traj[traj.length - 2] : 0;
   const delta = traj.length > 1 ? Math.round((mean - prevMean) * 10) / 10 : 0;
 
-  /* Cluster points need KCSE grades; under CBC the honest equivalent is the
-     best-seven aggregate of level points, which is a different number. */
   const agg = isKCSE() && known.length ? computeCluster(S.grades) : null;
-  /* A cluster point figure is per cluster — w = √((r/48)(t/84))×48 needs the
-     four required subjects, not the best-seven aggregate. So the headline is
-     the learner's strongest cluster, named, and never the aggregate plugged in
-     as `r` (which would score above 48 and mean nothing). */
   const clusters =
     isKCSE() && known.length ? PF_CLUSTERS.map((c) => ({ n: c.n, ...slotCluster(c.slots, S.grades) })) : [];
   const bestCluster = clusters.slice().sort((a, b) => b.weighted - a.weighted)[0] || null;
   const projected = bestCluster ? bestCluster.weighted : 0;
-  /* The same figure for the targets: fill the untargeted subjects with the grade
-     held, then read the best-seven aggregate off it. */
   const targetAgg = isKCSE() && known.length ? computeCluster(Object.assign({}, S.grades, S.targets)).t : 0;
   const maxAgg = 7 * 12;
-  const targetPts = targetAgg;
   const nowPts = agg ? agg.t : 0;
 
-  /* The bottleneck is the biggest shortfall against a target the learner set.
-     Without targets, the weakest grade held is the honest stand-in. */
   const withTarget = rows.filter((r) => r.target && r.gap > 0).sort((a, b) => b.gap - a.gap);
   const bottleneck =
     withTarget[0] ||
@@ -153,11 +143,20 @@ function renderTracker() {
   const pathway = cbePathway();
   const who = (S.profile && S.profile.name) || sessionName() || "Guest";
   const s = stage();
+  const chips = mySubjectChips();
+  const ruleCheck = isKCSE() ? kcseSubjectCheck(mySubjects()) : { ok: true, problems: [] };
 
-  /* Actions are rules over the rows, not a hand-written list: a gap produces a
-     booking, a missing assessment produces a log prompt, a missing target
-     produces a target prompt. Each one can be empty, and then it is not shown. */
+  /* ---- the three moves that matter, in the order a learner needs them ---- */
   const acts = [];
+  if (!isCBC() && !ruleCheck.ok && (S.profile.subjects || []).length)
+    acts.push({
+      icon: "i-grid",
+      tone: "rose",
+      title: "Your subject mix needs fixing",
+      body: ruleCheck.problems[0] + ".",
+      label: "Fix subjects",
+      act: "subjects"
+    });
   if (bottleneck && bottleneck.gap > 0)
     acts.push({
       icon: "i-target",
@@ -174,9 +173,10 @@ function renderTracker() {
       icon: "i-file",
       tone: "amber",
       title: `Log a score for ${unlogged[0].s}`,
-      body: `${unlogged.length} of ${subs.length} learning areas have no assessment yet, so the trend line cannot move.`,
+      body: `${unlogged.length} of your ${subs.length} subjects have no assessment yet, so the trend line cannot move.`,
       label: "Log a score",
-      act: "log"
+      act: "log",
+      subject: unlogged[0].s
     });
   const untargeted = rows.filter((r) => !r.target);
   if (untargeted.length)
@@ -184,9 +184,10 @@ function renderTracker() {
       icon: "i-compass",
       tone: "lav",
       title: `Set a target for ${untargeted[0].s}`,
-      body: `${untargeted.length} learning area${untargeted.length === 1 ? " has" : "s have"} no target, so there is nothing to measure the gap against.`,
+      body: `${untargeted.length} subject${untargeted.length === 1 ? " has" : "s have"} no target, so there is nothing to measure the gap against.`,
       label: "Pick a target",
-      act: "log"
+      act: "log",
+      subject: untargeted[0].s
     });
   if (!S.result && !pathway)
     acts.push({
@@ -199,32 +200,30 @@ function renderTracker() {
     });
   const shownActs = acts.slice(0, 3);
 
-  /* Suggested weekly split: proportional to the gap, with a small maintenance
-     share for subjects that are already on target so nothing is dropped. */
+  /* ---- study split ---- */
   const budget = S.studyHours || 8;
   const weights = rows.map((r) => ({ r, w: r.gap > 0 ? r.gap : r.target ? 0.4 : 0.2 }));
   const wSum = weights.reduce((a, x) => a + x.w, 0) || 1;
   const hours = weights
     .map((x) => ({ s: x.r.s, h: Math.round((x.w / wSum) * budget * 10) / 10, gap: x.r.gap }))
-    .sort((a, b) => b.h - a.h)
-    .slice(0, 5);
+    .sort((a, b) => b.h - a.h);
 
-  /* The last column of the trajectory table. A row with a gap offers the one
-     thing that closes it; a row on target offers the next rung up. */
-  const rowAction = (r) => {
-    if (r.has && r.gap > 0) return { label: `Book ${r.s.split(" ")[0]}`, act: "book:" + r.s };
-    /* nothing to fix from this row: the target picker is right there, so the
-       column does not repeat a button twelve times */
-    return null;
-  };
+  const rowAction = (r) => (r.has && r.gap > 0 ? { label: "Book", act: "book:" + r.s } : null);
+
+  /* the trajectory chart wants a point per logged score, labelled by date */
+  const trendPts = rows
+    .filter((r) => r.latest)
+    .map((r) => ({ label: r.s.split(" ")[0], value: r.latest.score, note: r.s }));
+  const onTarget = rows.filter((r) => r.target && r.gap <= 0).length;
 
   box.innerHTML = `
     <div class="page-head">
-      <div><span class="eyebrow">${esc(s.label)}</span><h2 class="page-title">Academic tracker</h2>
-        <p class="page-sub"><span class="chip">${isCBC() ? "CBC levels" : "KCSE grades 12–1"}</span><span class="chip">${esc(subs.length)} learning areas</span><span class="chip">${S.assessments.length} logged</span></p></div>
-      <div class="page-acts"><button class="btn btn-ghost btn-sm" id="csvExport">${ic("i-download", "sm")} Export CSV</button></div>
+      <div><span class="eyebrow">${esc(s.label)}</span><h2 class="page-title">Progress tracker</h2>
+        <p class="page-sub"><span class="chip">${isCBC() ? "CBC levels" : "KCSE grades 12–1"}</span><span class="chip">${esc(subs.length)} subject${subs.length === 1 ? "" : "s"}</span><span class="chip">${S.assessments.length} logged</span></p></div>
+      <div class="page-acts"><button class="btn btn-ghost btn-sm" id="csvExport">${ic("i-download", "sm")} Export as PDF</button></div>
     </div>
 
+    <!-- 1 · who and what they sit ------------------------------------------------ -->
     <section class="card tr-strip">
       <div class="tr-who">
         <span class="tr-av">${genAvatar(who, 52)}</span>
@@ -238,46 +237,122 @@ function renderTracker() {
         </div>
       </div>
       <div class="tr-stats">
-        <div class="tr-stat"><span>Target aggregate</span><b>${targetPts ? targetPts : "—"}<small>${targetPts ? "/" + maxAgg : "no targets"}</small></b></div>
-        <div class="tr-stat"><span>Aggregate held</span><b>${nowPts ? nowPts : "—"}<small>${nowPts ? "/" + maxAgg : "no grades"}</small></b></div>
-        <div class="tr-stat"><span>Mean score</span><b>${mean ? mean + "%" : "—"}</b></div>
+        <div class="tr-stat"><span>Subjects entered</span><b>${entered.length}<small>/${subs.length}</small></b></div>
+        <div class="tr-stat"><span>${isKCSE() ? "Best seven" : "Levels held"}</span><b>${isKCSE() ? (nowPts ? nowPts + "<small>/84</small>" : "—") : known.length + "<small> locked in</small>"}</b></div>
+        <div class="tr-stat"><span>Mean score</span><b>${mean ? mean + "<small>%</small>" : "—"}</b></div>
         <div class="tr-stat accent"><span>${esc(trackExamLabel())}</span><b>${trackDaysToExam()}<small>days · est.</small></b></div>
       </div>
     </section>
 
+    <!-- 2 · the subject bar: what this learner actually sits --------------------- -->
+    <section class="card tr-subjects">
+      <div class="sec-head">
+        <div><h3>Your subjects</h3><p class="tiny muted">Only these appear on this page, in the career check and in your aggregate. ${isKCSE() ? "Nobody sits all twelve KCSE subjects." : esc(chips.note)}</p></div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          ${isKCSE() ? `<span class="chip ${ruleCheck.ok ? "green" : "amber"}">${ruleCheck.ok ? esc(subs.length) + " subjects · valid" : "needs a fix"}</span>` : `<span class="chip">${esc(subs.length)}</span>`}
+          <button class="btn btn-line btn-sm" id="trPickSubjects">${ic("i-grid", "sm")} Edit subjects</button>
+        </div>
+      </div>
+      <div class="tr-chipset">
+        ${subs
+          .map(
+            (x) => `<span class="tr-subj${S.grades[x] ? " has" : ""}"><b>${esc(x)}</b><small>${esc(S.grades[x] ? gradeLabel(S.grades[x]) : "no grade")}</small></span>`
+          )
+          .join("")}
+      </div>
+      ${isKCSE() && !ruleCheck.ok ? `<p class="tiny tr-warnline">${ic("i-info", "sm")} ${esc(ruleCheck.problems.join(" · "))}</p>` : ""}
+    </section>
+
+    <!-- 3 · the four numbers, compact -------------------------------------------- -->
     <div class="kpi-row tr-kpis">
       <div class="card kpi">
-        <div class="kpi-lab">Aggregate mean</div>
+        <div class="kpi-lab">Average score</div>
         <div class="kpi-num">${mean ? mean.toFixed(1) + "<small>%</small>" : "—"}</div>
-        <div class="kpi-foot ${delta > 0 ? "good" : ""}">${traj.length > 1 ? `${delta >= 0 ? "+" : ""}${delta} pts against the score before it` : "The trend starts with your second score"}</div>
-        ${trackSpark(traj, "#0e7357")}
+        <div class="kpi-foot ${delta > 0 ? "good" : ""}">${traj.length > 1 ? `${delta >= 0 ? "+" : ""}${delta} on the score before it` : "starts with your second score"}</div>
       </div>
       <div class="card kpi">
-        <div class="kpi-lab">${isKCSE() ? "Strongest cluster" : "Best-seven aggregate"}</div>
-        <div class="kpi-num">${projected ? projected.toFixed(2) : agg ? agg.t : "—"}<small>${projected ? "/48" : agg ? "/84 pts" : ""}</small></div>
-        <div class="kpi-foot">${bestCluster ? `${esc(bestCluster.n)} · best seven ${agg.t}/84` : "Cluster points need KCSE grades"}</div>
-        <div class="bar" style="margin-top:10px"><i style="width:${projected ? (projected / 48) * 100 : 0}%"></i></div>
+        <div class="kpi-lab">${isKCSE() ? "Best cluster" : "On target"}</div>
+        <div class="kpi-num">${isKCSE() ? (projected ? projected.toFixed(2) + "<small>/48</small>" : "—") : onTarget + "<small>subjects</small>"}</div>
+        <div class="kpi-foot">${bestCluster ? esc(bestCluster.n) : isKCSE() ? "needs KCSE grades" : rows.filter((r) => r.target).length + " with a target"}</div>
       </div>
       <div class="card kpi ${bottleneck && bottleneck.gap > 0 ? "kpi-warn" : ""}">
-        <div class="kpi-lab">${bottleneck && bottleneck.gap > 0 ? "Bottleneck subject" : "Weakest link"}</div>
-        <div class="kpi-num" style="font-size:22px">${bottleneck ? esc(bottleneck.s) : "—"}</div>
-        <div class="kpi-foot">${
-          bottleneck
-            ? bottleneck.gap > 0
-              ? `${esc(bottleneck.nowGrade || "no grade")} now · ${esc(bottleneck.target)} target · action required`
-              : `${esc(bottleneck.nowGrade || "no grade")} — nothing below target yet`
-            : "Log a score and this fills in"
-        }</div>
-        ${bottleneck && bottleneck.gap > 0 ? `<button class="btn btn-ghost btn-sm" data-go="tutors" data-subj="${esc(bottleneck.s)}" style="margin-top:10px">${ic("i-cal", "sm")} Find a ${esc(bottleneck.s)} tutor</button>` : ""}
+        <div class="kpi-lab">${bottleneck && bottleneck.gap > 0 ? "Bottleneck" : "Weakest subject"}</div>
+        <div class="kpi-num kpi-word">${bottleneck ? esc(bottleneck.s) : "—"}</div>
+        <div class="kpi-foot">${bottleneck ? (bottleneck.gap > 0 ? `${esc(bottleneck.nowGrade || "no grade")} · ${bottleneck.gap} to ${esc(bottleneck.target)}` : `${esc(bottleneck.nowGrade || "no grade")} · nothing below target`) : "log a score"}</div>
+      </div>
+      <div class="card kpi">
+        <div class="kpi-lab">Target aggregate</div>
+        <div class="kpi-num">${isKCSE() ? (targetAgg ? targetAgg + "<small>/84</small>" : "—") : rows.filter((r) => r.target).length + "<small>/" + subs.length + "</small>"}</div>
+        <div class="kpi-foot">${isKCSE() ? "if every target is met" : "targets set"}</div>
       </div>
     </div>
 
+    <!-- 4 · the picture --------------------------------------------------------- -->
+    <div class="grid tr-visual" style="margin-top:16px;align-items:start">
+      <section class="card">
+        <div class="sec-head"><div><h3>Where each subject sits</h3><p class="tiny muted">Your grade against the target you set. The tick is the target.</p></div>
+          <span class="chip">${onTarget}/${rows.filter((r) => r.target).length || 0} on target</span></div>
+        <div class="chart">
+          ${rows
+            .slice()
+            .sort((a, b) => b.nowPts - a.nowPts)
+            .map((r) => {
+              const pct = r.nowGrade ? gradePctFor(r.nowGrade) : r.latest ? r.latest.score : 0;
+              const tgt = r.target ? gradePctFor(r.target) : 0;
+              return `<div class="chart-row"><span class="lab">${esc(r.s)}</span>
+                <div class="chart-track"><i style="width:${pct}%" class="barAnim"></i>${tgt ? `<span class="tgt" style="left:${Math.min(100, tgt)}%"></span>` : ""}</div>
+                <span class="val">${esc(r.nowGrade || "—")}</span></div>`;
+            })
+            .join("")}
+        </div>
+        ${trendPts.length > 1 ? `<div class="tr-mini"><b class="tiny muted">Latest score in each subject</b>${pfLineChart(trendPts, { max: 100, unit: "%", id: "tr-trend", series: "Latest score", alt: "Latest score per subject" })}</div>` : ""}
+      </section>
+
+      <div class="stack">
+        <section class="card">
+          <div class="sec-head"><div><h3>What to do this week</h3><p class="tiny muted">Derived from your own gaps — nothing here is bought or sponsored.</p></div>
+            ${shownActs.length ? `<span class="chip lav">${shownActs.length}</span>` : ""}</div>
+          ${
+            shownActs.length
+              ? `<div class="act-list">${shownActs
+                  .map(
+                    (a) => `<div class="act-row">
+                <span class="act-ic tone-${a.tone}">${ic(a.icon, "sm")}</span>
+                <div class="act-body"><b>${esc(a.title)}</b><p class="tiny muted">${esc(a.body)}</p></div>
+                <button class="btn btn-line btn-sm" data-act="${esc(a.act)}"${a.subject ? ` data-subj="${esc(a.subject)}"` : ""}>${esc(a.label)}</button>
+              </div>`
+                  )
+                  .join("")}</div>`
+              : `<div class="empty" style="padding:16px">${ic("i-check")}<b style="display:block;color:var(--pine3);font-family:var(--font-d);margin-bottom:4px">Nothing is behind</b>
+                <p class="small muted">Every subject you take has a target and is meeting it.</p></div>`
+          }
+        </section>
+
+        <section class="card">
+          <div class="sec-head"><div><h3>Study split</h3><p class="tiny muted">${budget} hours a week, weighted by the size of each gap.</p></div></div>
+          <div class="chart">
+            ${hours
+              .map(
+                (h) =>
+                  `<div class="chart-row"><span class="lab">${esc(h.s)}</span><div class="chart-track"><i style="width:${Math.min(100, (h.h / budget) * 100)}%" class="barAnim"></i></div><span class="val">${h.h}h</span></div>`
+              )
+              .join("")}
+          </div>
+          <div class="range-row" style="margin-top:10px">
+            <label class="flab" for="trBudget" style="margin:0">Hours a week</label>
+            <input type="range" id="trBudget" min="2" max="20" step="1" value="${budget}" aria-label="Weekly study hours">
+            <b id="trBudgetOut">${budget}h</b>
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <!-- 5 · the detail ---------------------------------------------------------- -->
     <section class="card" style="margin-top:16px">
-      <div class="sec-head"><div><h3>Subject trajectory</h3><p class="tiny muted">The last three rounds, the trend, and the gap between the grade held and the grade you want.</p></div>
-        <span class="chip">${rows.filter((r) => r.target && r.gap <= 0).length}/${rows.filter((r) => r.target).length} on target</span></div>
+      <div class="sec-head"><div><h3>Subject by subject</h3><p class="tiny muted">The last three rounds, the trend, and the gap between the grade you hold and the grade you want.</p></div></div>
       ${
         rows.length
-          ? `<div class="table-scroll"><table class="tbl tr-tbl" style="min-width:760px">
+          ? `<div class="table-scroll"><table class="tbl tr-tbl" style="min-width:720px">
         <thead><tr><th>Subject</th><th>Last three</th><th>Trend</th><th>Now</th><th>Target</th><th>Gap</th><th></th></tr></thead>
         <tbody>${rows
           .map((r) => {
@@ -297,98 +372,44 @@ function renderTracker() {
                       .join("")
                   : `<span class="tiny muted">no scores yet</span>`
               }</div></td>
-              <td><span class="tr-trend ${r.trend > 0 ? "up" : r.trend < 0 ? "down" : ""}" title="${r.trend ? (r.trend > 0 ? "+" : "") + r.trend + " points on the previous round" : "no change"}">${trendIcon}${r.trend ? " " + Math.abs(Math.round(r.trend)) : ""}</span></td>
+              <td><span class="tr-trend ${r.trend > 0 ? "up" : r.trend < 0 ? "down" : ""}">${trendIcon}${r.trend ? " " + Math.abs(Math.round(r.trend)) : ""}</span></td>
               <td><b class="tr-grade">${esc(r.nowGrade || "—")}</b></td>
               <td><select class="input tr-target" data-target="${esc(r.s)}" aria-label="Target for ${esc(r.s)}"><option value="">No target</option>
                 ${targetOpts.map((g) => `<option value="${g}"${r.target === g ? " selected" : ""}>${esc(isCBC() ? gradeLabel(g) : g)}</option>`).join("")}</select></td>
               <td>${
                 !r.target
-                  ? `<span class="chip">none</span>`
+                  ? `<span class="tiny muted">—</span>`
                   : r.gap > 0
-                    ? `<span class="chip amber">${r.gap} pt${r.gap === 1 ? "" : "s"} short</span>`
-                    : `<span class="chip green">${r.gap === 0 ? "met" : "+" + Math.abs(r.gap) + " above"}</span>`
+                    ? `<span class="chip amber">${r.gap} short</span>`
+                    : `<span class="chip green">${r.gap === 0 ? "met" : "+" + Math.abs(r.gap)}</span>`
               }</td>
               <td style="text-align:right">${a ? `<button class="btn btn-ghost btn-sm" data-row-act="${esc(a.act)}">${esc(a.label)}</button>` : `<span class="tiny muted">—</span>`}</td>
             </tr>`;
           })
           .join("")}</tbody></table></div>`
-          : `<p class="small muted">No learning areas for this stage yet.</p>`
+          : `<p class="small muted">Pick your subjects first.</p>`
       }
-      <p class="tiny muted" style="margin-top:10px">Grades are the ones you entered on the quiz; the percentages come from the assessments you log below. A target is yours, not a prediction.</p>
+      <p class="tiny muted" style="margin-top:10px">Grades are what you entered on the quiz; percentages come from the assessments you log below. A target is yours, not a prediction.</p>
     </section>
 
     <div class="grid g2" style="margin-top:16px;align-items:start">
       <section class="card">
-        <div class="sec-head"><div><h3>Recommended this month</h3><p class="tiny muted">Derived from the gaps above — nothing here is bought or sponsored.</p></div>
-          ${shownActs.length ? `<span class="chip lav">${shownActs.length} move${shownActs.length === 1 ? "" : "s"}</span>` : ""}</div>
-        ${
-          shownActs.length
-            ? `<div class="act-list">${shownActs
-                .map(
-                  (a) => `<div class="act-row">
-              <span class="act-ic tone-${a.tone}">${ic(a.icon, "sm")}</span>
-              <div class="act-body"><b>${esc(a.title)}</b><p class="tiny muted">${esc(a.body)}</p></div>
-              <button class="btn btn-line btn-sm" data-act="${esc(a.act)}"${a.subject ? ` data-subj="${esc(a.subject)}"` : ""}>${esc(a.label)}</button>
-            </div>`
-                )
-                .join("")}</div>`
-            : `<div class="empty" style="padding:18px">${ic("i-check")}<b style="display:block;color:var(--pine3);font-family:var(--font-d);margin-bottom:4px">Nothing is behind</b>
-              <p class="small muted">Every learning area you entered has a target and is meeting it. Add a stretch target to keep moving.</p></div>`
-        }
-      </section>
-
-      <div class="stack">
-        <section class="card">
-          <div class="sec-head"><div><h3>Suggested study split</h3><p class="tiny muted">${budget} hours a week, weighted by the size of each gap.</p></div></div>
-          <div class="chart">
-            ${hours
-              .map(
-                (h) =>
-                  `<div class="chart-row"><span class="lab">${esc(h.s)}</span><div class="chart-track"><i style="width:${Math.min(100, (h.h / budget) * 100)}%"></i></div><span class="val">${h.h}h</span></div>`
-              )
-              .join("")}
-          </div>
-          <p class="tiny muted" style="margin-top:10px">A suggestion from your own gaps, not a timetable. Change the weekly budget and the split follows.</p>
-          <div class="range-row" style="margin-top:10px">
-            <label class="flab" for="trBudget" style="margin:0">Hours a week</label>
-            <input type="range" id="trBudget" min="2" max="20" step="1" value="${budget}" aria-label="Weekly study hours">
-            <b id="trBudgetOut">${budget}h</b>
-          </div>
-        </section>
-
-        <section class="card">
-          <div class="sec-head"><div><h3>Share with a guardian</h3><p class="tiny muted">A plain summary of this page — the figures, no chat, no contact details.</p></div></div>
-          <label class="rule-row" style="border:0;padding:0 0 10px">
-            <div><b>Keep the summary shareable</b><span class="tiny muted">Remembered on this device only.</span></div>
-            <input type="checkbox" id="trShareGuard"${S.shareGuardian ? " checked" : ""} aria-label="Keep the summary shareable">
-          </label>
-          <div style="display:flex;gap:8px;flex-wrap:wrap">
-            <button class="btn btn-line btn-sm" id="trSaveSummary">${ic("i-download", "sm")} Save summary</button>
-            <button class="btn btn-ghost btn-sm" id="trCopySummary">${ic("i-file", "sm")} Copy</button>
-          </div>
-          <p class="tiny muted" style="margin-top:10px">This build has no SMS gateway, so nothing is sent anywhere. You hand the file over yourself.</p>
-        </section>
-      </div>
-    </div>
-
-    <div class="grid g2" style="margin-top:16px;align-items:start">
-      <section class="card">
         <div class="sec-head"><div><h3>Log an assessment</h3><p class="tiny muted">A mock, a CAT, an end-term paper or an SBA task.</p></div></div>
-        <label class="flab" for="asSubj">Learning area</label>
+        <label class="flab" for="asSubj">Subject</label>
         <select class="input" id="asSubj">${subs.map((x) => `<option>${esc(x)}</option>`).join("")}</select>
         <div class="grid g2" style="margin-top:12px;gap:12px">
           <div><label class="flab" for="asScore">Score (%)</label><input class="input" id="asScore" type="number" min="0" max="100" inputmode="numeric" placeholder="e.g. 68"></div>
           <div><label class="flab" for="asDate">Date</label><input class="input" id="asDate" type="text" inputmode="numeric" maxlength="10" placeholder="dd/mm/yyyy" value="${pfDateFromISO(new Date().toISOString().slice(0, 10))}"></div>
         </div>
         <button class="btn btn-lime btn-block" id="asAdd" style="margin-top:14px">${ic("i-spark", "sm")} Log assessment</button>
-        <p class="tiny muted" style="margin-top:10px">Scores feed the trend line and the mean on this page. They never leave this device unless you export them.</p>
+        <p class="tiny muted" style="margin-top:10px">Scores feed the trend line and the average on this page. They stay on this device unless you export them.</p>
       </section>
 
       <section class="card">
-        <div class="sec-head"><div><h3>Assessment log</h3><p class="tiny muted">Newest first. Delete a row with the ✕.</p></div></div>
+        <div class="sec-head"><div><h3>Assessment log</h3><p class="tiny muted">Newest first.</p></div></div>
         ${
           S.assessments.length
-            ? `<div class="table-scroll" style="max-height:420px"><table class="tbl" style="min-width:420px"><thead><tr><th>Date</th><th>Learning area</th><th style="text-align:right">Score</th><th>vs target</th><th></th></tr></thead><tbody>
+            ? `<div class="table-scroll" style="max-height:400px"><table class="tbl" style="min-width:420px"><thead><tr><th>Date</th><th>Subject</th><th style="text-align:right">Score</th><th>vs target</th><th></th></tr></thead><tbody>
             ${[...S.assessments]
               .sort((a, b) => b.ts - a.ts)
               .map((a) => {
@@ -403,12 +424,107 @@ function renderTracker() {
               .join("")}
           </tbody></table></div>`
             : `<div class="empty" style="padding:18px">${ic("i-file")}<b style="display:block;color:var(--pine3);font-family:var(--font-d);margin-bottom:4px">No assessments yet</b>
-              <p class="small muted">Log your first score on the left and the trend line, mean and bottleneck all fill in.</p></div>`
+              <p class="small muted">Log your first score on the left and the trend, average and bottleneck all fill in.</p></div>`
         }
       </section>
-    </div>`;
+    </div>
+
+    <section class="card" style="margin-top:16px">
+      <div class="sec-head"><div><h3>Share with a guardian</h3><p class="tiny muted">A plain summary of this page — the figures, no chat, no contact details.</p></div></div>
+      <div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap;justify-content:space-between">
+        <label class="rule-row" style="border:0;padding:0;margin:0">
+          <div><b>Keep the summary shareable</b><span class="tiny muted">Remembered on this device only.</span></div>
+          <input type="checkbox" id="trShareGuard"${S.shareGuardian ? " checked" : ""} aria-label="Keep the summary shareable">
+        </label>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="btn btn-line btn-sm" id="trSaveSummary">${ic("i-download", "sm")} Save summary</button>
+          <button class="btn btn-ghost btn-sm" id="trCopySummary">${ic("i-file", "sm")} Copy</button>
+        </div>
+      </div>
+    </section>`;
 
   wireTracker(box, subs, rows);
+  wireSubjectPicker(box);
+}
+
+/* ============================================================
+   The subject picker.
+   A learner chooses what they sit, the page follows, and the rules are stated
+   in the same words a teacher would use. On CBC the pathway decides the
+   electives, so the sheet explains that instead of pretending to offer a choice
+   that does not exist.
+   ============================================================ */
+function wireSubjectPicker(box) {
+  const openBtn = $("#trPickSubjects", box);
+  if (!openBtn) return;
+  openBtn.addEventListener("click", () => {
+    const s = stage();
+    if (!isKCSE()) {
+      openModal(
+        `<div class="modal-head"><h3>Your subjects</h3><button class="btn btn-ghost btn-sm" data-close>${ic("i-x", "sm")}</button></div>
+         <p class="small muted">${s.id === "senior" ? "Senior school is four core learning areas plus three electives from your pathway. Change the pathway on your profile and the electives change with it." : "This stage has one fixed list of learning areas set by the Ministry, so there is nothing to choose here."}</p>
+         <div class="tr-chipset" style="margin-top:12px">${mySubjects().map((x) => `<span class="tr-subj has"><b>${esc(x)}</b></span>`).join("")}</div>
+         <div style="display:flex;gap:8px;margin-top:16px"><button class="btn btn-line" data-close>${ic("i-check", "sm")} Got it</button>
+         ${s.id === "senior" ? `<button class="btn btn-ghost" data-nav="profile">Change pathway</button>` : ""}</div>`
+      );
+      $$("#modalBox [data-close]").forEach((b) => b.addEventListener("click", closeModal));
+      return;
+    }
+    const current = mySubjects();
+    const draft = new Set(current);
+    const sheet = () => {
+      const check = kcseSubjectCheck([...draft]);
+      return `<div class="modal-head"><h3>Which subjects do you sit?</h3><button class="btn btn-ghost btn-sm" data-close>${ic("i-x", "sm")}</button></div>
+        <p class="small muted">KCSE candidates sit eight or nine subjects. Group 1 is compulsory, you need at least two sciences and at least one humanities or business subject. Everything else is your choice — pick only what appears on your exam entry.</p>
+        ${KCSE_GROUPS.map(
+          (g) => `<div class="subjgroup"><b class="subjgroup-h">${esc(g.label)}</b>
+            ${g.note ? `<span class="tiny muted" style="display:block;margin:-2px 0 8px">${esc(g.note)}</span>` : ""}
+            <div class="subjgrid">${g.subs
+              .map((x) => {
+                const on = draft.has(x) || g.locked;
+                return `<button type="button" class="subjpick${on ? " on" : ""}${g.locked ? " locked" : ""}" data-subj="${esc(x)}"${g.locked ? " disabled aria-disabled=\"true\"" : ""}>${g.locked ? ic("i-lock", "sm") : ""}<span>${esc(x)}</span></button>`;
+              })
+              .join("")}</div></div>`
+        ).join("")}
+        <div class="subjfoot">
+          <span class="chip ${check.ok ? "green" : "amber"}">${check.count} chosen</span>
+          ${check.ok ? `<span class="tiny muted">That is a valid KCSE entry.</span>` : `<span class="tiny muted">${esc(check.problems[0])}</span>`}
+        </div>
+        <div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap">
+          <button class="btn btn-lime" id="subjSave"${check.ok ? "" : " disabled"}>${ic("i-check", "sm")} Save my subjects</button>
+          <button class="btn btn-ghost" data-close>Cancel</button>
+        </div>`;
+    };
+    const paint = () => {
+      openModal(sheet());
+      $$("#modalBox [data-close]").forEach((b) => b.addEventListener("click", closeModal));
+      $$("#modalBox [data-subj]").forEach((b) =>
+        b.addEventListener("click", () => {
+          const v = b.dataset.subj;
+          if (draft.has(v)) draft.delete(v);
+          else draft.add(v);
+          KCSE_CORE.forEach((c) => draft.add(c));
+          paint();
+        })
+      );
+      const save = $("#subjSave");
+      if (save)
+        save.addEventListener("click", () => {
+          const list = allKcseSubjects().filter((x) => draft.has(x));
+          const res = pfSaveProfile({ subjects: list });
+          /* grades for a subject that is no longer taken must not linger and
+             quietly count in the aggregate */
+          Object.keys(S.grades || {}).forEach((k) => {
+            if (!list.includes(k)) delete S.grades[k];
+          });
+          save();
+          closeModal();
+          renderTracker();
+          toast(res.ok ? "Subjects saved — this page now follows them" : "Subjects saved, but the device refused to store them", "i-check", !res.ok);
+        });
+    };
+    paint();
+  });
 }
 
 /* ---------- wiring ---------- */
@@ -559,12 +675,28 @@ function wireTracker(box, subs, rows) {
       renderTracker();
     })
   );
+  /* A learner's record, as a document they can hand over: the grades sheet
+     first, then the assessment log with the target beside each score. */
   $("#csvExport", box).addEventListener("click", () => {
-    const table = [
-      ["date", "subject", "score", "target"],
-      ...S.assessments.map((a) => [a.date, a.subj, a.score, S.targets[a.subj] || ""])
-    ];
-    if (saveFile("pathfinder-tracker.csv", toCSV(table))) toast("CSV exported", "i-download");
+    const entries = Object.entries(S.grades || {});
+    const logs = (S.assessments || []).slice().sort((a, b) => String(b.date).localeCompare(String(a.date)));
+    const mean = logs.length ? (logs.reduce((n, a) => n + Number(a.score || 0), 0) / logs.length).toFixed(1) : "—";
+    return pfExportPDF({
+      title: "My academic record",
+      subtitle: ((S.profile && S.profile.name) || (SESSION && SESSION.name) || "Learner") + " · " + ((stage() || {}).label || ""),
+      chips: [entries.length + " subjects", logs.length + " logged assessments"],
+      sections: [
+        { type: "kpis", items: [
+          { value: String(entries.length), label: "subjects" },
+          { value: mean + "%", label: "average logged" },
+          { value: String(logs.length), label: "assessments" }
+        ] },
+        { type: "table", heading: "Grades", head: ["Subject", "Grade", "Target"], rows: entries.map(([k, v]) => [k, v, (S.targets || {})[k] || "—"]), empty: "No grades entered yet." },
+        { type: "table", heading: "Assessment log", head: ["Date", "Subject", "Score", "Target"], rows: logs.map((a) => [a.date, a.subj, a.score, (S.targets || {})[a.subj] || "—"]), align: ["", "", "num", ""], empty: "Nothing logged yet." }
+      ],
+      note: "Grades and scores in this document are the ones you entered on this device. Your school's official results are the record that counts for placement.",
+      sign: true
+    });
   });
 }
 

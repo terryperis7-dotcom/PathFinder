@@ -362,7 +362,7 @@ function inboxHTML() {
   return `<div class="ms-wrap" id="msWrap">
       <section class="ms-list" aria-label="Conversations">
         <header class="ms-list-head">
-          <div><b>Messages</b><span class="ms-list-sub">${msListSub()}</span></div>
+          <div><h1 class="ms-h1">Messages</h1><span class="ms-list-sub">${msListSub()}</span></div>
         </header>
         <label class="ms-search">${ic("i-search", "sm")}<input id="msSearch" placeholder="Search a person or a subject" aria-label="Search conversations" autocomplete="off"></label>
         <div class="ms-rows" id="msRows">${

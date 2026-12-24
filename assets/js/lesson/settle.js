@@ -259,6 +259,23 @@ function settlePaintClock() {
   if (value) value.textContent = text;
   if (label) label.textContent = note;
   el.dataset.state = state;
+
+  /* the same reading, over the picture: this is the one people look at */
+  const big = document.getElementById("stageClock");
+  if (big) {
+    const bv = document.getElementById("stageClockValue");
+    const bl = document.getElementById("stageClockLabel");
+    const bar = document.getElementById("stageClockBar");
+    if (bv) bv.textContent = text;
+    if (bl) bl.textContent = note;
+    if (big.dataset.state !== state) big.dataset.state = state;
+    if (bar) {
+      const total = Math.max(1, (Settle.endsAt || 0) - (Settle.startedAt || 0));
+      const left = Math.max(0, (Settle.endsAt || 0) - settleNow());
+      const used = Settle.startedAt ? Math.min(100, Math.max(0, Math.round((1 - left / total) * 100))) : 0;
+      bar.style.width = used + "%";
+    }
+  }
 }
 
 function settleTimeUp() {

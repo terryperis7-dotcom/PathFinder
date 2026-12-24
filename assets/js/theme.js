@@ -41,21 +41,20 @@
     }
   }
 
-  function phonePrefersDark() {
-    return !!(window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
-  }
-
+  /* The site opens light. Always. A dark page on first load reads as "broken"
+     to a learner in a bright classroom or a cyber café, and the phone's own
+     setting is often inherited from a game or a video app. Somebody who wants
+     dark taps the switch once and it is remembered under pf-theme-v1. */
   function resolve(choice) {
-    if (choice === "light" || choice === "dark") return choice;
-    return phonePrefersDark() ? "dark" : "light";
+    return choice === "dark" ? "dark" : "light";
   }
 
   function apply(choice) {
     var now = resolve(choice);
-    /* "system" is the absence of a decision, and the stylesheet reads it that
-       way: with no attribute, the phone's own setting wins */
-    if (choice === "system") root.removeAttribute("data-theme");
-    else root.setAttribute("data-theme", now);
+    /* One attribute, always written. No "follow the phone" state is left, so
+       the first paint and the hundredth are the same colour. */
+    root.setAttribute("data-theme", now);
+    root.setAttribute("data-theme-default", "light");
     root.style.colorScheme = now;
     var meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute("content", now === "dark" ? META_DARK : META_LIGHT);
@@ -105,23 +104,6 @@
       t = t.parentNode;
     }
   });
-
-  /* a phone that switches itself at sunset should carry the page with it */
-  if (window.matchMedia) {
-    try {
-      var mq = window.matchMedia("(prefers-color-scheme: dark)");
-      var onChange = function () {
-        if (read() === "system") {
-          apply("system");
-          paint();
-        }
-      };
-      if (mq.addEventListener) mq.addEventListener("change", onChange);
-      else if (mq.addListener) mq.addListener(onChange);
-    } catch (e) {
-      /* old browsers simply keep the theme they painted with */
-    }
-  }
 
   apply(read());
   if (document.readyState === "loading") {

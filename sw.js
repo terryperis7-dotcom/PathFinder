@@ -13,7 +13,7 @@
 
    Bump CACHE_VERSION whenever you ship changed assets. */
 
-const CACHE_VERSION = "pf-v1.28.2";
+const CACHE_VERSION = "pf-v1.30.0";
 const OFFLINE_PAGE = "index.html";
 
 const PRECACHE = [
@@ -52,6 +52,7 @@ const PRECACHE = [
   "student/welcome.html",
   "tutor/dashboard.html",
   "tutor/messages.html",
+  "tutor/details.html",
   "tutor/profile.html",
   "tutor/schedule.html",
   "tutor/sessions.html",
@@ -85,6 +86,7 @@ const PRECACHE = [
   "assets/img/inst/maseno.jpg",
   "assets/img/inst/strathmore.jpg",
   "assets/js/charts.js",
+  "assets/js/pdf.js",
   "assets/js/chat.js",
   "assets/js/session.js",
   "assets/js/cluster.js",

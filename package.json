@@ -17,6 +17,7 @@
     "test:ui": "node tests/ui.test.js",
     "test:roles": "node tests/roles.test.js",
     "test:sql": "python3 tools/check_sql.py",
+    "test:db": "./tools/sql_harness/run.sh",
     "format": "prettier --write \"assets/js/**/*.js\" \"assets/css/*.css\" \"tests/*.js\" \"tools/*.js\" \"*.html\" \"student/*.html\" \"tutor/*.html\" \"admin/*.html\" \"legal/*.html\" \"lesson/*.html\"",
     "test:clicks": "node tools/click_check.js",
     "test:onboarding": "node tests/onboarding.test.js",

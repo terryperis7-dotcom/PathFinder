@@ -2,11 +2,25 @@
 let suRole = new URLSearchParams(location.search).get("role") || "student";
 if ($("#suCounty"))
   $("#suCounty").innerHTML = COUNTIES.map((c) => `<option${c === "Nairobi" ? " selected" : ""}>${c}</option>`).join("");
+if ($("#suStage"))
+  $("#suStage").innerHTML = PF_STAGES.map(
+    (x) => `<option value="${esc(x.label)}"${x.id === "kcse-senior" ? " selected" : ""}>${esc(x.label)}</option>`
+  ).join("");
+/* the stage is only a question for a learner: a tutor and an admin have no
+   timetable, and asking them to pick "CBC Grade 6" was nonsense */
+const syncStageField = () => {
+  const wrap = $("#suStageWrap");
+  const hint = $("#suStageHint");
+  if (wrap) wrap.style.display = suRole === "student" ? "" : "none";
+  if (hint) hint.style.display = suRole === "student" ? "" : "none";
+};
+syncStageField();
 $$("#suRoles .role-card").forEach((b) => {
   b.classList.toggle("sel", b.dataset.role === suRole);
   b.addEventListener("click", () => {
     suRole = b.dataset.role;
     $$("#suRoles .role-card").forEach((x) => x.classList.toggle("sel", x === b));
+    syncStageField();
   });
 });
 $("#suBtn").addEventListener("click", async () => {
@@ -15,7 +29,8 @@ $("#suBtn").addEventListener("click", async () => {
   const name = $("#suName").value.trim(),
     email = $("#suEmail").value.trim(),
     pw = $("#suPw").value,
-    county = $("#suCounty").value;
+    county = $("#suCounty").value,
+    stage = $("#suStage") && suRole === "student" ? $("#suStage").value : "";
   if (!name) {
     err.textContent = "Enter your full name.";
     err.style.display = "block";
@@ -38,7 +53,7 @@ $("#suBtn").addEventListener("click", async () => {
   }
   $("#suBtn").disabled = true;
   try {
-    await doSignUp({ name, email, pw, role: suRole, county });
+    await doSignUp({ name, email, pw, role: suRole, county, stage });
     toast("Account created — karibu!", "i-check");
     /* new accounts always start with the safety check */
     if (typeof onbDone === "function" && !onbDone() && suRole !== "admin") {

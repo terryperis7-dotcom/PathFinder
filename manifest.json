@@ -6,7 +6,7 @@
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait-primary",
-  "background_color": "#faf7ff",
+  "background_color": "#f6f5f1",
   "theme_color": "#0e7357",
   "lang": "en-KE",
   "categories": ["education", "productivity"],

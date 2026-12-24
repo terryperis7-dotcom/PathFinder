@@ -109,8 +109,17 @@
               </div>
               <label class="flab" for="suName">Full name</label>
               <input class="input" id="suName" autocomplete="name" placeholder="e.g. Wanjiku Muthoni" />
-              <label class="flab" for="suCounty" style="margin-top: 14px">County</label>
-              <select class="input" id="suCounty"></select>
+              <div class="su-two">
+                <div>
+                  <label class="flab" for="suCounty" style="margin-top: 14px">County</label>
+                  <select class="input" id="suCounty"></select>
+                </div>
+                <div id="suStageWrap">
+                  <label class="flab" for="suStage" style="margin-top: 14px">Stage</label>
+                  <select class="input" id="suStage"></select>
+                </div>
+              </div>
+              <p class="tiny muted" id="suStageHint" style="margin-top:4px">Asked once. It sets your subjects and grading everywhere else — change it in your profile any time.</p>
               <label class="flab" for="suEmail" style="margin-top: 14px">Email</label>
               <input
                 class="input"
@@ -214,6 +223,7 @@
     <script src="assets/js/core.js"></script>
     <script src="assets/js/camera.js"></script>
     <script src="./assets/js/charts.js"></script>
+    <script src="./assets/js/pdf.js"></script>
     <script src="./assets/js/notify.js"></script>
     <script src="assets/js/avatar.js"></script>
     <script src="assets/js/supabase.js"></script>

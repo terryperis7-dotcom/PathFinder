@@ -29,23 +29,6 @@ function bandCardHTML(b, i) {
   </article>`;
 }
 
-/* ---------- the five bands as one comparison ---------- */
-function fundTableHTML() {
-  return `<div class="table-scroll"><table class="tbl" style="min-width:620px">
-    <thead><tr><th>Band</th><th>Who it is for</th><th>Scholarship</th><th>Loan</th><th>What it means</th></tr></thead>
-    <tbody>${PF_FUNDS.map((b, i) => {
-      const pct = bandSplitPct(b.split);
-      return `<tr>
-        <td><b style="font-family:var(--font-d);color:var(--pine3)">B${i + 1}</b></td>
-        <td>${esc(b.tag)}</td>
-        <td><span class="chip ${pct >= 50 ? "green" : ""}">${pct}%</span></td>
-        <td><span class="chip ${100 - pct >= 50 ? "amber" : ""}">${100 - pct}%</span></td>
-        <td class="small muted">${esc(b.d)}</td>
-      </tr>`;
-    }).join("")}</tbody></table></div>
-    <p class="tiny muted" style="margin-top:10px">The band is set by HEF from the household data you submit, not chosen by you. The percentages are indicative and the actual split is published each cycle.</p>`;
-}
-
 /* ---------- the fee and upkeep simulator ---------- */
 function fundCalcHTML() {
   const band = S.hefBand || 3;
@@ -295,6 +278,108 @@ function fundKind(s) {
   if (/cdf|county|bursar/.test(n)) return "county";
   return "grant";
 }
+/* ---------- the covers ----------
+   These used to be stock photographs of students. They were the wrong picture on
+   every card: a photograph of somebody else's lecture hall is not a picture of
+   the Mastercard Foundation Scholars Program, and dressing ten funds in the same
+   eight photographs made them look interchangeable. A fund's real logo cannot be
+   used either — that is somebody's trademark.
+
+   So each cover is drawn here, in SVG, from nothing: a mark of our own in the
+   fund's own tone, carrying the fund's initials, with a small motif for what the
+   money is for (a cap, a book, a workshop gear, a roof). It says on its face
+   that it is a drawn mark and not the fund's logo, and there is no photograph to
+   credit because there is no photograph. */
+function fundMotif(kind) {
+  if (kind === "tvet")
+    return `<path d="M6 20h20v3H6zM9 8l3-3 3 3 3-3 3 3-2 3v6H11v-6z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>`;
+  if (kind === "loan")
+    return `<path d="M5 8h13a3 3 0 0 1 3 3v9H8a3 3 0 0 1-3-3z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M21 11h3v6h-3" fill="none" stroke="currentColor" stroke-width="1.7"/>`;
+  if (kind === "county")
+    return `<path d="M4 20l8-13 8 13z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M12 20v-5" fill="none" stroke="currentColor" stroke-width="1.7"/>`;
+  return `<path d="M12 5l9 4-9 4-9-4z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M7 11v4c0 1.7 2.2 3 5 3s5-1.3 5-3v-4" fill="none" stroke="currentColor" stroke-width="1.7"/>`;
+}
+function fundEmblemHTML(kind) {
+  return `<svg class="fund-emblem" viewBox="0 0 64 64" role="img" aria-label="A drawn illustration of what this money is for — not the fund's logo">
+    <circle cx="32" cy="32" r="30" fill="rgba(255,255,255,.16)"/>
+    <circle cx="32" cy="32" r="30" fill="none" stroke="rgba(255,255,255,.55)" stroke-width="1.4"/>
+    <circle cx="32" cy="32" r="24" fill="none" stroke="rgba(255,255,255,.4)" stroke-width="1" stroke-dasharray="2 3"/>
+    <g transform="translate(20 20) scale(1)" style="color:#fff">${fundMotif(kind)}</g>
+  </svg>`;
+}
+
+/* ---------- photographs on the fund cards ----------
+   Every card used to be a drawn wash. A colour and a set of initials says what a
+   fund is called; it says nothing about what the money is for. These are real
+   photographs, chosen for the thing the card is about — a graduation gate, a
+   class, a bench — and each one carries its own credit line on the picture and
+   an alt that states the obvious: it is a stock photograph, it is not the fund,
+   and this app has no relationship with whoever is in the frame.
+
+   The fund's own logo is never reproduced: the mark on every card stays a drawn
+   emblem plus the fund's initials, on top of the photograph. */
+const FUND_PHOTOS = {
+  graduates: {
+    src: "assets/img/funding/graduates-meru.jpg",
+    alt: "Photograph: two graduates in cap and gown outside the gate of Meru University of Science and Technology, Kenya. A stock photograph — not this fund, and not connected to it.",
+    credit: "Photo: JEIMEDIA / Pexels",
+    /* the gate sign is the only honest proof of which campus this is, so this
+       one is framed to keep it in shot */
+    pos: "center 18%"
+  },
+  graduate: {
+    src: "assets/img/funding/graduate-kenya.jpg",
+    alt: "Photograph: a graduate in gown and cap outdoors on graduation day, Kenya. A stock photograph — not this fund, and not connected to it.",
+    credit: "Photo: Martin Kirigua / Pexels",
+    pos: "center 22%"
+  },
+  campus: {
+    src: "assets/img/funding/campus-students.jpg",
+    alt: "Photograph: students walking and talking on a university campus. A stock photograph — not this fund, and not connected to it.",
+    credit: "Photo: Pexels"
+  },
+  classroom: {
+    src: "assets/img/funding/classroom.jpg",
+    alt: "Photograph: students concentrating in a classroom. A stock photograph — not this fund, and not connected to it.",
+    credit: "Photo: Tosin Olowoleni / Pexels"
+  },
+  library: {
+    src: "assets/img/funding/library-study.jpg",
+    alt: "Photograph: students reading at a table in a library. A stock photograph — not this fund, and not connected to it.",
+    credit: "Photo: Peter Chikubula / Pexels"
+  },
+  study: {
+    src: "assets/img/funding/study-group.jpg",
+    alt: "Photograph: two students studying together from a laptop and notes. A stock photograph — not this fund, and not connected to it.",
+    credit: "Photo: Pexels"
+  },
+  bench: {
+    src: "assets/img/funding/tvet-carpenter.jpg",
+    alt: "Photograph: a young trainee planing a piece of timber at a workbench. A stock photograph — not this fund, and not connected to it.",
+    credit: "Photo: Safari Consoler / Pexels"
+  },
+  workshop: {
+    src: "assets/img/funding/tvet-bicycle.jpg",
+    alt: "Photograph: a mechanic working on a bicycle wheel in a small workshop. A stock photograph — not this fund, and not connected to it.",
+    credit: "Photo: Illustrate Digital UG / Pexels"
+  }
+};
+
+/* which photograph belongs to which card: by kind first, then by the fund's own
+   name where that name says something about the photo (a TVET loan gets a bench,
+   a merit award gets a graduation). Nothing is random. */
+function fundPhotoFor(s, kind, h) {
+  const name = String((s && s.name) || "");
+  if (/tvet|technical|vocational/i.test(name) || kind === "tvet")
+    return h % 2 ? FUND_PHOTOS.bench : FUND_PHOTOS.workshop;
+  if (/merit|excellence|scholarship|award|trust|foundation|bursary/i.test(name))
+    return [FUND_PHOTOS.graduates, FUND_PHOTOS.graduate, FUND_PHOTOS.library, FUND_PHOTOS.study][h % 4];
+  if (/county|ward|constituency|cdf/i.test(name)) return h % 2 ? FUND_PHOTOS.study : FUND_PHOTOS.campus;
+  if (kind === "loan") return h % 2 ? FUND_PHOTOS.campus : FUND_PHOTOS.classroom;
+  if (kind === "county") return h % 2 ? FUND_PHOTOS.library : FUND_PHOTOS.study;
+  return [FUND_PHOTOS.graduates, FUND_PHOTOS.library, FUND_PHOTOS.study, FUND_PHOTOS.graduate][h % 4];
+}
+
 function fundCoverHTML(s, opts) {
   const o = opts || {};
   const { h } = fundKey(s);
@@ -303,17 +388,17 @@ function fundCoverHTML(s, opts) {
   const initials = fundInitials(s);
   const tag =
     o.tag || (kind === "loan" ? "Loan" : kind === "tvet" ? "Loan" : kind === "county" ? "Bursary" : "Scholarship");
-  return `<div class="fund-cover" style="--c1:${c1};--c2:${c2}" role="img" aria-label="Illustration of a funding award for ${esc(
-    s.name
-  )} — a drawn emblem, not the fund's logo">
-    <svg class="fund-art" viewBox="0 0 320 110" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false">
-      <circle cx="272" cy="18" r="46" fill="rgba(255,255,255,.07)"/>
-      <circle cx="52" cy="104" r="58" fill="rgba(255,255,255,.06)"/>
-      <path d="M0 92 Q 80 74 160 92 T 320 86 V110 H0Z" fill="rgba(0,0,0,.18)"/>
-      ${fundEmblem(kind, h, o.i)}
-    </svg>
+  const photo = fundPhotoFor(s, kind, Number.isFinite(o.i) ? o.i : h);
+  const root = typeof PF_ROOT === "string" ? PF_ROOT : "../";
+  return `<div class="fund-cover has-emblem has-photo" style="--c1:${c1};--c2:${c2}">
+    <img class="fund-photo" src="${root}${photo.src}" alt="${esc(photo.alt)}"${
+      photo.pos ? ` style="object-position:${photo.pos}"` : ""
+    } loading="lazy" decoding="async">
+    <span class="fund-scrim" aria-hidden="true"></span>
+    <span class="fund-seal">${fundEmblemHTML(kind)}</span>
     <span class="fund-mark">${esc(initials)}</span>
     <span class="fund-tag">${esc(tag)}</span>
+    <span class="fund-credit">${esc(photo.credit)} · not the fund</span>
   </div>`;
 }
 
@@ -356,8 +441,6 @@ function initFunding() {
   const loans = $("#loanList");
   if (loans && typeof PF_LOANS !== "undefined") loans.innerHTML = PF_LOANS.map(loanCardHTML).join("");
 
-  const table = $("#fundTable");
-  if (table) table.innerHTML = fundTableHTML();
   const calc = $("#fundCalc");
   if (calc) {
     calc.innerHTML = fundCalcHTML();

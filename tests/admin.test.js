@@ -113,6 +113,7 @@ const $$ = (a, b) => {
   const [w, sel] = pick(a, b);
   return Array.from(w.document.querySelectorAll(sel));
 };
+const fire = (w, el) => el && el.dispatchEvent(new w.MouseEvent("click", { bubbles: true }));
 function clickAct(w, act) {
   const el = $(w, `[data-adact="${act}"]`);
   if (!el) return false;
@@ -451,9 +452,43 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     const selfRow = $$(w, "#adBox tbody tr").find((tr) => /This is you/.test(tr.textContent));
     check("users: the admin's own row says so instead of offering a ban", Boolean(selfRow));
     check(
-      "users: the page explains why a role cannot change",
-      /Roles are permanent/.test(($(w, "#adBox") || {}).textContent || "")
+      "users: the page says admins can add admins",
+      /Admins can add admins/.test(($(w, "#adBox") || {}).textContent || "")
     );
+
+    /* one admin can make another — through a confirm sheet, never a bare click */
+    const promote = $(w, '[data-adact^="role:"]');
+    check("users: a non-admin row offers Make admin", Boolean(promote) && /Make admin/.test(promote.textContent));
+    const promoteId = promote ? promote.dataset.adact.split(":")[1] : "";
+    if (promote) {
+      fire(w, promote);
+      const sheet = $(w, "#modalBox");
+      check(
+        "users: the confirm sheet names the power being handed over",
+        /an admin/.test(sheet.textContent) && /payments/i.test(sheet.textContent)
+      );
+      const apply = sheet.querySelector('[data-adact^="role-apply:"]');
+      check("users: nothing changes until the sheet is confirmed", Boolean(apply));
+      if (apply) {
+        const beforeLog = (state(w).adminLog || []).length;
+        fire(w, apply);
+        await new Promise((r) => setTimeout(r, 60));
+        const acct = JSON.parse(w.localStorage.getItem("pf-accounts-v1") || "[]").find(
+          (x) => String(x.id) === String(promoteId)
+        );
+        check("users: confirming makes the account an admin", acct && acct.role === "admin", acct && acct.role);
+        check(
+          "users: the promotion is written into the admin trail",
+          (state(w).adminLog || []).length === beforeLog + 1
+        );
+        check("users: the sheet closes after it is applied", !$(w, "#modalBox").classList.contains("is-on"));
+      }
+    }
+    const roleBtnsOnSelf = $$(w, "#adBox tbody tr")
+      .filter((tr) => /This is you/.test(tr.textContent))
+      .map((tr) => tr.querySelector('[data-adact^="role:"]'))
+      .filter(Boolean);
+    check("users: your own row offers no role button", roleBtnsOnSelf.length === 0);
 
     const verifyBtn = $(w, '[data-adact^="verify:"]');
     const TID_AFTER = verifyBtn ? verifyBtn.dataset.adact.split(":")[1] : "";
@@ -498,6 +533,18 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
   {
     const { w } = await load("admin/safety.html", ADMIN, SEED);
     check("safety: report card rendered", $$(w, ".ac-req").length >= 1);
+    /* v32: the queue is where an admin most needs to reach a person off-site */
+    check(
+      "safety: an open report offers a way to message the person",
+      $$(w, '.ac-req-actions [data-adact^="reach:"]').length >= 1,
+      String($$(w, '.ac-req-actions [data-adact^="reach:"]').length)
+    );
+    check(
+      "safety: that button names an account, not a blank",
+      $$(w, '.ac-req-actions [data-adact^="reach:"]').every((b) =>
+        /reach:\S+/.test(b.getAttribute("data-adact"))
+      )
+    );
     check("safety: learner quote shown", $("#adBox", w).textContent.includes("outside the app"));
 
     clickAct(w, "dismiss:1700000000003");
@@ -510,9 +557,34 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     clickAct(w, "reopen-report:1700000000003");
     check("safety: reopen restores the queue", state(w).reports.find((r) => r.id === 1700000000003).status === "open");
 
+    /* v32: suspending opens a sheet — the length, the reason and the email are
+       chosen before anything changes */
     clickAct(w, "suspend:t2:1700000000003");
+    check("safety: suspending asks for a length", !!$(w, "#susGo"));
+    check("safety: and offers five lengths", $$(w, "[data-len]").length === 5);
+    check("safety: and a reason box", !!$(w, "#susReason"));
+    check("safety: and an email switch", !!$(w, "#susEmail"));
+    check("safety: nothing is suspended until it is confirmed", !state(w).suspended || !state(w).suspended.t2);
+    fire(w, $(w, '[data-len="24h"]'));
+    check("safety: the end date follows the length", /Back on/.test($(w, "#susEnd").textContent), $(w, "#susEnd").textContent);
+    $(w, "#susReason").value = "asked a learner to move to WhatsApp";
+    fire(w, $(w, "#susGo"));
     const st = state(w);
-    check("safety: suspend hides the tutor", st.suspended && st.suspended.t2 === true);
+    check("safety: suspend hides the tutor", Boolean(st.suspended && st.suspended.t2));
+    check(
+      "safety: with an end date, not a bare flag",
+      st.suspended.t2 && typeof st.suspended.t2 === "object" && !!st.suspended.t2.until,
+      JSON.stringify(st.suspended.t2)
+    );
+    check("safety: and the reason is kept", /WhatsApp/.test(st.suspended.t2.reason || ""));
+    /* no address on this device's account → the switch is off and nothing is
+       claimed; with an address it is queued, never "sent" */
+    check(
+      "safety: the email is queued, or honestly not offered",
+      st.suspended.t2.email === null || st.suspended.t2.email.status === "queued",
+      JSON.stringify(st.suspended.t2.email)
+    );
+    check("safety: the trail records the length", /24 hours/.test(st.adminLog[0].action), st.adminLog[0].action);
     check("safety: report marked suspended", st.reports.find((r) => r.id === 1700000000003).status === "suspended");
     check("safety: reinstate control appears", $(w, '[data-adact="reinstate:t2"]') !== null);
     clickAct(w, "reinstate:t2");

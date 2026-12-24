@@ -188,11 +188,39 @@ function pfCardWireView() {
     pop.querySelectorAll(sel).forEach((n) =>
       n.addEventListener("click", (e) => {
         e.preventDefault();
+        e.stopPropagation();
         fn(e);
       })
     );
   on("[data-pp-close]", () => pfCloseProfileCard());
+  /* Edit profile is a door, not a fold-out.
+     The card is a summary — a name, a county, a rate. Editing a full record
+     inside a 340px popover meant half the fields were behind a scroll and the
+     tutor's subject list was not there at all. The button now goes to the page
+     that owns the record: the profile page for a learner, My details for a
+     tutor, and the accounts sheet for an admin (which has no page of its own). */
   on("[data-pp-edit]", () => {
+    const role = (SESSION && SESSION.role) || "student";
+    if (role === "admin") {
+      pop.dataset.mode = "edit";
+      pfCardRefresh();
+      return;
+    }
+    const target = typeof urlFor === "function" ? urlFor(role === "tutor" ? "tutor-details" : "profile") : "";
+    if (target) {
+      /* recorded before the jump so a test — and a reader of the console — can
+         see exactly which page the button chose */
+      try {
+        window.PF_LAST_NAV = target;
+      } catch (e) {}
+      pfCloseProfileCard();
+      try {
+        location.assign(target);
+      } catch (e) {
+        window.location.href = target;
+      }
+      return;
+    }
     pop.dataset.mode = "edit";
     pfCardRefresh();
   });
@@ -237,7 +265,7 @@ async function pfCardSave() {
     patch.school = val("ppSchool");
     patch.stage = val("ppStage") || (S.profile && S.profile.stage) || "KCSE Form 3–4";
   }
-  S.profile = Object.assign({}, S.profile, patch);
+  const kept = pfSaveProfile(patch);
   if (SESSION) SESSION.name = name;
   const acc = (ACCOUNTS || []).find((a) => a.id === (SESSION && SESSION.id));
   if (acc) {
@@ -246,7 +274,20 @@ async function pfCardSave() {
     saveAccounts();
   }
   if (SESSION) store.set("pf-session-v1", SESSION);
-  save();
+  if (!kept.ok) {
+    /* the device refused the write: say so instead of pretending */
+    pop.dataset.mode = "view";
+    pfCardRefresh();
+    pfCardWireView();
+    toast(
+      kept.reason === "picture"
+        ? "Saved the details, but the picture no longer fits this browser"
+        : "This browser refused the save — nothing was changed",
+      "i-info",
+      true
+    );
+    return;
+  }
 
   /* live: write the same four columns the guard allows. A refusal is reported,
      not swallowed — the device copy is already updated and says so. */
@@ -281,7 +322,13 @@ async function pfCardSave() {
 document.addEventListener("click", (e) => {
   const pop = document.getElementById("profPop");
   if (!pop || !pop.classList.contains("show")) return;
-  if (e.target.closest("#profPop") || e.target.closest("#userChip") || e.target.closest("#pubUser")) return;
+  const t = e.target;
+  /* A button inside the card can repaint the card, which detaches itself
+     mid-click. A detached node has no ancestors, so closest() would say the
+     click came from outside and close the very card the person just opened:
+     that is why "Edit profile" looked like a dead button. */
+  if (!t || !t.isConnected) return;
+  if (t.closest("#profPop") || t.closest("#userChip") || t.closest("#pubUser")) return;
   pfCloseProfileCard();
 });
 document.addEventListener("keydown", (e) => {

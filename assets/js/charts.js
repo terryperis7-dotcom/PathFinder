@@ -67,7 +67,7 @@ function pfLineChart(pts, opt) {
       (
         p,
         i
-      ) => `<g class="gc-dot"><circle class="gc-halo" cx="${cx(i).toFixed(1)}" cy="${cy(p.value).toFixed(1)}" r="9"/>
+      ) => `<g class="gc-dot" style="--anim:${0.45 + i * 0.09}s"><circle class="gc-halo" cx="${cx(i).toFixed(1)}" cy="${cy(p.value).toFixed(1)}" r="9"/>
       <circle cx="${cx(i).toFixed(1)}" cy="${cy(p.value).toFixed(1)}" r="4.5"/>
       <title>${esc(p.label)}: ${Math.round(p.value)}${unit}${p.note ? " · " + esc(p.note) : ""}</title></g>`
     )
@@ -90,8 +90,8 @@ function pfLineChart(pts, opt) {
         <stop offset="100%" stop-color="${opt.colour || "#0e7357"}" stop-opacity="0"/>
       </linearGradient></defs>
       ${grid}${tgt}
-      ${area ? `<path class="gc-area" d="${area}" fill="url(#${uid})"/>` : ""}
-      ${rows.length > 1 ? `<path class="gc-line" d="${smooth || line}"/>` : ""}
+      ${area ? `<path class="gc-area anim" d="${area}" fill="url(#${uid})"/>` : ""}
+      ${rows.length > 1 ? `<path class="gc-line anim" d="${smooth || line}" pathLength="1"/>` : ""}
       ${dots}${xlab}
     </svg>
     <div class="gc-legend">
@@ -110,38 +110,53 @@ function pfDonut(segments, opt) {
   opt = opt || {};
   const rows = (segments || []).filter((s) => s && isFinite(s.value) && s.value >= 0);
   const total = rows.reduce((a, s) => a + s.value, 0);
-  const R = 62,
+  const R = 58,
+    W = 17,
     C = 2 * Math.PI * R;
+  /* the app's own green-led palette, so a chart never looks bolted on */
   const palette = ["#0e7357", "#22c58b", "#ffb020", "#5aa9ff", "#f472b6", "#7c5cff"];
+  const many = rows.length > 1;
+  /* A 3px breath between slices. Round caps made small slices look like beads
+     and, at 2 points in a 7-subject mix, swallowed the gap entirely; butt caps
+     with a measured gap keep every slice readable down to one subject. */
+  const gapPx = many ? Math.min(10, C * 0.012) : 0;
   let offset = 0;
   const arcs = rows
     .map((s, i) => {
       const share = total ? s.value / total : 0;
-      const len = share * C;
-      const arc = `<circle class="dn-seg" cx="80" cy="80" r="${R}" fill="none" stroke="${s.colour || palette[i % palette.length]}"
-        stroke-width="16" stroke-linecap="round" stroke-dasharray="${len.toFixed(2)} ${(C - len).toFixed(2)}"
-        stroke-dashoffset="${(-offset).toFixed(2)}" transform="rotate(-90 80 80)">
-        <title>${esc(s.label)}: ${Math.round(s.value)}${opt.unit || ""}</title></circle>`;
-      offset += len;
+      const raw = share * C;
+      const len = Math.max(0.001, raw - (many ? gapPx : 0));
+      const arc = `<circle class="dn-seg" style="--len:${len.toFixed(2)};--gap:${(C - len).toFixed(2)};--anim:${0.12 + i * 0.1}s"
+        cx="84" cy="84" r="${R}" fill="none"
+        stroke="${s.colour || palette[i % palette.length]}"
+        stroke-width="${W}" stroke-linecap="${many ? "butt" : "round"}"
+        stroke-dasharray="${len.toFixed(2)} ${(C - len).toFixed(2)}"
+        stroke-dashoffset="${(-offset).toFixed(2)}" transform="rotate(-90 84 84)">
+        <title>${esc(s.label)}: ${Math.round(s.value)}${opt.unit || ""} (${total ? Math.round(share * 100) : 0}%)</title></circle>`;
+      offset += raw;
       return arc;
     })
     .join("");
+  const legend = rows
+    .map((s, i) => {
+      const pct = total ? Math.round((s.value / total) * 100) : 0;
+      const col = s.colour || palette[i % palette.length];
+      return `<span class="dn-li"><i style="background:${col}"></i><span class="dn-name">${esc(s.label)}</span>
+        <span class="dn-val">${Math.round(s.value)}</span><b>${pct}%</b>
+        <span class="dn-bar"><i style="width:${pct}%;background:${col}"></i></span></span>`;
+    })
+    .join("");
   return `<div class="gdonut">
-    <svg viewBox="0 0 160 160" role="img" aria-label="${esc(opt.alt || "Breakdown")}">
-      <circle class="dn-track" cx="80" cy="80" r="${R}" fill="none" stroke-width="16"/>
+    <svg viewBox="0 0 168 168" role="img" aria-label="${esc(opt.alt || "Breakdown")}">
+      <circle class="dn-track" cx="84" cy="84" r="${R}" fill="none" stroke-width="${W}"/>
       ${arcs}
       ${
         opt.centre
-          ? `<text class="dn-big" x="80" y="78" text-anchor="middle">${esc(opt.centre)}</text>
-      <text class="dn-sub" x="80" y="96" text-anchor="middle">${esc(opt.centreLabel || "")}</text>`
+          ? `<text class="dn-big" x="84" y="82" text-anchor="middle">${esc(opt.centre)}</text>
+      <text class="dn-sub" x="84" y="100" text-anchor="middle">${esc(opt.centreLabel || "")}</text>`
           : ""
       }
     </svg>
-    <div class="dn-legend">${rows
-      .map(
-        (s, i) =>
-          `<span class="dn-li"><i style="background:${s.colour || palette[i % palette.length]}"></i>${esc(s.label)}<b>${total ? Math.round((s.value / total) * 100) : 0}%</b></span>`
-      )
-      .join("")}</div>
+    <div class="dn-legend">${legend}</div>
   </div>`;
 }

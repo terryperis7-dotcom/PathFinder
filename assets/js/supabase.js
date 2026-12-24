@@ -146,6 +146,8 @@ const sb = {
   select: (path) => sb.call("GET", path),
   insert: (table, rows) => sb.call("POST", table, rows, "return=minimal"),
   patch: (table, filter, row) => sb.call("PATCH", table + "?" + filter, row, "return=minimal"),
+  /* a database function, not a table write: the guards live on the server */
+  rpc: (fn, args) => sb.call("POST", "rpc/" + fn, args || {}),
   upsert: (table, rows) => sb.call("POST", table, rows, "resolution=merge-duplicates,return=minimal"),
   /* The role always comes from the database, never from the browser. */
   async myProfile(id) {

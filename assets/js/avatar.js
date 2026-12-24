@@ -177,9 +177,32 @@ function genAvatar(name, size) {
   </svg>`;
 }
 
-/* Round tutor avatar with the tutor's own gradient. */
+/* Round tutor avatar.
+   A tutor who has picked a picture must see that picture — on their own card,
+   in the directory, on a session. This used to draw initials and a gradient
+   every time, so "my photo saved but nobody sees it" was literally true: it was
+   written to the profile and never read here. */
 function tutorAvatar(t, size = 46) {
-  return `<div class="avatar" style="width:${size}px;height:${size}px;flex-basis:${size}px;background:linear-gradient(135deg,${t.c1},${t.c2})">${esc(initials(t.name))}</div>`;
+  const px = Number(size) || 46;
+  const own =
+    t &&
+    typeof SESSION !== "undefined" &&
+    SESSION &&
+    SESSION.role === "tutor" &&
+    (String(t.id).indexOf("tx-") === 0 || (S.profile && S.profile.name === t.name));
+  const pref = own ? (S.profile || {}).avatar : t && t.avatar;
+  const chosen = pref && pref.kind && pref.kind !== "initials";
+  if (chosen) {
+    return `<span class="avatar" style="width:${px}px;height:${px};flex-basis:${px}px;overflow:hidden;border-radius:50%;display:grid">${genAvatar(
+      t.name,
+      px
+    )}</span>`;
+  }
+  const c1 = (t && t.c1) || "#0e7490";
+  const c2 = (t && t.c2) || "#67e8f9";
+  return `<div class="avatar" style="width:${px}px;height:${px};flex-basis:${px}px;background:linear-gradient(135deg,${c1},${c2})">${esc(
+    initials(t.name)
+  )}</div>`;
 }
 
 /* ---------- the picker ---------- */
@@ -348,8 +371,7 @@ function openAvatarPicker() {
     input.addEventListener("change", () => readAvatarFile(input.files && input.files[0], takeShot));
   });
   $("#avReset").addEventListener("click", () => {
-    delete S.profile.avatar;
-    save();
+    pfSaveProfile({ avatar: { kind: "initials" } });
     closeModal();
     if (typeof renderShell === "function") renderShell();
     if (typeof renderProfile === "function") renderProfile();
@@ -367,13 +389,20 @@ function openAvatarPicker() {
       next.style = draft.style || "gradient";
       next.colour = draft.colour;
     }
-    S.profile.avatar = next;
-    save();
+    if (next.kind === "upload" && !next.data) {
+      toast("That picture did not load — try another one", "i-info", true);
+      return;
+    }
+    /* one write, and it says whether the device kept it */
+    const res = pfSaveProfile({ avatar: next });
     closeModal();
     if (typeof renderShell === "function") renderShell();
     if (typeof renderProfile === "function") renderProfile();
     if (typeof pfCardRefresh === "function") pfCardRefresh();
-    toast("Picture updated", "i-check");
+    if (res.ok) toast("Picture updated", "i-check");
+    else if (res.reason === "picture")
+      toast("This browser is too full for that photo — the initials were kept", "i-info", true);
+    else toast("This browser refused the save — the picture was not changed", "i-info", true);
   });
 }
 

@@ -607,6 +607,16 @@
     tick();
     const mo = new MutationObserver(tick);
     mo.observe(live, { attributes: true, attributeFilter: ["class", "data-view"] });
+    /* a view switch changes the board's box, so the canvas has to be measured
+       again — without this the board keeps the size of the view it was born in */
+    mo.callback = null;
+    const onView = () => {
+      if (typeof boardResize === "function") boardResize();
+      if (typeof boardRepaint === "function") boardRepaint();
+    };
+    $$("#viewSwitch [data-view]").forEach((b) => b.addEventListener("click", () => setTimeout(onView, 60)));
+    const railToggle = document.querySelector("#panelToggle, #railToggle");
+    if (railToggle) railToggle.addEventListener("click", () => setTimeout(onView, 60));
     /* the brief arrives after the first paint in every path */
     let tries = 0;
     const poll = setInterval(() => {

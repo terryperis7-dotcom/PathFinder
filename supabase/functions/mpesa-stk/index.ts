@@ -35,20 +35,72 @@ Deno.serve(async (req) => {
   const who = await caller(req);
   if (!who) return json({ error: "Sign in first", code: "unauthenticated" }, 401);
 
-  let body: { booking_id?: unknown; phone?: unknown };
+  let body: { booking_id?: unknown; phone?: unknown; test?: unknown };
   try {
     body = await req.json();
   } catch {
     return json({ error: "Expected a JSON body", code: "bad_body" }, 400);
   }
 
-  const bookingId = Number(body.booking_id);
-  if (!Number.isInteger(bookingId) || bookingId < 1) return json({ error: "Which session?", code: "bad_booking" }, 400);
-
   const msisdn = normaliseMsisdn(String(body.phone || ""));
   if (!msisdn) {
     return json({ error: "Enter a Safaricom number, for example 0712 345 678", code: "bad_phone" }, 400);
   }
+
+  /* ------------------------------------------------------------------
+     A live test of the Daraja connection, with no session attached.
+
+     Whoever deploys this needs to see a prompt arrive on a real phone before
+     trusting the rest, and that person may not have a booking — or may be the
+     admin. So: one authenticated account, one shilling, nothing else. It is
+     recorded as a payment row with no booking, it can never mark a session as
+     paid (the settlement path only looks at rows with a booking), and the
+     amount is fixed here rather than taken from the request, so this cannot be
+     turned into a way to charge somebody any figure they like.
+     ---------------------------------------------------------------- */
+  if (body.test === true) {
+    const db0 = admin();
+    const masked0 = maskMsisdn(msisdn);
+    const amount0 = 1;
+    const { data: row0, error: insErr0 } = await db0
+      .from("payments")
+      .insert({
+        booking_id: null,
+        learner_id: who.id,
+        tutor_id: null,
+        amount_kes: amount0,
+        msisdn_masked: masked0,
+        status: "pending",
+        note: "live test of the Daraja connection",
+      })
+      .select("id")
+      .single();
+    if (insErr0 || !row0) return json({ error: "Could not record the test payment", code: "db_error" }, 500);
+    const token0 = env("MPESA_CALLBACK_TOKEN");
+    const cb0 = env("MPESA_CALLBACK_URL") + (token0 ? (env("MPESA_CALLBACK_URL").includes("?") ? "&" : "?") + "t=" + encodeURIComponent(token0) : "");
+    try {
+      const res0 = await stkPush({
+        msisdn,
+        amount: amount0,
+        accountReference: "PFTEST",
+        description: "PathFinder connection test",
+        callbackUrl: cb0,
+      });
+      const id0 = res0.CheckoutRequestID || "";
+      if (!id0) throw new Error("Safaricom did not return a checkout id");
+      await db0
+        .from("payments")
+        .update({ status: "sent", checkout_request_id: id0, merchant_request_id: res0.MerchantRequestID || null })
+        .eq("id", row0.id);
+      return json({ ok: true, test: true, amount: amount0, masked: masked0, checkout_request_id: id0, message: "KES 1 prompt sent" });
+    } catch (e) {
+      await db0.from("payments").update({ status: "failed", message: String((e as Error).message || e).slice(0, 300) }).eq("id", row0.id);
+      return json({ error: String((e as Error).message || e), code: "stk_failed" }, 502);
+    }
+  }
+
+  const bookingId = Number(body.booking_id);
+  if (!Number.isInteger(bookingId) || bookingId < 1) return json({ error: "Which session?", code: "bad_booking" }, 400);
 
   const db = admin();
 

@@ -1,0 +1,25 @@
+const { chromium } = require("playwright");
+(async () => {
+  const b = await chromium.launch();
+  const p = await b.newPage({ viewport: { width: 1280, height: 950 } });
+  const errs = [];
+  p.on("pageerror", (e) => errs.push(e.message));
+  await p.goto("http://localhost:8080/signup.html");
+  await p.waitForTimeout(900);
+  await p.fill("#suName", "Mercy Wairimu");
+  await p.fill("#suEmail", "mercy" + Date.now() + "@test.ke");
+  await p.selectOption("#suCounty", "Nakuru");
+  await p.fill("#suPw", "Pathfinder2026!");
+  await p.check("#suConsent");
+  await p.selectOption("#suStage", { label: "CBC Grade 7–9" });
+  await p.click("#suBtn");
+  await p.waitForTimeout(2200);
+  const errText = await p.evaluate(() => (document.querySelector("#suErr") || {}).textContent || "");
+  const sess = await p.evaluate(() => localStorage.getItem("pf-session-v1"));
+  console.log("err panel:", errText.slice(0, 140));
+  console.log("session:", sess);
+  console.log("accounts:", await p.evaluate(() => JSON.stringify((JSON.parse(localStorage.getItem("pf-accounts-v1") || "[]")[0] || {})).slice(0, 200)));
+  console.log("profile:", await p.evaluate(() => JSON.stringify(JSON.parse(localStorage.getItem("pf-prof-v1") || "{}")).slice(0, 260)));
+  console.log("url:", p.url(), "page errors:", errs);
+  await b.close();
+})();

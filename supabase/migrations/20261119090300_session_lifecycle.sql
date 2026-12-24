@@ -39,11 +39,27 @@ do $$
 begin
   if not exists (select 1 from pg_constraint where conname = 'bookings_status_check') then
     alter table public.bookings
+      /* status::text, not status: comparing an enum to an unknown literal makes
+         Postgres resolve the literal to the enum at DDL time, which fails on any
+         value the type does not have yet (22P02). Text comparison cannot. */
       add constraint bookings_status_check check (
-        status in ('Requested', 'Confirmed', 'Running', 'Ended', 'Paid', 'Completed', 'Declined', 'Cancelled')
+        status::text in ('Requested', 'Confirmed', 'Running', 'Ended', 'Paid', 'Completed', 'Declined', 'Cancelled')
       );
   end if;
 end $$;
+
+-- The first row of the trail: when it was asked for. In a BEFORE trigger the
+-- booking does not exist yet, so the foreign key would fail — hence AFTER.
+create or replace function public.bookings_created()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  insert into public.session_events (booking_id, actor_id, actor_role, from_status, to_status, note)
+  values (new.id, new.learner_id, 'learner', null, new.status, 'requested');
+  return new;
+end $$;
+drop trigger if exists bookings_created on public.bookings;
+create trigger bookings_created after insert on public.bookings
+  for each row execute function public.bookings_created();
 
 -- ---------- 2. the trail ----------
 create table if not exists public.session_events (

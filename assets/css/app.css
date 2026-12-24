@@ -227,6 +227,59 @@
   display: block;
   text-align: left;
 }
+
+/* ---------- the top bar on a phone ----------
+   At 390px the bar was 59px wider than the screen, so the whole page scrolled
+   sideways to reach a name that was already cut off. Nothing here hides
+   information: the name and the stage are on the profile card the chip opens,
+   the crumb is the page title, and both are allowed to shrink. */
+@media (max-width: 620px) {
+  .topbar {
+    padding: 10px 12px;
+    gap: 8px;
+  }
+  .topbar .crumb {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .topbar .crumb span {
+    display: none;
+  }
+  .topbar #langBtn {
+    flex: 0 0 auto;
+    padding: 8px 9px;
+  }
+  /* the search box is the third thing in the bar and the only one that can
+     give: pinned at 400px it pushed the account chip off the screen */
+  .topbar #topSearch {
+    flex: 1 1 90px;
+    min-width: 0;
+    max-width: none;
+    margin-left: 0;
+  }
+  .topbar #topSearch input {
+    min-width: 0;
+    width: 100%;
+  }
+  .userchip {
+    flex: 0 0 auto;
+    gap: 8px;
+    padding: 2px;
+  }
+  /* the avatar stays; the two lines of text go — they are inside the card */
+  .userchip .ut {
+    display: none;
+  }
+}
+@media (max-width: 400px) {
+  .userchip {
+    max-width: 44px;
+    overflow: hidden;
+  }
+}
 .view {
   display: none;
   padding: 30px 26px 48px;
@@ -2367,7 +2420,9 @@
 }
 @media (min-width: 640px) {
   .ac-kpis {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    /* five counts on most console tabs: a fixed four left one card alone on a
+       second line, which reads like a mistake rather than a fifth number */
+    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
   }
   .ac-grid {
     grid-template-columns: 1fr 1fr;
@@ -3155,8 +3210,10 @@
 /* ---------- KPI row ---------- */
 .kpi-row {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 14px;
+  /* the console has five counts on some tabs and four on others: a fixed
+     four-column row left the fifth card stranded on a line of its own */
+  grid-template-columns: repeat(auto-fit, minmax(168px, 1fr));
+  gap: 12px;
   margin-bottom: 20px;
 }
 .kpi {
@@ -11379,4 +11436,1449 @@ textarea.input {
     display: inline;
     margin-left: 6px;
   }
+}
+
+/* ============================================================
+   v32 · smaller cards, and every card has its own colour
+   ------------------------------------------------------------
+   The key-figure cards were 30px numbers in 18px of padding: on a laptop three
+   of them filled the screen and pushed the actual page below the fold. A row
+   of figures is a summary, not a poster, so it is now one compact line each.
+
+   Colour comes from position, not from markup: the first card in a row is
+   green, the second is sky, the third amber, the fourth rose, and the pattern
+   repeats. Nothing is hard-coded per page, so a new tile inherits it, and the
+   stripe is the only chrome added — it reads at a glance on a phone without
+   making the card louder.
+   ============================================================ */
+:root {
+  --kf-1: #0e7357;
+  --kf-2: #2a6fb0;
+  --kf-3: #b26a05;
+  --kf-4: #b8325c;
+  --kf-5: #6b4fc4;
+  --kf-6: #0f7a86;
+}
+
+.kpi-row,
+.ac-kpis {
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.kpi,
+.ac-kpi {
+  padding: 11px 13px 10px;
+  gap: 1px;
+  border-radius: 13px;
+  overflow: hidden;
+}
+
+.kpi-lab,
+.ac-kpi > span {
+  font-size: 9px;
+  letter-spacing: 0.1em;
+  max-width: calc(100% - 34px);
+}
+
+.kpi-num,
+.ac-kpi > b {
+  font-size: 22px;
+  letter-spacing: -0.02em;
+}
+
+.kpi-foot,
+.ac-kpi > small {
+  font-size: 10.5px;
+  line-height: 1.35;
+}
+
+.kpi-ic {
+  top: 9px;
+  right: 9px;
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+}
+
+.kpi-ic svg {
+  width: 12px;
+  height: 12px;
+}
+
+/* the stripe + tint: position decides the colour */
+.kpi:not(.kpi-plain)::before,
+.ac-kpi::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  background: var(--kf, var(--kf-1));
+}
+
+.kpi-row > .kpi:nth-child(6n + 1),
+.ac-kpis > .ac-kpi:nth-child(6n + 1) {
+  --kf: var(--kf-1);
+}
+.kpi-row > .kpi:nth-child(6n + 2),
+.ac-kpis > .ac-kpi:nth-child(6n + 2) {
+  --kf: var(--kf-2);
+}
+.kpi-row > .kpi:nth-child(6n + 3),
+.ac-kpis > .ac-kpi:nth-child(6n + 3) {
+  --kf: var(--kf-3);
+}
+.kpi-row > .kpi:nth-child(6n + 4),
+.ac-kpis > .ac-kpi:nth-child(6n + 4) {
+  --kf: var(--kf-4);
+}
+.kpi-row > .kpi:nth-child(6n + 5),
+.ac-kpis > .ac-kpi:nth-child(6n + 5) {
+  --kf: var(--kf-5);
+}
+.kpi-row > .kpi:nth-child(6n + 6),
+.ac-kpis > .ac-kpi:nth-child(6n + 6) {
+  --kf: var(--kf-6);
+}
+
+.kpi-row > .kpi:nth-child(6n + 1),
+.ac-kpis > .ac-kpi:nth-child(6n + 1) {
+  background-image: linear-gradient(180deg, rgba(14, 115, 87, 0.055), transparent 62%);
+}
+.kpi-row > .kpi:nth-child(6n + 2),
+.ac-kpis > .ac-kpi:nth-child(6n + 2) {
+  background-image: linear-gradient(180deg, rgba(42, 111, 176, 0.055), transparent 62%);
+}
+.kpi-row > .kpi:nth-child(6n + 3),
+.ac-kpis > .ac-kpi:nth-child(6n + 3) {
+  background-image: linear-gradient(180deg, rgba(178, 106, 5, 0.06), transparent 62%);
+}
+.kpi-row > .kpi:nth-child(6n + 4),
+.ac-kpis > .ac-kpi:nth-child(6n + 4) {
+  background-image: linear-gradient(180deg, rgba(184, 50, 92, 0.05), transparent 62%);
+}
+.kpi-row > .kpi:nth-child(6n + 5),
+.ac-kpis > .ac-kpi:nth-child(6n + 5) {
+  background-image: linear-gradient(180deg, rgba(107, 79, 196, 0.055), transparent 62%);
+}
+.kpi-row > .kpi:nth-child(6n + 6),
+.ac-kpis > .ac-kpi:nth-child(6n + 6) {
+  background-image: linear-gradient(180deg, rgba(15, 122, 134, 0.055), transparent 62%);
+}
+
+/* on a phone a four-up strip was four half-cards and a scroll */
+@media (max-width: 720px) {
+  .kpi-row,
+  .ac-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .kpi-num,
+  .ac-kpi > b {
+    font-size: 20px;
+  }
+  .kpi-foot,
+  .ac-kpi > small {
+    font-size: 10px;
+  }
+}
+
+/* the profile page's own save line */
+.pf-savestate {
+  margin-top: 10px;
+  color: var(--muted);
+  font-weight: 650;
+}
+.pf-savestate.good {
+  color: #12805c;
+}
+.pf-savestate.bad {
+  color: #b8325c;
+}
+.pf-roleline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 14px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--sunk, #f2f2ee);
+}
+
+/* ============================================================
+   v32 · the tracker's own furniture
+   ------------------------------------------------------------
+   The subject bar, the picker sheet, the drawn-in bars. The tracker is the one
+   page where a learner needs to see, in one screen, what they sit and where
+   each of those subjects is going.
+   ============================================================ */
+.tr-subjects {
+  margin-top: 14px;
+}
+
+.tr-chipset {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.tr-subj {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 7px 11px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  min-width: 0;
+}
+
+.tr-subj b {
+  font-size: 12px;
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.tr-subj small {
+  font-size: 10px;
+  color: var(--muted);
+  font-weight: 650;
+}
+
+.tr-subj.has {
+  border-color: rgba(14, 115, 87, 0.28);
+  background: var(--accent-soft);
+}
+
+.tr-subj.has b {
+  color: var(--pine);
+}
+
+.tr-warnline {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+  color: #a05b00;
+  font-weight: 650;
+}
+
+.tr-warnline svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+
+.kpi-word {
+  font-size: 17px !important;
+  letter-spacing: -0.01em;
+}
+
+.tr-visual {
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+}
+
+.tr-mini {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+/* the bars grow when the page arrives: a still bar reads as a picture, a bar
+   that draws itself reads as progress */
+@keyframes pfBarGrow {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+.chart-track > i.barAnim {
+  transform-origin: left center;
+  animation: pfBarGrow 0.75s cubic-bezier(0.22, 0.9, 0.3, 1) both;
+  transition: width 0.45s ease;
+}
+
+/* ---------- the subject picker ---------- */
+.subjgroup {
+  margin-top: 14px;
+}
+
+.subjgroup-h {
+  display: block;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-bottom: 6px;
+}
+
+.subjgrid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.subjpick {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--ink);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 650;
+  cursor: pointer;
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease,
+    transform 0.12s ease;
+}
+
+.subjpick:hover {
+  border-color: var(--pine);
+}
+
+.subjpick:active {
+  transform: scale(0.97);
+}
+
+.subjpick.on {
+  background: var(--accent-soft);
+  border-color: var(--pine);
+  color: var(--pine);
+}
+
+.subjpick.locked {
+  opacity: 0.75;
+  cursor: default;
+}
+
+.subjpick svg {
+  width: 12px;
+  height: 12px;
+}
+
+.subjfoot {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  flex-wrap: wrap;
+}
+
+@media (max-width: 1023px) {
+  .tr-visual {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ============================================================
+   v32 · funding covers carry a real photograph
+   ------------------------------------------------------------
+   The photo fills the cover; a scrim keeps the initials and the tag legible;
+   the credit sits on the picture in 9px because a photograph on a page that
+   talks about money has to say where it came from.
+   ============================================================ */
+.fund-cover.has-photo {
+  height: 132px;
+  background: #dfe7e2;
+}
+
+.fund-photo {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transform: scale(1.01);
+  transition: transform 0.6s cubic-bezier(0.22, 0.9, 0.3, 1);
+}
+
+.sch-card:hover .fund-photo {
+  transform: scale(1.06);
+}
+
+.fund-scrim {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(180deg, rgba(6, 16, 12, 0.34) 0%, rgba(6, 16, 12, 0) 42%, rgba(6, 16, 12, 0.62) 100%),
+    linear-gradient(90deg, color-mix(in srgb, var(--c1, #0e7357) 62%, transparent) 0%, transparent 62%);
+}
+
+.fund-cover.has-photo .fund-mark {
+  background: rgba(255, 255, 255, 0.95);
+  box-shadow: 0 6px 18px -8px rgba(0, 0, 0, 0.55);
+}
+
+.fund-credit {
+  position: absolute;
+  right: 9px;
+  bottom: 7px;
+  font-size: 8.5px;
+  letter-spacing: 0.01em;
+  color: rgba(255, 255, 255, 0.86);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.55);
+  pointer-events: none;
+}
+
+@media (max-width: 640px) {
+  .fund-cover.has-photo {
+    height: 118px;
+  }
+}
+
+/* ============================================================
+   v32 · charts that arrive
+   ------------------------------------------------------------
+   A still ring is a picture of a result; a ring that fills is a result
+   happening. The donut sweeps segment by segment, the line draws itself left to
+   right, the dots land after it. All of it is CSS on data already in the SVG,
+   so a page with no data still draws nothing at all, and a reader who has asked
+   for reduced motion gets the finished chart immediately.
+   ============================================================ */
+@keyframes pfDonutSweep {
+  from {
+    stroke-dasharray: 0 var(--gap, 1000);
+  }
+  to {
+    stroke-dasharray: var(--len) var(--gap);
+  }
+}
+
+.gdonut .dn-seg {
+  animation: pfDonutSweep 0.7s cubic-bezier(0.22, 0.9, 0.3, 1) var(--anim, 0.15s) both;
+}
+
+.gdonut .dn-seg:hover {
+  stroke-width: 19;
+  transition: stroke-width 0.15s ease;
+}
+
+@keyframes pfLineDraw {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes pfAreaFade {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.gchart .gc-line.anim {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0;
+  animation: pfLineDraw 1.1s cubic-bezier(0.3, 0.8, 0.3, 1) both;
+}
+
+.gchart .gc-area.anim {
+  animation: pfAreaFade 0.9s ease 0.25s both;
+  transform-origin: center bottom;
+}
+
+@keyframes pfDotPop {
+  from {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.gchart .gc-dot {
+  animation: pfDotPop 0.4s cubic-bezier(0.34, 1.56, 0.64, 1) var(--anim, 0.5s) both;
+  transform-box: fill-box;
+  transform-origin: center;
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gdonut .dn-seg,
+  .gchart .gc-line.anim,
+  .gchart .gc-area.anim,
+  .gchart .gc-dot,
+  .chart-track > i.barAnim {
+    animation: none !important;
+  }
+}
+
+/* ============================================================
+   v32 · the career check moves
+   ------------------------------------------------------------
+   The result page already arrived in stages. The six questions did not: every
+   screen was a hard cut, so answering felt like reloading a form. Now the
+   question rises, the four options follow it in one after another, the chosen
+   one gives a small press, and the result cards stack up in order.
+   ============================================================ */
+@keyframes qzIn {
+  from {
+    opacity: 0;
+    transform: translateY(9px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes qzTitle {
+  from {
+    opacity: 0;
+    transform: translateX(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.qz-q,
+.step-title {
+  animation: qzTitle 0.4s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.q-opts .quiz-opt {
+  animation: qzIn 0.36s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  transition:
+    border-color 0.15s ease,
+    background 0.15s ease,
+    transform 0.12s ease,
+    box-shadow 0.15s ease;
+}
+
+.q-opts .quiz-opt:nth-child(1) {
+  animation-delay: 0.04s;
+}
+.q-opts .quiz-opt:nth-child(2) {
+  animation-delay: 0.1s;
+}
+.q-opts .quiz-opt:nth-child(3) {
+  animation-delay: 0.16s;
+}
+.q-opts .quiz-opt:nth-child(4) {
+  animation-delay: 0.22s;
+}
+
+.q-opts .quiz-opt:active {
+  transform: scale(0.985);
+}
+
+.q-opts .quiz-opt.sel {
+  box-shadow: 0 10px 24px -18px rgba(14, 115, 87, 0.9);
+  animation: qzIn 0.3s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.q-opts .quiz-opt.sel .k {
+  animation: pf-pop 0.35s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+.results-wrap .result-card {
+  animation: qzIn 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.results-wrap .result-card:nth-child(2) {
+  animation-delay: 0.08s;
+}
+.results-wrap .result-card:nth-child(3) {
+  animation-delay: 0.16s;
+}
+.results-wrap .result-card:nth-child(4) {
+  animation-delay: 0.24s;
+}
+.results-wrap .result-card:nth-child(5) {
+  animation-delay: 0.32s;
+}
+
+.result-card .bar > i {
+  transform-origin: left center;
+  animation: pfBarGrow 0.9s cubic-bezier(0.22, 0.9, 0.3, 1) 0.15s both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .qz-q,
+  .step-title,
+  .q-opts .quiz-opt,
+  .results-wrap .result-card,
+  .result-card .bar > i {
+    animation: none !important;
+  }
+}
+
+/* the two numbers behind a match, said out loud */
+.rc-mix {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-top: 6px;
+  color: var(--muted);
+}
+.rc-mix b {
+  color: var(--pine);
+  font-variant-numeric: tabular-nums;
+}
+.rc-whyyou {
+  margin-top: 4px;
+}
+.rc-whyyou b {
+  color: var(--ink);
+}
+
+/* ============================================================
+   v32 · the overview's graph
+   ------------------------------------------------------------
+   The old overview only drew a line once an assessment had been logged, so a
+   learner who had entered grades but no mocks saw an empty card on their own
+   home page. This graph is built from the grades themselves: every subject on
+   one line, strongest to weakest, with the learner's average as the target
+   rule. It has something to say on day one and it gets sharper as mocks arrive.
+   ============================================================ */
+.dash-shape-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.dash-shape-side {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.shape-cell {
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.shape-cell span {
+  font-size: 9.5px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  font-weight: 800;
+  color: var(--muted);
+}
+
+.shape-cell b {
+  font-family: var(--font-d);
+  font-size: 16px;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.shape-cell b small {
+  font-size: 10px;
+  color: var(--muted);
+  margin-left: 2px;
+}
+
+.shape-cell small {
+  font-size: 10px;
+  color: var(--muted);
+  font-weight: 650;
+}
+
+.shape-cell:nth-child(1) {
+  border-left: 3px solid var(--kf-1);
+}
+.shape-cell:nth-child(2) {
+  border-left: 3px solid var(--kf-4);
+}
+.shape-cell:nth-child(3) {
+  border-left: 3px solid var(--kf-3);
+}
+.shape-cell:nth-child(4) {
+  border-left: 3px solid var(--kf-2);
+}
+
+@media (max-width: 900px) {
+  .dash-shape-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ---------- refunds and disputes ---------- */
+.refund-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.refund-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 12px;
+  align-items: center;
+  padding: 11px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--kf-3);
+  background: var(--card);
+}
+
+.refund-main b {
+  font-size: 13px;
+  color: var(--pine3);
+}
+
+.refund-time {
+  text-align: center;
+  min-width: 62px;
+}
+
+.refund-time b {
+  display: block;
+  font-family: var(--font-d);
+  font-size: 17px;
+  color: var(--pine);
+  font-variant-numeric: tabular-nums;
+}
+
+.refund-time span {
+  font-size: 9.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+  font-weight: 800;
+}
+
+.refund-time.late b {
+  color: #b8325c;
+}
+
+.refund-acts {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+@media (max-width: 860px) {
+  .refund-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .refund-time {
+    text-align: left;
+    display: flex;
+    gap: 6px;
+    align-items: baseline;
+  }
+  .refund-acts {
+    justify-content: flex-start;
+  }
+}
+
+/* the suspension email preview */
+.mailprev {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px dashed var(--line-2);
+  background: var(--sunk, #f2f2ee);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+/* the inbox is a page, so it has a page heading — same words, real heading */
+.ms-h1 {
+  display: block;
+  margin: 0;
+  font-family: var(--font-d);
+  font-size: 15.5px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--pine3);
+}
+
+/* ---------- the four numbers, on a phone ----------
+   At 390px the four KPI cards were one row of four, and a subject name in one
+   of them was cut to "Ge…". Two rows of two gives each card the width of a
+   thumb, and the names wrap instead of disappearing. The card itself keeps the
+   small, flat shape the rest of the app uses. */
+@media (max-width: 620px) {
+  .kpi-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    margin-bottom: 14px;
+  }
+  .kpi {
+    /* a later phone block had turned the card into a row, which left 50px for
+       the number and split "Geography" into three pieces */
+    flex-direction: column;
+    align-items: flex-start;
+    padding: 11px 12px;
+    gap: 2px;
+  }
+  .kpi-num {
+    font-size: 20px;
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+    overflow-wrap: break-word;
+  }
+  .kpi-lab {
+    font-size: 9.5px;
+    letter-spacing: 0.06em;
+  }
+  .kpi-foot {
+    font-size: 10.5px;
+    line-height: 1.3;
+  }
+}
+
+/* a split panel stops stretching to the height of its taller half, so an empty
+   chart does not leave a card of white space under it */
+.prog-split {
+  align-items: start;
+}
+
+/* a tab strip that scrolls should look like it scrolls, not like a tab that
+   somebody cut off */
+.ac-tabs {
+  mask-image: linear-gradient(to right, #000 0, #000 94%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to right, #000 0, #000 94%, transparent 100%);
+}
+
+/* ---------- the tutor's own record ---------- */
+.me-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  margin-bottom: 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--card);
+}
+.me-head > div {
+  flex: 1;
+  min-width: 0;
+}
+.rate-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.rate-row .input {
+  max-width: 130px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 800;
+  color: var(--pine);
+}
+.rate-cur {
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--muted);
+}
+.subj-pick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-height: 320px;
+  overflow-y: auto;
+  padding: 2px;
+}
+.subj-chip {
+  border: 1.5px solid var(--line);
+  background: var(--card);
+  color: var(--muted-2);
+  border-radius: 999px;
+  padding: 7px 12px;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition:
+    background 0.14s ease,
+    border-color 0.14s ease,
+    color 0.14s ease,
+    transform 0.14s ease;
+}
+.subj-chip:hover {
+  border-color: var(--pine);
+  color: var(--pine3);
+}
+.subj-chip.on {
+  background: var(--pine);
+  border-color: var(--pine);
+  color: #fff;
+  transform: translateY(-1px);
+}
+
+/* ---------- the subject picker on the profile ---------- */
+.pf-sub-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.pf-sub-group {
+  flex: 1 1 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  padding: 8px 0;
+  border-bottom: 1px dashed var(--line);
+}
+.pf-sub-group:last-child {
+  border-bottom: 0;
+}
+.pf-sub-gl {
+  flex: 1 1 100%;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-weight: 800;
+  color: var(--muted);
+}
+.pf-sub-why {
+  margin-top: 10px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  font-size: 12.5px;
+  font-weight: 600;
+  background: #fdf3e3;
+  color: #8a5300;
+}
+.pf-sub-why.good {
+  background: #e8f6ee;
+  color: #0b5c46;
+}
+
+/* two questions side by side, so sign-up stays one screen tall */
+.su-two {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+@media (max-width: 520px) {
+  .su-two {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+}
+
+/* the connection test on the checkout page */
+.paytest-row {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.paytest-out {
+  margin-top: 10px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--pine3);
+  font-weight: 600;
+}
+.paytest-out.bad {
+  color: #b8325c;
+}
+
+/* ---------- admin overview: the front page of the console ---------- */
+.ac-today {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  border: 1px solid var(--line, #e2e1d9);
+  border-radius: 14px;
+  background: #fff;
+  margin-bottom: 12px;
+}
+.ac-today-l {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.ac-today-l b {
+  font-family: var(--font-d);
+  font-size: 15px;
+  color: var(--pine3);
+}
+.ac-today-r {
+  margin-left: auto;
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.ac-money {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.ac-money > div {
+  background: var(--sunk, #ecebe4);
+  border-radius: 12px;
+  padding: 9px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.ac-money span {
+  font-size: 11px;
+  color: var(--muted, #5b6a63);
+  font-weight: 600;
+}
+.ac-money b {
+  font-family: var(--font-d);
+  font-size: 16px;
+  color: var(--ink, #151b18);
+}
+.ac-rule-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.ac-rule-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px 12px;
+  margin-top: 12px;
+  border-top: 1px solid #eeede6;
+  padding-top: 10px;
+}
+.ac-rule-grid > div {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.ac-rule-grid span {
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted, #5b6a63);
+  font-weight: 700;
+}
+.ac-rule-grid b {
+  font-size: 12.5px;
+  color: var(--pine3);
+}
+@media (max-width: 560px) {
+  .ac-money,
+  .ac-rule-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ============================================================
+   v33 · funding covers are drawn, not photographed
+   ------------------------------------------------------------
+   A gradient in the fund's own tone, a woven texture, and a seal with the
+   fund's initials. Nothing to credit, because nothing was borrowed — and the
+   cover says so in 8.5px, which is the honest place for it.
+   ============================================================ */
+.fund-cover.has-emblem {
+  height: 118px;
+  background:
+    radial-gradient(120% 120% at 12% 0%, color-mix(in srgb, var(--c1, #0e7357) 92%, #fff) 0%, transparent 62%),
+    linear-gradient(135deg, var(--c1, #0e7357) 0%, var(--c2, #67e8f9) 130%);
+  overflow: hidden;
+  isolation: isolate;
+}
+.fund-weave {
+  position: absolute;
+  inset: 0;
+  background-image:
+    repeating-linear-gradient(58deg, rgba(255, 255, 255, 0.1) 0 1px, transparent 1px 11px),
+    repeating-linear-gradient(-58deg, rgba(255, 255, 255, 0.07) 0 1px, transparent 1px 11px);
+  opacity: 0.9;
+  pointer-events: none;
+}
+.fund-seal {
+  position: absolute;
+  left: 12px;
+  top: 10px;
+  width: 44px;
+  height: 44px;
+}
+.fund-emblem {
+  width: 44px;
+  height: 44px;
+  display: block;
+  opacity: 0.92;
+}
+.fund-cover.has-emblem .fund-mark {
+  background: rgba(255, 255, 255, 0.94);
+  /* a fixed deep ink, not a theme token: the plate behind these initials is
+     white in both themes, and --pine3 turns near-white at night, which made
+     every fund's initials vanish on its own badge */
+  color: #123027;
+  box-shadow: 0 6px 16px -10px rgba(0, 0, 0, 0.6);
+  font-size: 11px;
+}
+.fund-cover.has-emblem .fund-credit {
+  color: rgba(255, 255, 255, 0.82);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+}
+@media (max-width: 640px) {
+  .fund-cover.has-emblem {
+    height: 104px;
+  }
+  .fund-seal,
+  .fund-emblem {
+    width: 48px;
+    height: 48px;
+  }
+}
+
+/* ---------- v33 · the ring, redrawn ---------- */
+.dn-seg {
+  stroke-dasharray: 0 9999;
+  animation: dnGrow 0.65s cubic-bezier(0.22, 0.9, 0.3, 1) forwards;
+  animation-delay: var(--anim, 0s);
+}
+@keyframes dnGrow {
+  to {
+    stroke-dasharray: var(--len) var(--gap);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dn-seg {
+    animation: none;
+    stroke-dasharray: var(--len) var(--gap);
+  }
+}
+.dn-li .dn-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dn-li .dn-val {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--muted);
+}
+.dn-li b {
+  margin-left: 6px;
+  min-width: 34px;
+  text-align: right;
+}
+.dn-bar {
+  display: none;
+}
+.gdonut .dn-legend {
+  gap: 7px;
+}
+
+/* ---------- v33 · the grades table, tightened ----------
+   The old rows were three lines tall and half of every row said "none". The
+   grid below keeps one subject per line, puts the grade and the target side by
+   side, and drops a column that only ever repeated itself. */
+.tr-tbl td {
+  padding-top: 7px;
+  padding-bottom: 7px;
+  vertical-align: middle;
+}
+.tr-tbl .tr-grade {
+  font-size: 15px;
+}
+.tr-tbl select.tr-target {
+  min-width: 118px;
+  padding: 5px 8px;
+  font-size: 12px;
+}
+.tr-mocks {
+  gap: 4px;
+}
+.tr-mock {
+  min-width: 40px;
+  padding: 3px 5px;
+}
+.tr-mock b {
+  font-size: 12px;
+}
+.tr-mock small {
+  font-size: 9px;
+}
+/* subject chips: never cut a subject's name in half */
+.tr-chipset {
+  gap: 6px;
+}
+.tr-subj {
+  padding: 6px 9px;
+}
+.tr-subj b {
+  white-space: normal;
+  font-size: 11.5px;
+  line-height: 1.25;
+}
+.tr-subj small {
+  font-size: 9.5px;
+}
+.tr-tbl td,
+.tr-tbl th {
+  padding: 8px 10px !important;
+  line-height: 1.3;
+}
+.tr-tbl td .chip {
+  font-size: 10px;
+  padding: 2px 7px;
+}
+
+/* ============================================================
+   v33 · cluster points: colour, and an explanation per cluster
+   ============================================================ */
+.cp-learn-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(268px, 1fr));
+  gap: 10px;
+  margin-top: 10px;
+}
+.cp-card {
+  --cp: #0e7357;
+  --cp-soft: #eef5f1;
+  border: 1px solid var(--line, #e2e1d9);
+  border-left: 3px solid var(--cp);
+  border-radius: 12px;
+  padding: 11px 12px 10px;
+  background: var(--card, #fff);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.cp-card.sf-mint { --cp: #0e7357; --cp-soft: #e8f4ee; }
+.cp-card.sf-sky { --cp: #2f7fd1; --cp-soft: #e8f1fb; }
+.cp-card.sf-amber { --cp: #c8860d; --cp-soft: #fdf3e3; }
+.cp-card.sf-violet { --cp: #6d5bd0; --cp-soft: #eeebfa; }
+.cp-card.sf-rose { --cp: #c04a72; --cp-soft: #fbeaf0; }
+.cp-card.sf-teal { --cp: #0f7f88; --cp-soft: #e6f4f5; }
+.cp-card header {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+.cp-card header b {
+  font-family: var(--font-d);
+  font-size: 13px;
+  color: var(--pine3, #0e3a2c);
+  line-height: 1.25;
+  flex: 1;
+  min-width: 0;
+}
+.cp-badge {
+  flex: 0 0 20px;
+  width: 20px;
+  height: 20px;
+  border-radius: 7px;
+  background: var(--cp);
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 800;
+  display: grid;
+  place-items: center;
+}
+.cp-band {
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0;
+  text-transform: uppercase;
+  padding: 2px 6px;
+  border-radius: 99px;
+  white-space: nowrap;
+}
+.cp-band.good { background: #e3f6ec; color: #0a6b4f; }
+.cp-band.mid { background: #fdf1dd; color: #8a5a06; }
+.cp-band.low { background: #fbe8ee; color: #9c2f56; }
+.cp-card .prog-chips {
+  gap: 4px;
+}
+.cp-card .prog-chips .chip {
+  font-size: 9.5px;
+  padding: 2px 6px;
+}
+.cp-study,
+.cp-lead {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: #3f4c46;
+}
+.cp-study b,
+.cp-lead b {
+  display: block;
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--cp);
+  margin-bottom: 1px;
+}
+.cp-watch {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.4;
+  color: #6b5a2a;
+  background: var(--cp-soft);
+  border-radius: 8px;
+  padding: 5px 7px;
+  display: flex;
+  gap: 5px;
+  align-items: flex-start;
+}
+.cp-card footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 4px;
+  border-top: 1px solid #f0efe8;
+}
+.cp-score {
+  font-family: var(--font-d);
+  font-weight: 800;
+  font-size: 16px;
+  color: var(--cp);
+}
+.cp-score small {
+  font-size: 10px;
+  color: var(--muted, #5b6a63);
+  font-weight: 700;
+}
+.cp-card footer .btn {
+  margin-left: auto;
+}
+
+/* the fee preview inside the session-fee sheet */
+.fee-preview {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  margin-top: 10px;
+}
+.fee-preview > div {
+  background: var(--sunk, #ecebe4);
+  border-radius: 10px;
+  padding: 7px 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.fee-preview span {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted, #5b6a63);
+  font-weight: 700;
+}
+.fee-preview b {
+  font-family: var(--font-d);
+  font-size: 14px;
+  color: var(--ink, #151b18);
+}
+.fee-preview .strong {
+  background: rgba(14, 115, 87, 0.1);
+}
+.fee-preview .strong b {
+  color: var(--pine, #0e7357);
+}
+
+/* ============================================================
+   v34 · the fund card carries a photograph
+   ------------------------------------------------------------
+   The drawn emblem stays, because a fund's logo must never be copied.
+   Underneath it there is now a real photograph of what the money is for, with a
+   scrim so the initials and the credit line stay readable on any picture, and a
+   credit at the bottom corner. The picture is decoration with a caption, not a
+   claim: the alt says it is stock and not the fund.
+   ============================================================ */
+.fund-cover.has-photo {
+  height: 124px;
+  background: #dfe7e2;
+}
+.fund-cover.has-photo .fund-photo {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 38%;
+  display: block;
+  z-index: 0;
+}
+/* the scrim: bottom-left heavy for the initials, top-right light for the tag */
+.fund-cover.has-photo .fund-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background:
+    linear-gradient(180deg, rgba(6, 16, 12, 0.3) 0%, rgba(6, 16, 12, 0.02) 40%, rgba(6, 16, 12, 0.52) 100%),
+    linear-gradient(90deg, color-mix(in srgb, var(--c1, #0e7357) 48%, transparent) 0%, transparent 52%);
+}
+.fund-cover.has-photo .fund-seal,
+.fund-cover.has-photo .fund-mark,
+.fund-cover.has-photo .fund-tag,
+.fund-cover.has-photo .fund-credit,
+.fund-cover.has-photo .fund-weave {
+  z-index: 2;
+}
+.fund-cover.has-photo .fund-mark {
+  background: rgba(255, 255, 255, 0.96);
+  box-shadow: 0 6px 18px -8px rgba(0, 0, 0, 0.6);
+}
+/* the credit is text, so it gets a plate of its own: at 9px over a photograph a
+   shadow is not enough, and a credit nobody can read is not a credit */
+.fund-cover.has-photo .fund-credit {
+  right: 8px;
+  bottom: 8px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(6, 16, 12, 0.58);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #fff;
+  font-size: 10px;
+  letter-spacing: 0.005em;
+  text-shadow: none;
+  backdrop-filter: blur(6px);
+}
+@media (max-width: 640px) {
+  .fund-cover.has-photo {
+    height: 112px;
+  }
+}
+
+/* the avatar in the "how learners see you" strip is a picture, not a column:
+   the shared `> div` rule was stretching it into an oval */
+.me-head > .avatar {
+  flex: 0 0 auto;
+  aspect-ratio: 1;
+  border-radius: 50%;
 }

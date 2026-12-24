@@ -246,8 +246,8 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
   {
     const { w } = await load("admin/users.html", ADMIN, SEED);
     check("users: export accounts offered", !!$('[data-adact="export-users"]', w));
-    /* a role is set at registration and is permanent: there is no control on
-       this page that can promote, demote or self-assign one */
+    /* a role is a label, not a free-text field: it changes through two buttons
+       with a confirm sheet, never by typing a value into a row */
     check("users: no role selector anywhere", !$("[data-role-for]", w) && !$('select[aria-label^="Role for"]', w));
     const chips = $$(".chip.role-chip", w);
     check("users: the role is a label instead", chips.length > 0, String(chips.length));
@@ -257,8 +257,8 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
       $$("#viewBody tbody tr", w).length + " rows / " + chips.length + " chips"
     );
     check(
-      "users: the chip says why it cannot be changed",
-      /permanent/i.test((chips[0] && chips[0].getAttribute("title")) || "")
+      "users: the chip says an admin can change it",
+      /admin can change/i.test((chips[0] && chips[0].getAttribute("title")) || "")
     );
 
     /* banning is the reversible power the page does have */

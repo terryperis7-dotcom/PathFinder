@@ -7,8 +7,15 @@ const $ = (s, r = document) => r.querySelector(s),
 /* ---------- State ---------- */
 const PF_PROFILE_DEFAULTS = {
   name: "",
+  /* how somebody can be reached off the site (WhatsApp, a call, an email) */
+  phone: "",
+  /* a second address for a parent or a school account */
+  altEmail: "",
   stage: "KCSE Form 3–4",
-  county: "Nairobi",
+  /* empty, not "Nairobi": a default here silently overwrote the county the
+     person chose at sign-up, so they were asked for it twice and answered
+     correctly the first time */
+  county: "",
   school: "",
   pathway: "",
   electives: [],
@@ -113,26 +120,105 @@ let SESSION = store.get("pf-session-v1", null);
 
 /* ---------- per-account data ---------- */
 const pfUid = () => (SESSION && SESSION.id) || "";
+
+/* ---------- the profile gets its own key ----------
+   The profile used to live only inside pf-state-v1, alongside grades,
+   assessments, documents metadata and the admin overlays. That blob is written
+   on every keystroke, and once it grew past the origin's quota every write
+   threw — including the one that was supposed to save the name somebody had
+   just typed. `save()` swallowed the error, the page said "Profile saved", and
+   the name was gone on reload. That is exactly the bug a learner reported.
+
+   A profile is a few hundred bytes. It now has its own key (pf-prof-v1), its
+   own write, and a return value that says whether it worked, so the page can
+   either say "saved" honestly or say what went wrong. */
+const PROFILE_KEY = "pf-prof-v1";
+const pfProfileOwner = () => (SESSION && SESSION.id ? String(SESSION.id) : "guest");
+function pfProfileShelf() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(PROFILE_KEY) || "null");
+    return raw && typeof raw === "object" ? raw : {};
+  } catch (e) {
+    return {};
+  }
+}
+function pfWriteShelf(owner, profile) {
+  const shelf = pfProfileShelf();
+  shelf[owner] = Object.assign({}, profile);
+  try {
+    localStorage.setItem(PROFILE_KEY, JSON.stringify(shelf));
+    return { ok: true };
+  } catch (e) {
+    /* The picture is the only part big enough to fail on its own. Drop it,
+       keep the facts, and tell the truth about what was kept. */
+    const lean = Object.assign({}, profile, { avatar: { kind: "initials" } });
+    try {
+      localStorage.setItem(PROFILE_KEY, JSON.stringify(shelf));
+      return { ok: false, reason: "picture", kept: lean };
+    } catch (e2) {
+      return { ok: false, reason: "storage" };
+    }
+  }
+}
+/* One write for every profile edit, from any page. Returns {ok, reason?}. */
+function pfSaveProfile(patch) {
+  S.profile = Object.assign({}, S.profile || {}, patch || {});
+  const owner = pfProfileOwner();
+  const res = pfWriteShelf(owner, S.profile);
+  if (!res.ok && res.reason === "picture") S.profile.avatar = { kind: "initials" };
+  S.profiles = S.profiles || {};
+  S.profiles[owner] = Object.assign({}, S.profile);
+  /* the rest of the state still gets written; its failure no longer decides
+     whether the profile was saved */
+  try {
+    save();
+  } catch (e) {}
+  return res;
+}
 /* Copy the live profile onto the shelf for the account that is signed in. */
 function pfStashProfile() {
-  if (!SESSION) return;
+  if (!S.profile) return;
+  const owner = pfProfileOwner();
+  pfWriteShelf(owner, S.profile);
+  /* kept in the state blob too: pages and tests read it there, and it is the
+     fallback if the profile key itself is ever unavailable */
   S.profiles = S.profiles || {};
-  S.profiles[SESSION.id] = Object.assign({}, S.profile);
+  S.profiles[owner] = Object.assign({}, S.profile);
 }
 /* Pull the signed-in account's profile back off the shelf. A brand-new account
    inherits whatever the person already typed as a guest, then owns it. */
 function pfHydrateProfile() {
   if (!SESSION) return;
   S.profiles = S.profiles || {};
-  const saved = S.profiles[SESSION.id];
+  /* the profile key is the newer copy; the state blob is the fallback for a
+     device that was used before this build */
+  const shelf = pfProfileShelf();
+  const saved = shelf[String(SESSION.id)] || S.profiles[SESSION.id];
   if (saved) {
     S.profile = Object.assign({}, PF_PROFILE_DEFAULTS, saved);
     if (!S.profile.name) S.profile.name = SESSION.name || "";
   } else {
-    S.profile = Object.assign({}, PF_PROFILE_DEFAULTS, S.profile, { name: S.profile.name || SESSION.name || "" });
+    S.profile = Object.assign({}, PF_PROFILE_DEFAULTS, S.profile, {
+      name: S.profile.name || SESSION.name || "",
+      /* the two facts already given at sign-up are not asked for again */
+      county: S.profile.county || SESSION.county || "",
+      stage: (S.profile.stage && S.profile.stage !== PF_PROFILE_DEFAULTS.stage ? S.profile.stage : "") || SESSION.stage || PF_PROFILE_DEFAULTS.stage
+    });
     pfStashProfile();
   }
 }
+/* At boot the shelf for whoever owns this device wins over the state blob: if
+   the blob was ever too big to write, the name and picture are still here. */
+(function pfLoadProfileAtBoot() {
+  try {
+    const saved = pfProfileShelf()[pfProfileOwner()];
+    if (saved && typeof saved === "object" && Object.keys(saved).length) {
+      S.profile = Object.assign({}, PF_PROFILE_DEFAULTS, saved);
+      if (!S.profile.name && SESSION && SESSION.name) S.profile.name = SESSION.name;
+    }
+  } catch (e) {}
+})();
+
 /* ---------- one account cannot inherit another's work ----------
    The library (institutions, courses, scholarships) is shared reference data.
    A booking is a marketplace record, so it stays shared too — a tutor must see
@@ -200,7 +286,7 @@ function pfPersonalBlank() {
    else, automatic only here so the showcase is never an empty page. */
 function pfSeedDemoGrades() {
   if (typeof stageSubjects !== "function" || typeof isCBC !== "function") return;
-  const subs = stageSubjects();
+  const subs = mySubjects();
   const set = isCBC()
     ? ["ME", "ME", "ME", "AE", "AE", "EE"]
     : ["B+", "B", "B", "B+", "B", "B-", "A-", "B", "B-", "C+", "B+", "A-"];
@@ -659,7 +745,40 @@ async function hashPw(pw, salt) {
     return "fallback_" + h;
   }
 }
-const activeTutors = () => PF_TUTORS.filter((t) => !S.suspended[t.id]);
+/* ---------- whose directory is this? ----------
+   The eight tutors in the pilot directory are samples. A person who created a
+   real account, with a real email and a real password, is not here to be shown
+   somebody else's make-believe; they get the real directory (empty until real
+   tutors join) and a switch that says exactly what the samples are, for anyone
+   who wants to see the shape of the thing before it is full. A demo account,
+   and a signed-out visitor, get the samples with the DEMO label on them. */
+const pfDemoAccount = () => !!(SESSION && SESSION.demo);
+function pfDemoDirectoryOn() {
+  if (pfDemoAccount() || !SESSION) return true;
+  return S.showDemoDirectory === true;
+}
+function pfSetDemoDirectory(on) {
+  S.showDemoDirectory = !!on;
+  save();
+}
+const activeTutors = () =>
+  (pfDemoDirectoryOn() ? PF_TUTORS : []).filter((t) => !S.suspended[t.id]);
+
+/* What a learner can actually book.
+   A tutor publishes week windows on the availability grid ("Mon|10 AM–12").
+   Those used to sit in state and go nowhere: checkout read a fixed list baked
+   into the sample record, so a tutor could publish ten hours and a learner would
+   still see the same six slots. This is the one place both sides read. */
+function pfTutorSlots(t) {
+  const published = (t && S.tutorSlots && S.tutorSlots[t.id]) || null;
+  if (published && published.length) {
+    return published.map((k) => {
+      const [d, ...rest] = String(k).split("|");
+      return { d, t: rest.join("|"), key: k };
+    });
+  }
+  return (t && t.slots) || [];
+}
 function checksOf(t) {
   const base = t.checks || {},
     ov = S.verify[t.id] || {};

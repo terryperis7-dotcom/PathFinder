@@ -51,7 +51,7 @@ const sw = read(path.join(ROOT, "sw.js"));
 /* ---------- 1. every page ---------- */
 {
   const all = pages();
-  check("pages: the site still has all 40", all.length === 40, String(all.length));
+  check("pages: the site still has all 41", all.length === 41, String(all.length));
 
   const missingLink = all.filter((p) => !/assets\/css\/theme\.css/.test(read(p)));
   check("pages: every page loads the theme stylesheet", missingLink.length === 0, missingLink.join(", "));
@@ -93,8 +93,8 @@ const sw = read(path.join(ROOT, "sw.js"));
   check("boot: one storage key, and it is documented", /var KEY = "pf-theme-v1"/.test(themeJs));
   check("boot: the key is not stolen from another feature", !/pf-session-v1|pf-lesson-lite/.test(themeJs));
   check("boot: it writes the theme on the root element", /root\.setAttribute\("data-theme"/.test(themeJs));
-  check("boot: no decision means no attribute, so the phone decides", /removeAttribute\("data-theme"\)/.test(themeJs));
-  check("boot: it follows the phone when nobody has chosen", /prefers-color-scheme: dark/.test(themeJs));
+  check("boot: no decision still writes an attribute, so nothing is guessed", /root\.setAttribute\("data-theme", now\)/.test(themeJs));
+  check("boot: the site opens light and never asks the phone", /return choice === "dark" \? "dark" : "light"/.test(themeJs) && !/matchMedia\("\(prefers-color-scheme: dark\)"\)\.matches/.test(themeJs));
   check("boot: it also repaints the browser's own bar", /theme-color/.test(themeJs));
   check("boot: a broken localStorage does not break the page", /try\s*\{[\s\S]{0,80}localStorage/.test(themeJs));
   check("boot: the toggle is one delegated listener", /addEventListener\("click"/.test(themeJs));
@@ -211,22 +211,26 @@ const sw = read(path.join(ROOT, "sw.js"));
   }
 
   {
+    /* the whole point of this build: a dark phone must not produce a dark site */
     const w = open(null);
     check(
-      "toggle: with no choice the page follows the phone",
-      w.document.documentElement.getAttribute("data-theme") === null &&
-        w.document.documentElement.style.colorScheme === "dark"
+      "toggle: with no choice the page is light, even on a dark phone",
+      w.document.documentElement.getAttribute("data-theme") === "light" &&
+        !/dark/.test(w.document.documentElement.style.colorScheme)
     );
-    check("toggle: and leaves no attribute of its own", w.document.documentElement.getAttribute("data-theme") === null);
+    check("toggle: and says so on the root element", w.document.documentElement.dataset.theme === "light");
     w.document.body.innerHTML = '<button data-theme-btn aria-pressed="false"></button>';
     w.eval("window.pfTheme.paint()");
     w.document.querySelector("[data-theme-btn]").dispatchEvent(new w.MouseEvent("click", { bubbles: true }));
-    check("toggle: the first press makes a real choice", w.localStorage.getItem("pf-theme-v1") === "light");
-    check("toggle: and it holds against the phone", w.document.documentElement.dataset.theme === "light");
+    check("toggle: the first press is a real choice", w.localStorage.getItem("pf-theme-v1") === "dark");
+    check("toggle: and it holds against the phone", w.document.documentElement.dataset.theme === "dark");
+    w.eval("window.pfTheme.set('light')");
+    check("toggle: light is remembered too", w.localStorage.getItem("pf-theme-v1") === "light");
     w.eval("window.pfTheme.set('system')");
     check(
-      "toggle: asking for the phone again clears the attribute",
-      w.document.documentElement.getAttribute("data-theme") === null
+      "toggle: asking for the phone is treated as light, not as a guess",
+      w.document.documentElement.dataset.theme === "light" &&
+        w.localStorage.getItem("pf-theme-v1") === "system"
     );
   }
 

@@ -6,7 +6,7 @@
 function renderDashboard() {
   const box = $("#dashBox");
   if (!box) return;
-  const subs = stageSubjects();
+  const subs = mySubjects();
   const has = subs.some((s) => S.grades[s]);
   const name = SESSION ? SESSION.name.split(" ")[0] : S.profile.name ? S.profile.name.split(" ")[0] : "there";
 
@@ -93,6 +93,42 @@ function renderDashboard() {
           ${pfDonut(mix.segments, { centre: avgPct + "%", centreLabel: isCBC() ? "average" : "of top grade", unit: "%", alt: "Grade mix across your subjects" })}
           <div class="pie-foot"><button class="link-mini" data-nav="tracker">Add or edit scores</button></div>
         </aside>
+      </div>
+    </section>
+
+    <section class="card dash-shape" style="margin-bottom:16px">
+      <div class="sec-head">
+        <div><h3>The shape of your results</h3><p class="tiny muted">Your subjects from strongest to weakest, as a share of the top grade. The dashed line is your own average.</p></div>
+        <div style="display:flex;gap:8px;align-items:center">
+          <span class="chip ${avgPct >= 60 ? "green" : "amber"}">${avgPct}% average</span>
+          <button class="btn btn-ghost btn-sm" data-nav="tracker">${ic("i-chart", "sm")} Detail</button>
+        </div>
+      </div>
+      <div class="dash-shape-grid">
+        <div class="dash-shape-chart">
+          ${pfLineChart(
+            rows
+              .slice()
+              .sort((a, b) => b.pct - a.pct)
+              .map((r) => ({ label: r.s.split(" ")[0], value: r.pct, note: r.s + " · " + gradeLabel(r.g) })),
+            {
+              max: 100,
+              target: avgPct,
+              unit: "%",
+              id: "dash-shape",
+              colour: "#6b4fc4",
+              series: "Subject strength",
+              alt: "Each subject's grade as a percentage of the top grade",
+              foot: rows.length + " subject" + (rows.length === 1 ? "" : "s")
+            }
+          )}
+        </div>
+        <div class="dash-shape-side">
+          <div class="shape-cell"><span>Strongest</span><b>${esc(strong.s)}</b><small>${esc(gradeLabel(strong.g))}</small></div>
+          <div class="shape-cell"><span>Weakest</span><b>${esc(weak.s)}</b><small>${esc(gradeLabel(weak.g))}</small></div>
+          <div class="shape-cell"><span>Spread</span><b>${Math.round(strong.pct - weak.pct)}<small>pts</small></b><small>between best and weakest</small></div>
+          <div class="shape-cell"><span>${isKCSE() ? "Best seven" : "Subjects graded"}</span><b>${isKCSE() ? t + "<small>/84</small>" : rows.length + "<small>/" + subs.length + "</small>"}</b><small>${isKCSE() ? "aggregate" : "of your subjects"}</small></div>
+        </div>
       </div>
     </section>
 

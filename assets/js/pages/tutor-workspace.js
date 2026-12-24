@@ -52,7 +52,11 @@ const TS_SECTIONS = [
   ["requests", "Requests", "i-cal", "tspace", { tab: "requests" }],
   ["students", "My students", "i-users", "tutor-students", null],
   ["schedule", "Availability", "i-clock", "tutor-schedule", null],
-  ["sessions", "Session log", "i-file", "tutor-sessions", null]
+  ["sessions", "Session log", "i-file", "tutor-sessions", null],
+  /* the fifth thing a tutor needs is their own record: the rate they charge,
+     what they teach, and how a learner reaches them. It used to be settable
+     once, during sign-up, and never again. */
+  ["me", "My profile", "i-user", "tspace", { tab: "me" }]
 ];
 function renderTsTabs() {
   const host = $("#tsTabs");
@@ -99,6 +103,79 @@ function tutorDoorHTML(b) {
     return `<a class="btn btn-ghost btn-sm" href="${call}">${ic("i-video", "sm")} Join the call</a>`;
   return "";
 }
+/* A tutor sets the fee for one session.
+   The published hourly rate is the default, and it stays the default. This is
+   for the exceptions: two papers in one sitting, a slot the learner asked to
+   extend, a family paying a different figure. The number is clamped to the
+   platform's own range, the learner sees it on the session before they pay, and
+   the tutor is told what they keep after commission — the same arithmetic the
+   payout uses. */
+function openSessionFee(id) {
+  const b = (S.bookings || []).find((x) => String(x.id) === String(id));
+  if (!b) return;
+  const t = currentTutor();
+  const cutPc = typeof pfCommissionPct === "function" ? pfCommissionPct() : 10;
+  const suggested = Math.round((Number(t.rate) || 450));
+  const now = Number(b.sessionFee) || "";
+  const min = typeof PF_SESSION_FEE_MIN === "number" ? PF_SESSION_FEE_MIN : 100;
+  const max = typeof PF_SESSION_FEE_MAX === "number" ? PF_SESSION_FEE_MAX : 20000;
+  openModal(`<div style="display:flex;align-items:center;gap:10px;margin-bottom:8px">
+      <span class="tile lime">${ic("i-coins", "lg")}</span>
+      <div style="flex:1;min-width:0"><h3 style="font-size:18px">Fee for this session</h3>
+        <p class="tiny muted">${esc(b.learner || "Learner")} · ${esc(b.subject || "session")}${b.slot ? " · " + esc(b.slot) : ""}</p></div>
+      <button class="modal-x" data-close>${ic("i-x")}</button></div>
+    <label class="flab" for="sessFee">Total for this session (KES)</label>
+    <input class="input" id="sessFee" type="number" inputmode="numeric" min="${min}" max="${max}" step="10" value="${now || suggested}" placeholder="${suggested}">
+    <div class="fee-preview" id="feePreview"></div>
+    <p class="tiny muted" style="margin-top:10px">${ic("i-info", "sm")} Your published rate is <b>KES ${suggested}/hr</b>, which is what a new booking will quote. This figure applies to this session only, and the learner sees it before they pay.</p>
+    <div style="display:flex;gap:8px;margin-top:14px">
+      ${now ? `<button class="btn btn-ghost" id="feeReset">Use my rate</button>` : ""}
+      <button class="btn btn-ghost" data-close>Cancel</button>
+      <button class="btn btn-lime" id="feeSave" style="margin-left:auto">${ic("i-check", "sm")} Save fee</button>
+    </div>`);
+  const input = $("#sessFee");
+  const preview = () => {
+    const v = Math.round(Number(input.value) || 0);
+    const keep = Math.max(0, Math.round(v * (1 - cutPc / 100)));
+    const box = $("#feePreview");
+    if (box)
+      box.innerHTML = `<div><span>Learner pays</span><b>KES ${v.toLocaleString()}</b></div>
+        <div><span>PathFinder keeps ${cutPc}%</span><b>KES ${(v - keep).toLocaleString()}</b></div>
+        <div class="strong"><span>You receive</span><b>KES ${keep.toLocaleString()}</b></div>`;
+  };
+  if (input) {
+    input.addEventListener("input", preview);
+    input.focus();
+    preview();
+  }
+  /* named `commit`, not `save`: a local called `save` shadowed the state
+     writer and called itself until the stack ran out */
+  const commit = () => {
+    const v = Math.round(Number(input.value) || 0);
+    if (!Number.isFinite(v) || v < min || v > max)
+      return toast("Enter a fee between KES " + min + " and " + max, "i-info");
+    b.sessionFee = v;
+    b.sessionFeeBy = "tutor";
+    b.sessionFeeAt = Date.now();
+    save();
+    if (typeof sb !== "undefined" && sb.live && sb.live() && sb.patch && b.dbId)
+      sb.patch("bookings", { id: b.dbId }, { fee_kes: v }).catch(() => {});
+    closeModal();
+    renderTspace();
+    toast("Fee for this session set to KES " + v.toLocaleString(), "i-check");
+  };
+  if ($("#feeSave")) $("#feeSave").addEventListener("click", commit);
+  if ($("#feeReset"))
+    $("#feeReset").addEventListener("click", () => {
+      delete b.sessionFee;
+      delete b.sessionFeeBy;
+      save();
+      closeModal();
+      renderTspace();
+      toast("Back to your published rate", "i-check");
+    });
+}
+
 function renderTspace() {
   const box = $("#tsBox");
   if (!SESSION || SESSION.role !== "tutor") {
@@ -115,6 +192,7 @@ function renderTspace() {
       students: "My students",
       schedule: "Availability",
       sessions: "Session log & earnings",
+      me: "My details",
       profile: "Verification"
     }[S.tsTab] || "Overview";
   $("#tsSub").textContent = t.subjects.join(" · ") + " · " + t.area;
@@ -304,6 +382,124 @@ function renderTspace() {
         rerender();
       })
     );
+  } else if (S.tsTab === "me") {
+    /* ---------- the tutor's own record ----------
+       Everything on this screen is written by the tutor and read by learners:
+       their price, their subjects, the phone an admin would ring, and the bio
+       that sits under their name in the directory. Saving writes the profile,
+       the per-tutor rate table and, when a token is live, the profiles row. */
+    const p = S.profile || {};
+    const teachable = (() => {
+      const base = typeof allKcseSubjects === "function" ? allKcseSubjects() : [];
+      const cbe = typeof CBE_CORE !== "undefined" ? CBE_CORE : [];
+      const extra = ["Integrated Science", "Business Studies", "Computer Studies", "Home Science"];
+      return [...new Set([].concat(base, cbe, extra))].sort();
+    })();
+    const mine = new Set((p.subjects && p.subjects.length ? p.subjects : t.subjects || []).filter(Boolean));
+    const rate = Math.round(Number(S.tutorRate) || Number((S.rates || {})[t.id]) || t.rate || 450);
+    box.innerHTML = `
+      <div class="grid g2" style="align-items:start">
+        <section class="card">
+          <div class="sec-head"><div><h3>How learners see you</h3>
+            <p class="tiny muted">This is the card in the directory, the price on a session, and the bio under your name.</p></div></div>
+          ${(() => "<div class=\"me-head\">" + tutorAvatar(t, 64) + "<div><b style=\"font-family:var(--font-d);font-size:18px;color:var(--pine3)\">" + esc(SESSION.name) + "</b><div class=\"tiny muted\">" + esc(mine.size ? [...mine].join(" · ") : "No subjects yet") + "</div></div>" + '<button class="btn btn-ghost btn-sm" data-me-photo>' + ic("i-camera", "sm") + " Change photo</button></div>")()}
+          <label class="flab" for="meName">Full name</label>
+          <input class="input" id="meName" maxlength="60" value="${esc(SESSION.name || p.name || "")}" autocomplete="name">
+          <div class="pp-two" style="margin-top:10px">
+            <div><label class="flab" for="mePhone">Phone (for calls and WhatsApp)</label>
+              <input class="input" id="mePhone" inputmode="tel" value="${esc(p.phone || "")}" placeholder="07xx xxx xxx"></div>
+            <div><label class="flab" for="meAlt">Alternative email</label>
+              <input class="input" id="meAlt" type="email" value="${esc(p.altEmail || "")}" placeholder="backup@example.com"></div>
+          </div>
+          <div class="pp-two" style="margin-top:10px">
+            <div><label class="flab" for="meCounty">Teaching area</label>
+              <select class="input" id="meCounty">${COUNTIES.map((c) => `<option${(p.county || t.area) === c ? " selected" : ""}>${esc(c)}</option>`).join("")}</select></div>
+            <div><label class="flab" for="meRate">Your rate per hour</label>
+              <div class="rate-row"><span class="rate-cur">KES</span>
+                <input class="input" id="meRate" type="number" min="300" max="2500" step="50" value="${rate}"><span class="rate-cur">/hr</span></div>
+              <p class="tiny muted" style="margin-top:4px">You keep ${100 - cut}% — the platform's ${cut}% is the only cut, and it is shown on every session.</p></div>
+          </div>
+          <label class="flab" style="margin-top:10px" for="meBio">Short bio</label>
+          <textarea class="input" id="meBio" rows="3" maxlength="220" placeholder="How you teach, and what you are strongest at.">${esc(p.bio || t.bio || "")}</textarea>
+        </section>
+
+        <section class="card">
+          <div class="sec-head"><div><h3>What you teach</h3>
+            <p class="tiny muted">Learners find you by subject. Pick every subject you can actually teach — the directory matches on these words.</p></div>
+            <span class="chip lime" id="meSubCount">${mine.size} selected</span></div>
+          <div class="subj-pick" id="meSubjects">
+            ${teachable.map((sub) => `<button type="button" class="subj-chip${mine.has(sub) ? " on" : ""}" data-sub="${esc(sub)}" aria-pressed="${mine.has(sub)}">${esc(sub)}</button>`).join("")}
+          </div>
+          <div class="pp-acts pp-acts-edit">
+            <button class="btn btn-lime" id="meSave">${ic("i-check", "sm")} Save my profile</button>
+          </div>
+          <p class="tiny muted" style="margin-top:8px">${ic("i-shield", "sm")} Your phone is used by the safety team and for session reminders. It is never shown on your public card.</p>
+        </section>
+      </div>`;
+
+    const chosen = new Set(mine);
+    const count = $("#meSubCount");
+    $$("#meSubjects [data-sub]").forEach((b2) =>
+      b2.addEventListener("click", () => {
+        const sub = b2.dataset.sub;
+        if (chosen.has(sub)) chosen.delete(sub);
+        else chosen.add(sub);
+        b2.classList.toggle("on", chosen.has(sub));
+        b2.setAttribute("aria-pressed", String(chosen.has(sub)));
+        if (count) count.textContent = chosen.size + " selected";
+      })
+    );
+    const photo = $("[data-me-photo]");
+    if (photo)
+      photo.addEventListener("click", () => {
+        if (typeof openAvatarPicker === "function") openAvatarPicker();
+      });
+    const saveBtn = $("#meSave");
+    if (saveBtn)
+      saveBtn.addEventListener("click", async () => {
+        const name = ($("#meName") || {}).value ? $("#meName").value.trim() : SESSION.name;
+        if (name.length < 2) return toast("Add your name", "i-info", true);
+        const rateNow = Math.min(2500, Math.max(300, Math.round(Number(($("#meRate") || {}).value) || 450)));
+        const patch = {
+          name,
+          phone: (" " + $("#mePhone").value).trim(),
+          altEmail: $("#meAlt").value.trim(),
+          county: $("#meCounty").value,
+          bio: $("#meBio").value.trim(),
+          subjects: [...chosen],
+          rate: rateNow
+        };
+        const kept = pfSaveProfile(patch);
+        SESSION.name = name;
+        S.tutorRate = rateNow;
+        S.rates = S.rates || {};
+        S.rates[t.id] = rateNow;
+        const acc = (ACCOUNTS || []).find((a) => a.id === SESSION.id);
+        if (acc) {
+          acc.name = name;
+          acc.county = patch.county;
+          acc.phone = patch.phone;
+          saveAccounts();
+        }
+        store.set("pf-session-v1", SESSION);
+        save();
+        /* the directory row too, so a learner sees the new price immediately */
+        const row = PF_TUTORS.find((x) => x.id === t.id);
+        if (row) {
+          row.rate = rateNow;
+          row.subjects = [...chosen];
+          row.bio = patch.bio;
+          row.area = patch.county;
+        }
+        if (typeof sb !== "undefined" && sb.live()) {
+          try {
+            await sb.patch("profiles", "id=eq." + encodeURIComponent(SESSION.id), { name, county: patch.county || null });
+          } catch (e) {}
+        }
+        toast(kept.ok ? "Saved — learners see KES " + rateNow + "/hr" : "Saved on this device", "i-check");
+        renderTspace();
+        if (typeof renderShell === "function") renderShell();
+      });
   } else if (S.tsTab === "sessions") {
     const done = mine.filter((b) => b.status === "Completed");
     const paidFor = mine.filter((b) => b.status === "Completed" || b.status === "Paid");
@@ -326,7 +522,7 @@ function renderTspace() {
               (b) =>
                 `<tr><td><b style="color:var(--pine3)">${esc(b.learner)}</b></td><td>${esc(b.subject)}</td><td class="tiny muted">${esc(b.slot)}</td><td><span class="chip ${b.status === "Completed" ? "green" : b.status === "Confirmed" ? "green" : b.status === "Declined" ? "red" : "amber"}">${esc(b.status)}</span></td><td style="text-align:right;font-family:var(--font-d);font-weight:800">${ledgerFee(b, t) ? "KES " + ledgerFee(b, t).toLocaleString() + `<span class="tiny muted" style="display:block;font-weight:600">you keep KES ${(typeof pfTutorNet === "function" ? pfTutorNet(ledgerFee(b, t)) : Math.round(ledgerFee(b, t) * (1 - cutPc / 100))).toLocaleString()}</span>` : "—"}</td><td style="text-align:right;white-space:nowrap">${
                   typeof pfSessChipHTML === "function" ? pfSessChipHTML(b) + " " : ""
-                }${tutorDoorHTML(b)}</td></tr>`
+                }${b.sessionFee ? `<span class="chip tiny" title="Fee you agreed for this session">agreed</span> ` : ""}<button class="btn btn-ghost btn-sm" data-feefor="${esc(String(b.id))}" type="button">${ic("i-coins", "sm")} Fee</button> ${tutorDoorHTML(b)}</td></tr>`
             )
             .join("")
         : `<tr><td colspan="6" class="small muted" style="padding:20px;text-align:center">No sessions yet. Accept a request and it appears here.</td></tr>`
@@ -365,20 +561,39 @@ function renderTspace() {
     $$("[data-open-dossier]", box).forEach((btn) =>
       btn.addEventListener("click", () => go("lesson", { b: btn.dataset.openDossier }))
     );
+    /* the fee for one particular session, agreed by the tutor who is teaching it */
+    $$("[data-feefor]", box).forEach((btn) =>
+      btn.addEventListener("click", () => openSessionFee(btn.dataset.feefor))
+    );
     const ex = $("#tsExport", box);
     if (ex)
+      /* A tutor's ledger is a statement: what was taught, what it billed,
+         what the platform kept, and what they are owed. A PDF, not a CSV. */
       ex.addEventListener("click", () => {
-        const rows = [["Date", "Student", "Subject", "Slot", "Status", "Fee KES"]].concat(
-          mine.map((b) => [
-            new Date(b.completedAt || b.ts || Date.now()).toISOString().slice(0, 10),
-            b.learner || "",
-            b.subject || "",
-            b.slot || "",
-            b.status || "",
-            String(ledgerFee(b, t))
-          ])
-        );
-        if (saveFile("pathfinder-session-ledger.csv", toCSV(rows))) toast("Ledger exported", "i-download");
+        const done = mine.filter((b) => b.status === "Completed" || b.status === "Paid");
+        const gross = done.reduce((n, b) => n + ledgerFee(b, t), 0);
+        const cut = typeof pfCommissionPct === "function" ? pfCommissionPct() : 10;
+        const net = typeof pfTutorNet === "function" ? pfTutorNet(gross) : Math.round(gross * (1 - cut / 100));
+        return pfExportPDF({
+          title: "Session ledger",
+          subtitle: esc(t.name) + " · " + esc(t.subjects.join(", ")),
+          chips: [mine.length + " sessions", cut + "% commission"],
+          sections: [
+            { type: "kpis", items: [
+              { value: String(done.length), label: "completed & paid" },
+              { value: "KES " + gross.toLocaleString(), label: "billed" },
+              { value: "KES " + net.toLocaleString(), label: "you keep", note: "after " + cut + "%" }
+            ] },
+            { type: "table", head: ["Date", "Student", "Subject", "Slot", "Status", "Fee (KES)"],
+              rows: mine.map((b) => [
+                new Date(b.completedAt || b.ts || Date.now()).toISOString().slice(0, 10),
+                b.learner || "", b.subject || "", b.slot || "", b.status || "", String(ledgerFee(b, t))
+              ]),
+              align: ["", "", "", "", "", "num"], empty: "No sessions yet." }
+          ],
+          note: "The commission is set by PathFinder and shown to you on every session. Fees are what learners were asked to pay; payouts arrive three days after a session is settled.",
+          sign: true
+        });
       });
     wireTutor(box);
   } else {

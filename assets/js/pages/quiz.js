@@ -42,13 +42,20 @@ function pathwayPickerHTML() {
 }
 function gradeStepHTML() {
   const s = stage(),
-    subs = stageSubjects();
+    subs = mySubjects();
   const filled = subs.filter((x) => S.grades[x]).length;
+  /* The stage used to be asked for again here, a screen after the person had
+     already told us at sign-up and in their profile. It is now a fact this page
+     reads, with the way to change it in the one place it belongs. */
   return `<div class="card">
     <span class="eyebrow">Step 1 of ${PF_QUESTIONS.length + 1} · ${esc(s.label)}</span>
-    <h3 class="step-title">Where are you now?</h3>
-    <p class="small muted">Everything below adapts to your stage — the subjects, the grading scale and the advice. Change it any time.</p>
-    ${stagePickerHTML()}
+    <h3 class="step-title">Your grades</h3>
+    <p class="small muted">${isCBC() ? "The levels your teacher reports" : "Real or predicted grades"} for the subjects you take. Everything after this adapts to them.</p>
+    <div class="stage-where">
+      <span class="chip">${ic("i-cap", "sm")} ${esc(s.label)}</span>
+      <span class="chip">${ic("i-book", "sm")} ${subs.length} subject${subs.length === 1 ? "" : "s"}</span>
+      <a class="link-mini" href="${PF_ROOT}student/profile.html">Change stage or subjects</a>
+    </div>
     <div class="stage-note">${ic("i-info", "sm")}<span><b>${esc(s.exam ? s.exam : "No national exam yet")}</b> — ${esc(s.examNote || "")}</span></div>
     ${s.id === "senior" ? pathwayPickerHTML() : ""}
     <div class="step-head">
@@ -83,7 +90,7 @@ function gradeRow(subject) {
     </select></div>`;
 }
 function updateGradeMeta() {
-  const subs = stageSubjects();
+  const subs = mySubjects();
   subs.forEach((s) => {
     const el = document.querySelector(`[data-pts="${s}"]`);
     if (el)
@@ -99,16 +106,19 @@ function updateGradeMeta() {
 const DEMO_LEVELS = { EE: ["EE", "EE", "ME", "ME", "ME", "AE"], ME: ["ME", "ME", "ME", "AE", "AE", "AE"] };
 
 function renderQuiz() {
+  /* One block per step, and there are seven of them: where you are, then six
+     questions. The bar used to draw eight, which made "Step 1 of 7" contradict
+     the thing right above it. The last step is the result. */
   const total = PF_QUESTIONS.length + 1,
     step = S.qStep,
-    segs = total + 1;
+    segs = total;
   const prog = document.querySelector("#quizProg");
   if (prog)
-    prog.innerHTML = Array.from({ length: segs }, (_, i) => `<i class="${i <= step ? "done" : ""}"></i>`).join("");
+    prog.innerHTML = Array.from({ length: segs }, (_, i) => `<i class="${i < step ? "done" : i === step ? "done now" : ""}"></i>`).join("");
   const box = document.querySelector("#quizBox");
   if (!box) return;
 
-  if (step === segs - 1) {
+  if (step >= segs) {
     renderResult(box);
     return;
   }
@@ -148,7 +158,7 @@ function renderQuiz() {
       })
     );
     document.querySelector("#demoFill").addEventListener("click", () => {
-      const keys = stageSubjects();
+      const keys = mySubjects();
       S.grades = {};
       if (isCBC()) {
         const set = DEMO_LEVELS.ME;
@@ -179,7 +189,7 @@ function renderQuiz() {
       updateGradeMeta();
     });
     document.querySelector("#gradesNext").addEventListener("click", () => {
-      const subs = stageSubjects();
+      const subs = mySubjects();
       const m = subs.filter((s) => !S.grades[s]);
       const need = isCBC() ? 5 : 7;
       if (m.length && subs.length - m.length < need) {
@@ -319,10 +329,10 @@ function ccRing(pct) {
 function paintResults(box, res) {
   const top = res[0];
   const traits = topTraits(S.answers, 2);
-  const bestSub = stageSubjects()
+  const bestSub = mySubjects()
     .filter((s) => S.grades[s])
     .sort((a, b) => gradeValue(S.grades[b]) - gradeValue(S.grades[a]))[0];
-  const weakest = stageSubjects()
+  const weakest = mySubjects()
     .filter((s) => S.grades[s])
     .sort((a, b) => gradeValue(S.grades[a]) - gradeValue(S.grades[b]))[0];
   const check = stageReadiness();
@@ -415,7 +425,9 @@ function paintResults(box, res) {
         return `<div class="result-card${i === 0 ? " top" : ""}">
           <div class="rc-head"><span class="rank-badge">${i + 1}</span><span class="tile ${p.tile}">${ic(p.icon)}</span>
             <div style="flex:1;min-width:0"><div class="rc-title"><h3>${esc(p.name)}</h3>${i === 0 ? '<span class="chip pine">Best match</span>' : ""}</div>
-              <p class="small muted">${esc(p.why)}</p></div>
+              <p class="small muted">${esc(p.why)}</p>
+              <p class="rc-mix tiny"><span>Interest <b>${p.interest != null ? p.interest + "%" : "—"}</b></span><span>Subjects <b>${p.feasibility != null ? p.feasibility + "%" : "—"}</b></span><span>${p.covered != null ? p.covered + " of " + p.slots.length + " subject groups graded" : "grades not entered"}</span></p>
+              ${p.strongest ? `<p class="rc-whyyou tiny muted">Strongest for this pathway: <b>${esc(p.strongest)}${S.grades[p.strongest] ? " (" + esc(S.grades[p.strongest]) + ")" : ""}</b>${p.missing && p.missing.length ? " · not checked: " + esc(p.missing.join(", ")) : ""}</p>` : ""}</div>
             <div style="text-align:right"><div class="match-big">${matched}%</div><div class="tiny muted">match</div></div></div>
           <div class="bar" style="margin-top:14px"><i style="width:${matched}%"></i></div>
           <div class="prog-chips">${p.roles.map((r) => `<span class="chip">${esc(r)}</span>`).join("")}</div>

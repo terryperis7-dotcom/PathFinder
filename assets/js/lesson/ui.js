@@ -388,41 +388,124 @@ function uiHand(on) {
   toggle("#handNote", Boolean(on));
 }
 
+/* ============================================================
+   The connection pill, told from the phone's own answer
+   ------------------------------------------------------------
+   The pill used to say "4G · Clear" whenever the socket was up — a claim about
+   the network made by something that cannot see the network. A learner on 3G in
+   Kisumu was being told they had 4G, and the "3G Lite" switch beside it looked
+   like decoration because nothing ever suggested turning it on.
+
+   It now reads navigator.connection.effectiveType (Chromium, and most Android
+   browsers in Kenya), falls back to navigator.onLine, and says the truth:
+
+       "4G · Clear"  ·  "3G · Fair"  ·  "2G · Slow"  ·  "Offline"
+
+   On 2G or 3G the pill offers 3G Lite, and the room switches to it by itself
+   the first time — 240p uses about a third of the data, and on a 2G/3G link
+   that is the difference between a lesson and a slideshow. The switch stays in
+   the learner's hands: once they turn it off, it is never turned back on for
+   them.
+   ============================================================ */
+function uiConnection() {
+  if (typeof navigator === "undefined") return { type: "", label: "", tone: "", slow: false };
+  const c = navigator.connection || navigator.mozConnection || navigator.webkitConnection || null;
+  const type = c && c.effectiveType ? String(c.effectiveType) : "";
+  const offline = navigator.onLine === false;
+  if (offline) return { type: "offline", label: "Offline", tone: "bad", slow: false, offline: true };
+  /* A browser that will not report the bearer is not a browser that is on 4G.
+     "Online" is the one thing that is certainly true there. */
+  if (!type) return { type: "unknown", label: "Online", tone: "", slow: false };
+  if (type === "4g") return { type, label: "4G", tone: "", slow: false };
+  if (type === "3g") return { type, label: "3G", tone: "warn", slow: true };
+  if (type === "2g") return { type, label: "2G", tone: "bad", slow: true };
+  return { type, label: "Slow", tone: "bad", slow: true };
+}
+
 function uiNet(state) {
   UI.net = state;
   const pill = document.getElementById("netPill");
   const text = document.getElementById("netPillText");
-  /* A person on a Kenyan mobile connection thinks in bearer and quality, not in
-     socket states: "4G · Clear" says both in one glance, and "Weak signal" is
-     the same sentence as "Reconnecting" without the jargon. */
+  /* Two facts in one glance: what the phone says the link is, and what the room
+     is doing with it. Either half can be missing and the pill still reads. */
   const map = {
-    CONNECTED: ["4G · Clear", ""],
+    CONNECTED: ["Clear", ""],
     CONNECTING: ["Connecting", ""],
     RECONNECTING: ["Weak signal", "warn"],
     DISCONNECTED: ["Offline", "bad"],
     DISCONNECTING: ["Leaving", "warn"],
-    SUBSCRIBED: ["4G · Clear", ""],
+    SUBSCRIBED: ["Clear", ""],
     CHANNEL_ERROR: ["Weak signal", "warn"],
     TIMED_OUT: ["Weak signal", "warn"],
     CLOSED: ["Offline", "bad"]
   };
   const hit = map[String(state || "").toUpperCase()] || ["Connecting", ""];
-  if (text) text.textContent = hit[0];
+  const conn = uiConnection();
+  const tone = hit[1] === "bad" || conn.tone === "bad" ? "bad" : hit[1] === "warn" || conn.tone === "warn" ? "warn" : "";
+  const words = conn.offline
+    ? "Offline"
+    : (conn.label ? conn.label + " · " : "") + hit[0];
+  if (text) text.textContent = words;
   if (pill) {
-    pill.classList.toggle("is-warn", hit[1] === "warn");
-    pill.classList.toggle("is-bad", hit[1] === "bad");
-    pill.title = hit[1] === "bad" ? "The room lost its connection — tap for detail" : "Connection detail";
+    pill.classList.toggle("is-warn", tone === "warn");
+    pill.classList.toggle("is-bad", tone === "bad");
+    pill.dataset.net = conn.type || "unknown";
+    const lite = typeof LSN !== "undefined" && LSN.lite;
+    pill.title = conn.slow
+      ? conn.label + " connection — 3G Lite is " + (lite ? "on (240p)" : "off; turn it on to use about a third of the data")
+      : "Connection detail";
+  }
+  /* the suggestion, not a decision: on a slow link, say so once and offer it */
+  if (conn.slow && typeof lessonSetLite === "function" && typeof LSN !== "undefined" && !LSN.lite && !UI.liteNudged) {
+    UI.liteNudged = true;
+    if (typeof say === "function") say("This looks like a " + (conn.label || "slow") + " connection — 3G Lite is on the right if the video stutters");
   }
   /* the same words, small, on the video itself */
   const q = document.getElementById("ovQuality");
   if (q) {
-    q.dataset.q = hit[1] || "ok";
+    q.dataset.q = tone || "ok";
     const label = q.querySelector("i");
     q.textContent = "";
     if (label) q.appendChild(label);
-    q.appendChild(document.createTextNode(" " + hit[0]));
+    q.appendChild(document.createTextNode(" " + words));
   }
 }
+
+/* Watch the phone's own report: a link that drops from 4G to 3G changes the
+   pill while the call keeps going, which is exactly when a person wants to
+   know why the picture broke up. */
+(function uiNetWatch() {
+  if (typeof window === "undefined" || !window.addEventListener) return;
+  const c = (typeof navigator !== "undefined" && (navigator.connection || navigator.mozConnection)) || null;
+  if (c && c.addEventListener)
+    c.addEventListener("change", () => {
+      if (typeof LSN !== "undefined" && LSN.joined) uiNet(UI.net);
+    });
+  window.addEventListener("online", () => {
+    if (typeof LSN !== "undefined" && LSN.joined) uiNet(UI.net);
+  });
+  window.addEventListener("offline", () => {
+    if (typeof LSN !== "undefined" && LSN.joined) uiNet(UI.net);
+  });
+})();
+
+/* The pill is on screen before anybody joins, so it is painted from the device
+   at boot and not only when the socket reports something. A learner sitting in
+   the lobby on 3G should see 3G, not a blank chip. */
+(function uiNetBoot() {
+  if (typeof document === "undefined") return;
+  let painted = false;
+  const paint = () => {
+    if (painted) return;
+    /* the markup ships the word "Connecting"; replacing it here is the point,
+       so this must not be guarded on the chip being empty */
+    if (!document.getElementById("netPillText")) return;
+    painted = true;
+    uiNet(typeof UI !== "undefined" ? UI.net : "");
+  };
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", paint);
+  else paint();
+})();
 
 /* ---------- tabs ---------- */
 function uiPane(which) {

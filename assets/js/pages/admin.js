@@ -30,7 +30,7 @@ const AD_SECTION = {
   ],
   users: [
     "Users & roles",
-    "A role is set at registration and is permanent — this page can ban an account, not promote it."
+    "An admin can make another account an admin; the last admin cannot be removed, and nobody can demote themselves."
   ],
   safety: ["Safety queue", "Learner reports first. Suspension is a decision, not an automatic ban."],
   data: ["Reference data audit", "What is loaded, what is stale, and where the official source lives."],
@@ -238,12 +238,45 @@ function adKpi(value, label, note, tone) {
 function adEmpty(title, text, action) {
   return `<div class="ac-empty">${ic("i-check")}<b>${esc(title)}</b><p>${esc(text)}</p>${action || ""}</div>`;
 }
+/* One export path for the console, and it writes a PDF.
+   The grid keeps its old shape — a header row and rows — because every caller
+   already builds one, but the reader gets a document with a heading, the
+   admin's name, the time, and a ruled table whose numbers are right-aligned. */
+const AD_EXPORT_TITLES = {
+  "pathfinder-action-trail": ["What admins did", "Every decision taken on this device, newest first"],
+  "pathfinder-requests": ["Learning requests", "Every request, its tutor, its slot and where it got to"],
+  "pathfinder-sessions": ["Session diary", "The week's sessions with the fee recorded against each"],
+  "pathfinder-data-audit": ["Data audit", "Each check, its result, and what the result means"],
+  "pathfinder-deploy-checks": ["Deployment checks", "What is live and what is still missing"],
+  "pathfinder-dpa-register": ["Data protection register", "Controls under the Data Protection Act, 2019"],
+  "pathfinder-tutor-payouts": ["Tutor payouts", "What each tutor earned and what was paid"],
+  "pathfinder-payments": ["Payments", "M-Pesa attempts, their state and their receipts"],
+  "pathfinder-accounts": ["Accounts", "Everyone with an account on this device"]
+};
 function adExport(rows, name) {
-  if (!rows.length) {
+  if (!rows || !rows.length) {
     toast("Nothing to export yet.", "i-info");
     return;
   }
-  if (saveFile(name, toCSV(rows))) toast("Exported " + name, "i-download");
+  const key = String(name || "export").replace(/\.csv$/, "");
+  /* some callers hand over objects rather than grids; both end up a table */
+  if (rows[0] && typeof rows[0] === "object" && !Array.isArray(rows[0])) {
+    const keys = Object.keys(rows[0]);
+    const pretty = (k) => k.replace(/_kes$/, " (KES)").replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
+    rows = [keys.map(pretty)].concat(rows.map((o) => keys.map((k) => (o[k] == null ? "" : o[k]))));
+  }
+  const meta = AD_EXPORT_TITLES[key] || [key.replace(/[-_]/g, " ").replace(/^pathfinder /, ""), "Exported from PathFinder"];
+  const head = rows[0] || [];
+  const body = rows.slice(1);
+  /* a column is numeric when every value in it looks like money or a count */
+  const align = head.map((_, i) => (body.length && body.every((r) => /^-?(\d{1,3}(,\d{3})*|\d+)(\.\d+)?$/.test(String(r[i] ?? "").trim()) && String(r[i]).trim() !== "") ? "num" : ""));
+  return pfExportPDF({
+    title: meta[0],
+    subtitle: meta[1],
+    chips: [body.length + (body.length === 1 ? " row" : " rows"), /demo/i.test(key) ? "DEMO" : "this device"],
+    sections: [{ type: "table", head, rows: body, align, empty: "Nothing in this range." }],
+    note: "Exported from the PathFinder admin console. Rows come from this device's records; nothing here is a claim about the server unless the console says Supabase is connected."
+  });
 }
 
 /* ---------- overview ---------- */
@@ -312,6 +345,28 @@ function adCoverage() {
     `<p class="tiny muted" style="margin-top:8px;line-height:1.5">A zero is a real gap, not a bug: no listing is mapped to that pathway yet.</p>`
   );
 }
+/* ============================================================
+   The console's front page
+   ------------------------------------------------------------
+   A person opening this at 8am needs three things, in this order: what is
+   waiting for a decision, what money is where, and the one or two settings that
+   change how the whole platform behaves. Everything else is a link. The version
+   before this was a wall of equal-weight panels, which is why "where do I change
+   the commission?" had no answer on it.
+   ============================================================ */
+function adTodayBar() {
+  const live = sb.enabled();
+  const d = new Date();
+  const when = d.toLocaleDateString("en-KE", { weekday: "long", day: "numeric", month: "long" });
+  return `<div class="ac-today">
+    <div class="ac-today-l"><span class="eyebrow">${esc(when)}</span>
+      <b>Signed in as ${esc((SESSION && SESSION.name) || "an admin")}</b></div>
+    <div class="ac-today-r">
+      <span class="chip ${live ? "green" : "amber"}">${live ? "Supabase connected" : "Local demo"}</span>
+      <span class="chip">${ic("i-shield", "sm")} Admin only</span>
+    </div>
+  </div>`;
+}
 function adDash() {
   const open = adOpenReports().length,
     pend = adPending().length,
@@ -319,41 +374,97 @@ function adDash() {
   const live = sb.enabled();
   const app = S.tutorApp && !S.tutorApp.reviewed ? 1 : 0;
   const thin = adUnverified().length;
-  const advisories = adAudit().filter((r) => r.s !== "pass").length;
   const requestsTotal = adBookings().length;
+  const refunds = typeof pfRefundRows === "function" ? pfRefundRows() : [];
+  const docs = PF_TUTORS.reduce((n, t) => n + (typeof docsAwaiting === "function" ? docsAwaiting(t.id) : 0), 0);
+  /* money, from the session rows that carry a settled fee */
+  const paidRows = adBookings().filter((b) => pfIs(b, ["Paid", "Completed", "Refunded"]));
+  const collected = paidRows.reduce((sum, b) => sum + (Number(b.fee) || 0), 0);
+  const owed = adBookings()
+    .filter((b) => pfIs(b, ["Ended"]))
+    .reduce((sum, b) => sum + (Number(b.fee) || 0), 0);
+  const cutPc = pfCommissionPct();
+  const cut = Math.round((collected * cutPc) / 100);
+  const act = adActivity();
+  const queueRow = (icon, tone, label, count, href, todo) =>
+    `<div class="ac-li"><span class="ac-dot ${count ? tone : "green"}">${ic(count ? icon : "i-check")}</span>
+      <div class="ac-mid"><b>${esc(label)}</b><span>${esc(todo)}</span></div>
+      <a class="btn ${count ? "btn-dark" : "btn-ghost"} btn-sm" href="${href}">${count ? "Open" : "View"}</a></div>`;
+
   return `${adSection("dash")}
+  ${adTodayBar()}
   <div class="ac-kpis">
     ${adKpi(SESSION ? 1 : 0, "Signed-in accounts", SESSION ? esc(SESSION.name) : "No session", SESSION ? "" : "warn")}
     ${adKpi(requestsTotal, "Learner requests", pend ? pend + " awaiting a decision" : "Queue clear", pend ? "warn" : "good")}
     ${adKpi(open, "Open reports", open ? "Safety queue" : "Nothing to review", open ? "warn" : "good")}
     ${adKpi(susp, "Blocks", susp ? "Tutors hidden from learners" : "No tutor blocked", susp ? "warn" : "good")}
   </div>
+
   <div class="ac-grid two">
     <div class="ac-panel">
-      <div class="ac-sec" style="margin:0 0 6px"><div><h2 style="font-size:15px">What needs attention</h2><p>Real counts from this browser plus labelled demo data.</p></div><span class="chip ${live ? "green" : "amber"}" style="font-size:10px">${live ? "Live data" : "Local demo"}</span></div>
+      <div class="ac-sec" style="margin:0 0 6px"><div><h2 style="font-size:15px">What needs a decision</h2>
+        <p>Counted from this browser, in the order they cost somebody time or money.</p></div>
+        <span class="chip ${pend + open + refunds.length ? "amber" : "green"}" style="font-size:10px">${pend + open + refunds.length ? pend + open + refunds.length + " waiting" : "All clear"}</span></div>
       <div class="ac-list">
-        <div class="ac-li"><span class="ac-dot ${pend ? "amber" : "green"}">${ic(pend ? "i-cal" : "i-check")}</span><div class="ac-mid"><b>Learning requests</b><span>${pend} awaiting a decision</span></div><a class="btn ${pend ? "btn-dark" : "btn-ghost"} btn-sm" href="${adHref("admin-requests")}">Review</a></div>
-        <div class="ac-li"><span class="ac-dot ${open ? "rose" : "green"}">${ic(open ? "i-flag" : "i-check")}</span><div class="ac-mid"><b>Safety reports</b><span>${open} open</span></div><a class="btn ${open ? "btn-danger" : "btn-ghost"} btn-sm" href="${adHref("admin-safety")}">Open</a></div>
-        <div class="ac-li"><span class="ac-dot ${app ? "amber" : "green"}">${ic(app ? "i-clock" : "i-check")}</span><div class="ac-mid"><b>Tutor applications</b><span>${app} to review</span></div><a class="btn btn-ghost btn-sm" href="${adHref("admin-users")}">Verify</a></div>
+        ${queueRow("i-coins", "rose", "Refund decisions", refunds.length, adHref("admin-sessions"), refunds.length ? refunds.length + " learner" + (refunds.length === 1 ? "" : "s") + " waiting inside 72 hours" : "No learner is waiting on a refund")}
+        ${queueRow("i-cal", "amber", "Learning requests", pend, adHref("admin-requests"), pend + " awaiting a decision")}
+        ${queueRow("i-flag", "rose", "Safety reports", open, adHref("admin-safety"), open + " open")}
+        ${queueRow("i-clock", "amber", "Tutor applications", app, adHref("admin-users"), app + " to review")}
+        ${queueRow("i-file", "sky", "Documents to review", docs, adHref("admin-users"), docs ? docs + " uploaded and waiting" : "No uploads waiting")}
         <div class="ac-li"><span class="ac-dot sky">${ic("i-file")}</span><div class="ac-mid"><b>Institution directory</b><span>${PF_INST.length} listings · ${Object.keys(S.instEdit || {}).length} edited · ${PF_INST.filter((i) => !i.photo).length} without a photo</span></div><a class="btn btn-ghost btn-sm" href="${adHref("admin-institutions")}">Edit</a></div>
         <div class="ac-li"><span class="ac-dot amber">${ic("i-shield")}</span><div class="ac-mid"><b>Live verification</b><span>not built · ${thin} pending checks</span></div><a class="btn btn-ghost btn-sm" href="${adHref("admin-deployment")}">Inspect</a></div>
       </div>
       <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px">
         <button class="btn btn-ghost btn-sm" data-adact="seed-request">${ic("i-spark", "sm")} Seed request</button>
         <button class="btn btn-ghost btn-sm" data-adact="seed-report">${ic("i-flag", "sm")} Seed report</button>
-        <a class="btn btn-ghost btn-sm" href="${adHref("admin-deployment")}">Deployment</a>
+        <a class="btn btn-ghost btn-sm" href="${adHref("admin-payments")}">${ic("i-coins", "sm")} Payments</a>
+      </div>
+    </div>
+
+    <div class="stack">
+      <div class="ac-panel">
+        <div class="ac-sec" style="margin:0 0 8px"><div><h2 style="font-size:15px">Money</h2><p>From settled sessions on this device.</p></div></div>
+        <div class="ac-money">
+          <div><span>Collected</span><b>KES ${collected.toLocaleString()}</b></div>
+          <div><span>Owed to tutors</span><b>KES ${Math.round(owed * (1 - cutPc / 100)).toLocaleString()}</b></div>
+          <div><span>Platform commission</span><b>KES ${cut.toLocaleString()}</b></div>
+          <div><span>Commission rate</span><b>${cutPc}%</b></div>
+        </div>
+        <a class="btn btn-ghost btn-sm" href="${adHref("admin-payments")}" style="margin-top:10px">${ic("i-coins", "sm")} Payments &amp; payouts</a>
+      </div>
+
+      <div class="ac-panel" id="adRules">
+        <div class="ac-sec" style="margin:0 0 8px"><div><h2 style="font-size:15px">Platform rules</h2>
+          <p>The two numbers that change what every tutor and every session costs.</p></div></div>
+        <label class="flab" for="adCommission">Commission you keep (%)</label>
+        <div class="ac-rule-row">
+          <input class="input" id="adCommission" type="number" min="5" max="35" step="0.5" value="${cutPc}" style="max-width:110px">
+          <button class="btn btn-lime btn-sm" data-adact="commission-inline" id="adCommissionSave">${ic("i-check", "sm")} Save rate</button>
+          <span class="tiny muted">Tutors see this on every session and in their earnings.</span>
+        </div>
+        <div class="ac-rule-grid">
+          <div><span>Tutor rate range</span><b>KES 300 – 2,500 /hr</b></div>
+          <div><span>Suspension lengths</span><b>24h · 72h · 7d · 30d · review</b></div>
+          <div><span>Refund window</span><b>72 hours after a session</b></div>
+          <div><span>Payout delay</span><b>3 days, then paid</b></div>
+        </div>
+        <p class="tiny muted" style="margin-top:8px">${ic("i-info", "sm")} A session's price is the tutor's own rate × the minutes used; the commission is taken from that, never added on top.</p>
       </div>
     </div>
   </div>
+
   <div class="ac-grid two" style="margin-top:10px">
     <div class="ac-panel"><div class="ac-sec" style="margin:0 0 6px"><div><h2 style="font-size:15px">Pathway coverage</h2><p>Institution listings per pathway — coverage, not available seats.</p></div><span class="chip" style="font-size:10px">Directory</span></div>${adCoverage()}</div>
-    <div class="ac-panel"><h3>Recent activity on this device</h3>${(() => {
-      const ev = adActivity();
-      return ev.length
-        ? `<div class="ac-list">${ev.map((e) => `<div class="ac-li"><span class="ac-dot ${e.tone}">${ic(e.icon)}</span><div class="ac-mid"><b>${esc(e.title)}</b><span>${esc(e.text)}</span></div><span class="chip" style="font-size:10px">${esc(adWhen(e.ts))}</span></div>`).join("")}</div>`
-        : adEmpty("Nothing has happened yet", "Reports, requests and blocked messages appear here as they occur.");
-    })()}</div>
-  </div>${adTrail()}`;
+    <div class="stack">
+    ${adTrail()}
+    <div class="ac-panel"><h3>Recent activity on this device</h3>${
+      act.length
+        ? `<div class="ac-list">${act.map((e) => `<div class="ac-li"><span class="ac-dot ${e.tone}">${ic(e.icon)}</span><div class="ac-mid"><b>${esc(e.title)}</b><span>${esc(e.text)}</span></div><span class="chip" style="font-size:10px">${esc(adWhen(e.ts))}</span></div>`).join("")}</div>`
+        : adEmpty("Nothing has happened yet", "Reports, requests and blocked messages appear here as they occur.")
+    }</div>
+    </div>
+    </div>
+  </div>`;
 }
 
 /* ---------- requests ---------- */
@@ -415,11 +526,15 @@ function adRequests() {
   ${sorted.length ? sorted.map(adRequestCard).join("") : adEmpty(adQ() || f !== "all" ? "Nothing matches that filter" : "No learning requests yet", adQ() || f !== "all" ? "Clear the search or pick another status to see the rest of the queue." : "When a learner requests a session it lands here first. You can seed a labelled sample to test the flow.", `<button class="btn btn-ghost btn-sm" style="margin-top:10px" data-adact="seed-request">${ic("i-spark", "sm")} Add DEMO request</button>`)}
   <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px">
     <button class="btn btn-ghost btn-sm" data-adact="seed-request">${ic("i-spark", "sm")} Add DEMO request</button>
-    <button class="btn btn-ghost btn-sm" data-adact="export-requests">${ic("i-download", "sm")} Export CSV</button>
+    <button class="btn btn-ghost btn-sm" data-adact="export-requests">${ic("i-download", "sm")} Export PDF</button>
   </div>`;
 }
 
 /* ---------- users ---------- */
+function adminsLeft() {
+  return ACCOUNTS.filter((a) => a.role === "admin" && !a.suspended).length;
+}
+
 function adUsers() {
   const stu = ACCOUNTS.filter((a) => a.role === "student").length;
   const tut = ACCOUNTS.filter((a) => a.role === "tutor").length;
@@ -439,14 +554,24 @@ function adUsers() {
         <div class="avatar" style="width:36px;height:36px;flex-basis:36px;font-size:12px">${esc(initials(a.name))}</div>
         <div style="min-width:0"><b style="font-size:14px;display:block;color:var(--pine3)">${esc(a.name)}${self ? " (you)" : ""}</b><span class="tiny muted">${esc(a.email)}</span></div>
       </div></td>
-      <td><span class="chip role-chip role-${esc(a.role)}" title="Set when the account was registered. Roles are permanent here.">${ic(a.role === "tutor" ? "i-shield" : a.role === "admin" ? "i-lock" : "i-users", "sm")} ${esc(a.role)}</span></td>
+      <td><span class="chip role-chip role-${esc(a.role)}" title="An admin can change this. Every change is logged with who made it.">${ic(a.role === "tutor" ? "i-shield" : a.role === "admin" ? "i-lock" : "i-users", "sm")} ${esc(a.role)}</span></td>
       <td class="small">${esc(a.county || "—")}</td>
-      <td>${a.demo ? '<span class="chip demo">DEMO</span>' : a.suspended ? '<span class="chip red">suspended</span>' : `<span class="chip green">${a.live ? "live" : "real"}</span>`}</td>
+      <td>${a.demo ? '<span class="chip demo">DEMO</span>' : a.suspended ? `<span class="chip red" title="Banned${adSuspensionLine(a.id) ? " " + adSuspensionLine(a.id) : ""}">suspended${adSuspensionLine(a.id) ? " · " + adSuspensionLine(a.id) : ""}</span>` : `<span class="chip green">${a.live ? "live" : "real"}</span>`}</td>
       <td>${tutor ? `<span class="chip ${checks === 4 ? "green" : "amber"}" style="font-size:10.5px">${checks}/4 checks</span>` : '<span class="chip" style="font-size:10.5px">—</span>'}</td>
       <td><div class="ac-acts">${
+        self ? "" : `<button class="btn btn-ghost btn-sm" data-adact="reach:${esc(a.id)}" title="WhatsApp, email or an in-app thread">${ic("i-send", "sm")} Message</button>`
+      }${
         tutor
           ? `<button class="btn btn-ghost btn-sm" data-adact="verify:${esc(tutor.id)}">${ic("i-shield", "sm")} Verify</button>`
           : ""
+      }${
+        /* one admin can make another; nobody can touch their own row, and the
+           last admin cannot be removed — see adRoleConfirm below */
+        self
+          ? ""
+          : a.role === "admin"
+            ? `<button class="btn btn-ghost btn-sm" data-adact="role:${esc(a.id)}:student" title="Take admin access away">${ic("i-unlock", "sm")} Remove admin</button>`
+            : `<button class="btn btn-dark btn-sm" data-adact="role:${esc(a.id)}:admin" title="Give this account admin access">${ic("i-lock", "sm")} Make admin</button>`
       }${
         self
           ? '<span class="tiny muted">This is you</span>'
@@ -462,7 +587,7 @@ function adUsers() {
     ${adKpi(ACCOUNTS.length, "Accounts", sb.live() ? "Live · Supabase" : "On this device")}
     ${adKpi(stu, "Learners")}
     ${adKpi(tut, "Tutors", adUnverified().length ? adUnverified().length + " incomplete" : "All verified")}
-    ${adKpi(adm, "Admins", "Database-assigned")}
+    ${adKpi(adm, "Admins", adm > 1 ? "You can add or remove" : "Only one — add another")}
     ${adKpi(allDocs().filter((d) => d.status !== "checked" && d.status !== "rejected").length, "Docs to review", allDocs().length + " uploaded", allDocs().length ? "" : "good")}
   </div>
   ${adFilterBar("users")}
@@ -471,7 +596,7 @@ function adUsers() {
     <span class="chip" style="font-size:10.5px">${list.length} of ${ACCOUNTS.length} shown</span>
   </div>
   <div class="card" style="padding:8px 6px"><div class="table-scroll"><table class="tbl" style="min-width:760px"><thead><tr><th>User</th><th>Role</th><th>County</th><th>Status</th><th>Checks</th><th style="text-align:right">Actions</th></tr></thead><tbody>${rows}</tbody></table></div></div>
-  <div class="ac-note" style="margin-top:10px">${ic("i-lock", "sm")}<span><b>Roles are permanent.</b> A learner who wants to tutor, or a tutor who wants to learn, registers again in that role. Nothing on this page can promote, demote or self-assign a role — which is the point, because a role is what unlocks the data behind it. What you can do here is <b>ban</b> an account so it cannot sign in or send anything; the ban is logged and can be lifted.</span></div>
+  <div class="ac-note" style="margin-top:10px">${ic("i-lock", "sm")}<span><b>Admins can add admins.</b> <b>Make admin</b> on any row gives that person the whole console — every learner's data, tutor documents, payments and payouts. Three limits, so an account cannot be handed power by mistake: you cannot change your <b>own</b> role, the <b>last</b> admin cannot be removed, and every change is written into the trail with your name on it. A learner who wants to tutor still registers again in that role; this page only decides who runs the console.</span></div>
   ${
     S.tutorApp
       ? `<div class="card" style="margin-top:14px"><h3 style="font-size:16px;margin-bottom:6px">Tutor application queue</h3>
@@ -505,7 +630,7 @@ function adUsers() {
     <div class="ac-panel"><h3>Role rules</h3>
       <div class="ac-list">
         <div class="ac-li"><span class="ac-dot green">${ic("i-check")}</span><div class="ac-mid"><b>Sign-up can only create a learner</b><span>Tutor is a reviewed pilot role; admin is assigned in the database.</span></div></div>
-        <div class="ac-li"><span class="ac-dot green">${ic("i-check")}</span><div class="ac-mid"><b>A role never changes here</b><span>Permanent at registration — no opinion, no mistake, no lock-out.</span></div></div>
+        <div class="ac-li"><span class="ac-dot green">${ic("i-check")}</span><div class="ac-mid"><b>Admin access is granted by an admin</b><span>Never yourself, never the last one, and always logged.</span></div></div>
         <div class="ac-li"><span class="ac-dot amber">${ic("i-info")}</span><div class="ac-mid"><b>Banning is one tap and logged</b><span>A ban closes sign-in and sending; a second tap lifts it. Removing a demo account still arms for 2.5 seconds.</span></div></div>
         <div class="ac-li"><span class="ac-dot sky">${ic("i-db")}</span><div class="ac-mid"><b>Supabase mode</b><span>Roles live in <code>profiles.role</code> behind RLS and <code>is_admin()</code>.</span></div></div>
       </div>
@@ -579,15 +704,18 @@ function adReportCard(r) {
       ${
         r.status === "open"
           ? kind === "learner"
-            ? `<button class="btn btn-danger btn-sm" data-adact="restrict:${esc(String(r.id))}">${ic("i-shield", "sm")} Restrict messaging</button>
+            ? `<button class="btn btn-line btn-sm" data-adact="reach:${esc(String(r.learnerId || r.subjectId || ""))}">${ic("i-send", "sm")} Message</button>
+        <button class="btn btn-danger btn-sm" data-adact="restrict:${esc(String(r.id))}">${ic("i-shield", "sm")} Restrict messaging</button>
         <button class="btn btn-dark btn-sm" data-adact="resolve:${esc(String(r.id))}">${ic("i-check", "sm")} Resolve with note</button>
         <button class="btn btn-ghost btn-sm" data-adact="dismiss:${esc(String(r.id))}">${ic("i-check", "sm")} Dismiss</button>`
             : kind === "team"
-              ? `<button class="btn btn-dark btn-sm" data-adact="resolve:${esc(String(r.id))}">${ic("i-check", "sm")} Resolve with note</button>
+              ? `<button class="btn btn-line btn-sm" data-adact="reach:${esc(String(r.subjectId || r.tutorId || ""))}">${ic("i-send", "sm")} Message</button>
+        <button class="btn btn-dark btn-sm" data-adact="resolve:${esc(String(r.id))}">${ic("i-check", "sm")} Resolve with note</button>
         <button class="btn btn-ghost btn-sm" data-adact="dismiss:${esc(String(r.id))}">${ic("i-check", "sm")} Dismiss</button>
         <button class="btn btn-dark btn-sm" data-adact="resolve:${esc(String(r.id))}">${ic("i-check", "sm")} Resolve with note</button>
         <button class="btn btn-ghost btn-sm" data-adact="dismiss:${esc(String(r.id))}">${ic("i-check", "sm")} Dismiss</button>`
-              : `<button class="btn btn-danger btn-sm" data-adact="suspend:${esc(r.tutorId)}:${esc(String(r.id))}">${ic("i-shield", "sm")} Suspend tutor</button>
+              : `<button class="btn btn-line btn-sm" data-adact="reach:${esc(String(r.tutorId || ""))}">${ic("i-send", "sm")} Message</button>
+        <button class="btn btn-danger btn-sm" data-adact="suspend:${esc(r.tutorId)}:${esc(String(r.id))}">${ic("i-shield", "sm")} Suspend tutor</button>
         <button class="btn btn-dark btn-sm" data-adact="resolve:${esc(String(r.id))}">${ic("i-check", "sm")} Resolve with note</button>
         <button class="btn btn-ghost btn-sm" data-adact="dismiss:${esc(String(r.id))}">${ic("i-check", "sm")} Dismiss</button>`
           : `<span class="chip green" style="font-size:10.5px">${esc(r.status)}</span><button class="btn btn-ghost btn-sm" data-adact="reopen-report:${esc(String(r.id))}">${ic("i-refresh", "sm")} Reopen</button>`
@@ -1443,7 +1571,7 @@ function adPayments() {
       adEmpty(
         "No payments yet",
         "A settled lesson appears here with its M-Pesa code, and the tutor's balance is added up under it.",
-        `<button class="btn btn-ghost btn-sm" style="margin-top:10px" data-act="pay-export">${ic("i-download", "sm")} Export CSV</button>`
+        `<button class="btn btn-ghost btn-sm" style="margin-top:10px" data-act="pay-export">${ic("i-download", "sm")} Export PDF</button>`
       )
     );
 
@@ -1508,7 +1636,7 @@ function adPayments() {
   const ledger = `<div class="ac-panel">
     <div class="ac-sec" style="margin-top:0">
       <div><h2>From learners</h2><p>${rows.length} of ${all.length} ${all.length === 1 ? "payment" : "payments"} · newest first</p></div>
-      <button class="btn btn-ghost btn-sm" data-act="pay-export" type="button">${ic("i-download", "sm")} Export CSV</button>
+      <button class="btn btn-ghost btn-sm" data-act="pay-export" type="button">${ic("i-download", "sm")} Export PDF</button>
     </div>
     ${adPayTools()}
     ${
@@ -1554,6 +1682,19 @@ function adPayCommission() {
     });
     input.focus();
   }
+}
+/* The same save, from the box on the overview. One place to change the rate,
+   reachable from the front page and from Payments. */
+function adCommissionInlineSave() {
+  const el = document.getElementById("adCommission");
+  const pct = Number(el && el.value);
+  if (!Number.isFinite(pct) || pct <= 0) return toast("Enter a percentage between 5 and 35.", "i-info");
+  const was = pfCommissionPct();
+  const now = Math.round(pfSetCommission(pct / 100) * 1000) / 10;
+  if (now === was) return toast("That is already the rate: " + now + "%", "i-info");
+  save();
+  toast("Commission now " + now + "% — tutors see it on every session", "i-check");
+  adRender();
 }
 function adPayCommissionSave() {
   const el = document.getElementById("commissionPct");
@@ -1894,6 +2035,7 @@ function adSessions() {
     ${adKpi(unpaid.length, "Awaiting payment", unpaid.length ? "Ended, unpaid" : "Nothing due", unpaid.length ? "warn" : "")}
     ${adKpi("KES " + fees.toLocaleString(), "Session value", "Rate × minutes used", "")}
   </div>
+  ${adRefundPanel()}
   <div class="alert-violet" style="margin-bottom:12px">${ic("i-info", "sm")} Slots are <b>recurring weekly windows</b> the tutor published (Sat 9:00–11:00 means every Saturday), so this diary shows the pattern of the pilot rather than dated calendar events. Fees follow the minutes each session used, at the tutor's published hourly rate.</div>
   <div class="ac-panel" style="margin-bottom:12px"><div class="ac-panel-head"><h3>The week at a glance</h3><span class="tiny muted">Confirmed sessions only</span></div>
     <div class="diary">${diary}</div>
@@ -1934,9 +2076,58 @@ function adSessions() {
           )
     }
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
-      <button class="btn btn-ghost btn-sm" data-adact="export-sessions">${ic("i-download", "sm")} Export diary (CSV)</button>
+      <button class="btn btn-ghost btn-sm" data-adact="export-sessions">${ic("i-download", "sm")} Export diary (PDF)</button>
       <button class="btn btn-ghost btn-sm" data-adact="seed-request">${ic("i-spark", "sm")} Add DEMO request</button>
     </div>
+  </div>`;
+}
+
+/* ============================================================
+   Refunds and disputes
+   ------------------------------------------------------------
+   A learner who paid and then found nobody teaching has one lever: they ask
+   for the money back, and the console has 72 hours to answer. Each row shows
+   what they said, what the clock says, and the two honest outcomes — talk to
+   the tutor and pay them, or refund. Nothing here moves money in the browser:
+   the decision is written and the reversal is issued on the server.
+   ============================================================ */
+function adRefundPanel() {
+  const rows = (S.bookings || []).filter((b) => pfPhase(b) === "Refund requested");
+  const late = rows.filter((b) => b.refundDueAt && Date.now() > b.refundDueAt).length;
+  if (!rows.length && !(S.bookings || []).some((b) => pfPhase(b) === "Refunded"))
+    return `<div class="ac-panel" style="margin-bottom:12px"><div class="ac-panel-head"><h3>Refunds and disputes</h3>
+      <span class="chip green">nothing waiting</span></div>
+      <p class="small muted" style="margin:0">When a learner asks for the money back, it lands here with a 72-hour clock.</p></div>`;
+  return `<div class="ac-panel" style="margin-bottom:12px"><div class="ac-panel-head"><h3>Refunds and disputes</h3>
+    <span class="chip ${late ? "red" : rows.length ? "amber" : "green"}">${late ? late + " past the 72 hours" : rows.length ? rows.length + " to decide" : "nothing waiting"}</span></div>
+    ${
+      rows.length
+        ? `<div class="refund-list">${rows
+            .map((b) => {
+              const left = b.refundDueAt ? Math.round((b.refundDueAt - Date.now()) / 3600000) : null;
+              const ok = left !== null && left > 0;
+              const tutor = (PF_TUTORS.find((t) => t.id === b.tutorId) || {}).name || "Tutor";
+              const fee = b.feeDue || adFee(b);
+              return `<div class="refund-row">
+                <div class="refund-main">
+                  <b>${esc(b.subject || "Session")} · ${esc(b.learner || "Learner")}</b>
+                  <p class="small muted" style="margin:2px 0 0">“${esc(b.refundReason || "no reason given")}”</p>
+                  <p class="tiny muted" style="margin:4px 0 0">Tutor ${esc(tutor)} · KES ${esc(String(fee))} · asked ${b.refundAskedAt ? new Date(b.refundAskedAt).toLocaleDateString("en-GB") : "—"}</p>
+                </div>
+                <div class="refund-time ${ok ? "" : "late"}">
+                  <b>${left === null ? "—" : ok ? left + "h" : "late"}</b>
+                  <span>${ok ? "left of 72" : "decide now"}</span>
+                </div>
+                <div class="refund-acts">
+                  <button class="btn btn-ghost btn-sm" data-adact="refund-pay:${esc(String(b.id))}">${ic("i-coins", "sm")} Tutor taught it</button>
+                  <button class="btn btn-lime btn-sm" data-adact="refund-yes:${esc(String(b.id))}">${ic("i-refresh", "sm")} Refund the learner</button>
+                </div>
+              </div>`;
+            })
+            .join("")}</div>`
+        : `<p class="small muted" style="margin:0">Nothing waiting. Decided disputes stay on the record below.</p>`
+    }
+    <p class="tiny muted" style="margin-top:10px">Confirm with the tutor first when you can. A refund is issued on the server — this console records the decision and the reversal follows.</p>
   </div>`;
 }
 
@@ -2664,19 +2855,42 @@ function adComplete(id) {
   toast("Session completed and written to the ledger", "i-check");
 }
 function adExportSessions() {
-  const rows = [["requested", "learner", "tutor", "subject", "slot", "mode", "status", "fee_kes"]].concat(
-    adBookings().map((b) => [
-      new Date(b.ts || Date.now()).toISOString().slice(0, 10),
-      b.learner || "",
-      (PF_TUTORS.find((t) => t.id === b.tutorId) || {}).name || "",
-      b.subject || "",
-      b.slot || "",
-      b.mode || "",
-      b.status || "Requested",
-      String(b.status === "Confirmed" || b.status === "Completed" ? adFee(b) : 0)
-    ])
-  );
-  if (saveFile("pathfinder-sessions.csv", toCSV(rows))) toast("Session diary exported", "i-download");
+  const list = adBookings();
+  const fee = (b) => (b.status === "Confirmed" || b.status === "Completed" || b.status === "Paid" ? adFee(b) : 0);
+  const billed = list.reduce((n, b) => n + fee(b), 0);
+  const rows = list.map((b) => [
+    new Date(b.ts || Date.now()).toISOString().slice(0, 10),
+    b.learner || "",
+    (PF_TUTORS.find((t) => t.id === b.tutorId) || {}).name || "",
+    b.subject || "",
+    b.slot || "",
+    b.mode || "",
+    b.status || "Requested",
+    String(fee(b))
+  ]);
+  return pfExportPDF({
+    title: "Session diary",
+    subtitle: "Every session on this device, with the fee recorded against it",
+    chips: [list.length + " sessions", "KES " + billed.toLocaleString() + " billed"],
+    sections: [
+      {
+        type: "kpis",
+        items: [
+          { value: String(list.length), label: "sessions" },
+          { value: "KES " + billed.toLocaleString(), label: "billed" },
+          { value: String(list.filter((b) => b.status === "Completed").length), label: "completed" }
+        ]
+      },
+      {
+        type: "table",
+        head: ["Requested", "Learner", "Tutor", "Subject", "Slot", "Mode", "Status", "Fee (KES)"],
+        rows,
+        align: ["", "", "", "", "", "", "", "num"],
+        empty: "No sessions recorded yet."
+      }
+    ],
+    note: "A fee appears once a session is confirmed or completed. Cancelled and declined requests carry no charge."
+  });
 }
 
 function adClick(e) {
@@ -2761,6 +2975,7 @@ function adClick(e) {
   if (!el) return;
   const [verb, a, b] = el.dataset.adact.split(":");
   if (verb === "commission-edit") return adPayCommission();
+  if (verb === "commission-inline") return adCommissionInlineSave();
   if (verb === "commission-save") return adPayCommissionSave();
   if (verb === "payout-tutor") return adPayTutor(decodeURIComponent(a));
   if (verb === "payout-save") return adPaySave(decodeURIComponent(a));
@@ -2772,6 +2987,21 @@ function adClick(e) {
   if (verb === "complete") return adComplete(a);
   if (verb === "restrict") return adRestrict(a);
   if (verb === "unrestrict") return adUnrestrict(a);
+  if (verb === "reach") return adReach(b, a);
+  if (verb === "refund-yes" || verb === "refund-pay") {
+    const bk = (S.bookings || []).find((x) => String(x.id) === String(a));
+    if (!bk) return;
+    const decision = verb === "refund-yes" ? "refund" : "pay";
+    adLog(
+      decision === "refund" ? "Refunded a session" : "Backed the tutor on a refund",
+      (bk.learner || "Learner") + " · " + (bk.subject || ""),
+      decision === "refund" ? "green" : "amber"
+    );
+    pfResolveRefund(bk, decision, decision === "refund" ? "Approved after review." : "Confirmed with the tutor that the lesson ran.");
+    renderAdmin();
+    toast(decision === "refund" ? "Refund approved — the reversal runs on the server" : "Session backed — the tutor is paid", decision === "refund" ? "i-refresh" : "i-check");
+    return;
+  }
   if (verb === "thread-new") return newThread();
   if (verb === "export-sessions") return adExportSessions();
   if (verb === "seed-request") return adSeedRequest();
@@ -2787,34 +3017,10 @@ function adClick(e) {
     toast(S.adReveal[a] ? "Contact revealed to you only — logged." : "Contact hidden again.", "i-lock");
     return;
   }
-  if (verb === "suspend") {
-    S.suspended[a] = true;
-    const rep = adReports().find((r) => String(r.id) === String(b));
-    if (rep) rep.status = "suspended";
-    adLog("Suspended tutor", (PF_TUTORS.find((x) => x.id === a) || {}).name || a, "rose");
-    if (typeof addNote === "function") {
-      const t = PF_TUTORS.find((x) => x.id === a);
-      addNote({
-        to: "tutor",
-        kind: "safety",
-        from: "Safety team",
-        title: "Your account is suspended",
-        body: "You are hidden from the learner directory while an open report is reviewed. Reply is not possible in-app during a suspension.",
-        link: "tutor-profile"
-      });
-      addNote({
-        to: "admin",
-        kind: "safety",
-        from: "Safety team",
-        title: (t ? t.name : "Tutor") + " suspended",
-        body: "Removed from the public tutor directory and the open report was closed as suspended.",
-        link: "admin-safety"
-      });
-    }
-    save();
-    renderAdmin();
-    toast("Tutor suspended — removed from the learner directory.", "i-shield");
-    return;
+  if (verb === "suspend") return adSuspendSheet(a, b);
+  if (verb === "reach" && !String(a || "").trim()) {
+    /* a report with nobody named on it: say so instead of opening a blank modal */
+    return toast("That report does not name an account, so there is nobody to message.", "i-info", true);
   }
   if (verb === "reinstate") {
     delete S.suspended[a];
@@ -2894,6 +3100,67 @@ function adClick(e) {
       adLog("Application kept in review", S.tutorApp.name, "amber");
       toast("Application marked reviewed.", "i-check");
     }
+    return;
+  }
+  /* Giving or taking admin. One admin can make another — that is how a
+     two-person team covers each other's holidays — but the power is bounded:
+     never your own account, never the last admin, and every change is written
+     down with the name of whoever did it. */
+  if (verb === "role") {
+    const acct = ACCOUNTS.find((x) => String(x.id) === String(a));
+    if (!acct) return;
+    const next = b === "admin" ? "admin" : "student";
+    const me = String((SESSION && SESSION.id) || "");
+    if (String(acct.id) === me) {
+      return toast("You cannot change your own role. Ask another admin.", "i-lock");
+    }
+    if (acct.role === "admin" && next !== "admin" && adminsLeft() <= 1) {
+      return toast("That is the only admin left — promote someone else first.", "i-lock");
+    }
+    const up = next === "admin";
+    openModal(`<div style="display:flex;align-items:center;gap:10px;margin-bottom:10px">
+        <span class="ac-dot ${up ? "green" : "rose"}">${ic(up ? "i-lock" : "i-unlock")}</span>
+        <div class="ac-mid"><b>${up ? "Make " + esc(acct.name) + " an admin" : "Remove admin from " + esc(acct.name)}</b><span style="display:block;font-size:12px;color:var(--muted)">${up ? "Full access to every learner's data, tutor documents, payments and payouts" : "They keep their account and their lessons; the console closes"}</span></div>
+      </div>
+      <div class="pay-total" style="margin-top:10px">
+        <div><span>Account</span><b>${esc(acct.email)}</b></div>
+        <div><span>Role now</span><b>${esc(acct.role)}</b></div>
+        <div class="strong"><span>Role after</span><b>${next}</b></div>
+      </div>
+      <p class="tiny muted" style="margin:10px 0 4px">Recorded in the admin trail as you, now. ${up ? "Nobody can undo this but another admin — including you." : "You cannot remove the last admin."}</p>
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px">
+        <button class="btn btn-ghost btn-sm" data-act="modal-close" type="button">Cancel</button>
+        <button class="btn ${up ? "btn-dark" : "btn-danger"} btn-sm" data-adact="role-apply:${esc(acct.id)}:${next}" type="button">${ic(up ? "i-lock" : "i-unlock", "sm")} ${up ? "Make admin" : "Remove admin"}</button>
+      </div>`);
+    return;
+  }
+  if (verb === "role-apply") {
+    const acct = ACCOUNTS.find((x) => String(x.id) === String(a));
+    if (!acct) return;
+    const next = b === "admin" ? "admin" : "student";
+    const was = acct.role;
+    const apply = () => {
+      acct.role = next;
+      if (!acct.live) saveAccounts();
+      closeModal();
+      renderAdmin();
+      adLog(
+        next === "admin" ? "Made an admin" : "Removed admin",
+        acct.name + " · " + was + " → " + next,
+        next === "admin" ? "green" : "rose"
+      );
+      toast(acct.name + (next === "admin" ? " is now an admin." : " is no longer an admin."), "i-lock");
+    };
+    if (!acct.live) return apply();
+    /* live accounts go through the database: the same two guards, plus the
+       trail, are enforced there as well as here */
+    /* pf_set_role() re-checks the same three limits on the server and writes
+       the trail there; the browser only asks */
+    const call =
+      typeof sb.rpc === "function"
+        ? sb.rpc("pf_set_role", { p_profile: acct.id, p_role: next })
+        : sb.patch("profiles", "id=eq." + encodeURIComponent(acct.id), { role: next });
+    call.then(apply).catch(() => toast("The database refused that change.", "i-info"));
     return;
   }
   /* Ban and unban: the row stays, the door closes. A live account is suspended
@@ -3159,6 +3426,224 @@ function adChange(e) {
   }
   /* A role is not a field this page can write. It is set when an account is
      registered and it stays: see the note under the accounts table. */
+}
+
+/* ============================================================
+   Suspending is a decision with a length
+   ------------------------------------------------------------
+   "Suspended" with no end date is how a platform loses a tutor for good over
+   one argument. The sheet asks for three things: how long, why, and whether the
+   tutor is told by email. The length is stored as an end time, so the console
+   always shows the date back rather than a bare "suspended" chip.
+
+   The email is composed here, recorded on the suspension and shown as a
+   preview. This build has no mail server, so it says "queued" and not "sent" —
+   the notify function does the sending once it is deployed.
+   ============================================================ */
+const AD_SUSPEND_LENGTHS = [
+  { id: "24h", label: "24 hours", days: 1 },
+  { id: "72h", label: "3 days", days: 3 },
+  { id: "7d", label: "7 days", days: 7 },
+  { id: "30d", label: "30 days", days: 30 },
+  { id: "review", label: "Until review", days: 0 }
+];
+
+function adSuspensionOf(id) {
+  const v = (S.suspended || {})[id];
+  if (!v) return null;
+  if (v === true) return { since: null, until: null, reason: "", legacy: true };
+  return v;
+}
+function adSuspendedNow(id) {
+  const x = adSuspensionOf(id);
+  if (!x) return false;
+  if (!x.until) return true;
+  return new Date(x.until).getTime() > Date.now();
+}
+function adSuspensionLine(id) {
+  const x = adSuspensionOf(id);
+  if (!x) return "";
+  if (x.until)
+    return "until " + new Date(x.until).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+  return "until review";
+}
+
+function adSuspendSheet(tutorId, reportId) {
+  const t = PF_TUTORS.find((x) => x.id === tutorId) || { name: tutorId, email: "", phone: "" };
+  const acc = (ACCOUNTS || []).find((a) => a.tutorId === tutorId || a.id === tutorId);
+  const email = (acc && acc.email) || t.email || "";
+  let length = "7d";
+  const paint = () => {
+    const opt = AD_SUSPEND_LENGTHS.find((x) => x.id === length) || AD_SUSPEND_LENGTHS[2];
+    const until = opt.days ? new Date(Date.now() + opt.days * 86400000) : null;
+    openModal(`<div style="display:flex;gap:12px;align-items:center;margin-bottom:10px">
+        <span class="tile tone-rose">${ic("i-shield", "lg")}</span>
+        <div style="flex:1;min-width:0"><h3 style="font-size:18px">Suspend ${esc(t.name)}</h3>
+          <p class="tiny muted">They leave the learner directory now and the date is on the record.</p></div>
+        <button class="modal-x" data-close>${ic("i-x")}</button></div>
+
+      <label class="flab">How long</label>
+      <div class="subjgrid" style="margin-bottom:10px">${AD_SUSPEND_LENGTHS.map(
+        (x) => `<button type="button" class="subjpick${x.id === length ? " on" : ""}" data-len="${x.id}">${esc(x.label)}</button>`
+      ).join("")}</div>
+      <p class="tiny muted" id="susEnd">${until ? "Back on " + until.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }) : "Stays suspended until an admin reinstates them."}</p>
+
+      <label class="flab" for="susReason" style="margin-top:12px">Why (kept on the record)</label>
+      <textarea class="input" id="susReason" rows="2" placeholder="e.g. asked a learner to move to WhatsApp"></textarea>
+
+      <label class="rule-row" style="margin-top:14px;padding:10px 0;border-top:1px solid var(--line)">
+        <div><b>Tell them by email</b><span class="tiny muted">${email ? esc(email) : "no email on this account"}</span></div>
+        <input type="checkbox" id="susEmail"${email ? " checked" : " disabled"} aria-label="Send an email">
+      </label>
+      <div class="mailprev" id="susMail">
+        <b>Subject:</b> Your PathFinder tutor account is suspended${until ? " for " + esc(opt.label) : ""}<br>
+        <span class="tiny muted">Hello ${esc((t.name || "").split(" ")[0] || "there")}, your tutor profile has been hidden from learners${until ? " until " + until.toLocaleDateString("en-GB", { day: "numeric", month: "long" }) : " until an admin reviews it"} while we look into a report. You can still sign in and read the report. Nothing has been deleted and your past sessions are unaffected.</span>
+      </div>
+      <p class="tiny muted" style="margin-top:8px">${ic("i-info", "sm")} This build has no mail server, so the message is recorded as <b>queued</b>, not sent. The <code>notify</code> function is where it goes out.</p>
+      <div style="display:flex;gap:10px;margin-top:14px;flex-wrap:wrap">
+        <button class="btn btn-ghost" data-close>Cancel</button>
+        <button class="btn btn-danger" id="susGo" style="margin-left:auto">${ic("i-shield", "sm")} Suspend ${until ? "for " + esc(opt.label) : "until review"}</button>
+      </div>`);
+    $$("#modalBox [data-close]").forEach((b) => b.addEventListener("click", closeModal));
+    $$("#modalBox [data-len]").forEach((b) =>
+      b.addEventListener("click", () => {
+        length = b.dataset.len;
+        paint();
+      })
+    );
+    const go = $("#susGo");
+    if (go)
+      go.addEventListener("click", () => {
+        const chosen = AD_SUSPEND_LENGTHS.find((x) => x.id === length) || AD_SUSPEND_LENGTHS[2];
+        adSuspendApply(
+          tutorId,
+          reportId,
+          chosen,
+          ($("#susReason") || {}).value || "",
+          !!($("#susEmail") || {}).checked,
+          email
+        );
+      });
+  };
+  paint();
+}
+
+function adSuspendApply(tutorId, reportId, opt, reason, sendEmail, email) {
+  const until = opt.days ? new Date(Date.now() + opt.days * 86400000).toISOString() : null;
+  S.suspended = S.suspended || {};
+  S.suspended[tutorId] = {
+    since: new Date().toISOString(),
+    until,
+    reason: reason || "",
+    length: opt.id,
+    by: SESSION ? SESSION.name : "Admin",
+    email: sendEmail && email ? { to: email, status: "queued", ts: Date.now() } : null
+  };
+  const rep = adReports().find((r) => String(r.id) === String(reportId));
+  if (rep) rep.status = "suspended";
+  const t = PF_TUTORS.find((x) => x.id === tutorId);
+  adLog("Suspended tutor · " + opt.label, (t ? t.name : tutorId) + (sendEmail && email ? " · email queued" : ""), "rose");
+  if (typeof addNote === "function") {
+    addNote({
+      to: "tutor",
+      kind: "safety",
+      from: "Safety team",
+      title: "Your account is suspended" + (until ? " until " + new Date(until).toLocaleDateString("en-GB") : ""),
+      body:
+        (reason ? "Reason: " + reason + ". " : "") +
+        "You are hidden from the learner directory until then. You can still sign in and read the report." +
+        (sendEmail && email ? " An email is queued for " + email + "." : ""),
+      link: "tutor-profile"
+    });
+    addNote({
+      to: "admin",
+      kind: "safety",
+      from: "Safety team",
+      title: (t ? t.name : "Tutor") + " suspended · " + opt.label,
+      body:
+        (reason ? reason + ". " : "") +
+        (until ? "Returns " + new Date(until).toLocaleDateString("en-GB") + "." : "No end date — a reinstatement is needed.") +
+        (sendEmail && email ? " Email queued to " + email + "." : " No email sent."),
+      link: "admin-safety"
+    });
+  }
+  save();
+  renderAdmin();
+  closeModal();
+  toast(
+    (t ? t.name : "Tutor") +
+      " suspended " +
+      (opt.days ? "for " + opt.label : "until review") +
+      (sendEmail && email ? " · email queued" : ""),
+    "i-shield"
+  );
+}
+
+/* ============================================================
+   Reaching a person off the site
+   ------------------------------------------------------------
+   In-app messaging only reaches somebody who is in the app. A learner who has
+   stopped opening it needs WhatsApp or an email, and both work from a phone
+   with no server: wa.me opens the chat with the message already typed, mailto
+   opens the mail app. The console composes both, shows exactly what will be
+   sent, and records that it was opened — it never claims delivery.
+   ============================================================ */
+function adReach(kind, id) {
+  const acc = (ACCOUNTS || []).find((a) => String(a.id) === String(id));
+  const tutor = PF_TUTORS.find((x) => String(x.id) === String(id));
+  const person = acc || (tutor ? { id: tutor.id, name: tutor.name, role: "tutor", email: tutor.email } : null);
+  if (!person) return toast("That person has no contact record on this device.", "i-info", true);
+  const phone = String(person.phone || (acc && acc.phone) || "").replace(/[^\d+]/g, "");
+  const email = person.email || (acc && acc.email) || "";
+  const wa = phone ? "https://wa.me/" + String(phone).replace(/^0/, "254").replace(/^\+/, "") : "";
+  const roleWord = person.role === "tutor" ? "Tutor" : person.role === "admin" ? "Administrator" : "Learner";
+  openModal(`<div style="display:flex;gap:12px;align-items:center;margin-bottom:10px">
+      <span class="tile lime">${ic("i-send", "lg")}</span>
+      <div style="flex:1;min-width:0"><h3 style="font-size:18px">Message ${esc(person.name || id)}</h3>
+        <p class="tiny muted">${esc(roleWord)} · ${esc(phone || "no phone on record")}${email ? " · " + esc(email) : ""}</p></div>
+      <button class="modal-x" data-close>${ic("i-x")}</button></div>
+
+    <label class="flab" for="reachBody">What to say</label>
+    <textarea class="input" id="reachBody" rows="3">Hello ${esc((person.name || "").split(" ")[0] || "there")}, this is the PathFinder safety team about your account.</textarea>
+    <div class="subjgrid" style="margin-top:14px">
+      <button class="btn btn-line" id="reachWa"${wa ? "" : " disabled"}>${ic("i-chat", "sm")} WhatsApp</button>
+      <button class="btn btn-line" id="reachMail"${email ? "" : " disabled"}>${ic("i-file", "sm")} Email</button>
+      <button class="btn btn-ghost" id="reachIn"${acc ? "" : " disabled"}>${ic("i-chat", "sm")} In-app thread</button>
+    </div>
+    <p class="tiny muted" style="margin-top:10px">WhatsApp opens the chat with the text already in the box; Email opens your mail app. Neither sends by itself — you press send there, which is why this console cannot claim a message was delivered.</p>`);
+  $$("#modalBox [data-close]").forEach((b) => b.addEventListener("click", closeModal));
+  const body = () => ($("#reachBody") || {}).value || "";
+  const done = (how) => {
+    adLog("Opened " + how, person.name || id, "sky");
+    closeModal();
+    toast("Opened " + how + " with your message — press send there", "i-send");
+  };
+  const wbtn = $("#reachWa");
+  if (wbtn)
+    wbtn.addEventListener("click", () => {
+      if (!wa) return;
+      window.open(wa + "?text=" + encodeURIComponent(body()), "_blank", "noopener");
+      done("WhatsApp");
+    });
+  const mbtn = $("#reachMail");
+  if (mbtn)
+    mbtn.addEventListener("click", () => {
+      if (!email) return;
+      window.location.href =
+        "mailto:" +
+        encodeURIComponent(email) +
+        "?subject=" +
+        encodeURIComponent("Your PathFinder account") +
+        "&body=" +
+        encodeURIComponent(body());
+      done("email");
+    });
+  const ibtn = $("#reachIn");
+  if (ibtn)
+    ibtn.addEventListener("click", () => {
+      closeModal();
+      if (typeof newThread === "function") newThread();
+    });
 }
 
 /* ---------- boot ---------- */

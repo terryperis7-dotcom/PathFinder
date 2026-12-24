@@ -36,6 +36,7 @@ const URLS = {
   "tutor-sessions": "tutor/sessions.html",
   "tutor-schedule": "tutor/schedule.html",
   "tutor-profile": "tutor/profile.html",
+  "tutor-details": "tutor/details.html",
   admin: "admin/dashboard.html",
   "admin-requests": "admin/requests.html",
   "admin-sessions": "admin/sessions.html",
@@ -92,6 +93,7 @@ const CRUMB = {
   "tutor-sessions": "Session log",
   "tutor-schedule": "Availability",
   "tutor-profile": "Verification",
+  "tutor-details": "My details",
   admin: "Admin console",
   "admin-requests": "Learning requests",
   "admin-payments": "Payments",
@@ -348,6 +350,7 @@ function renderShell() {
       ${navLink("tutor-sessions", "i-file", t("sessionlog"), logged || "", PF_PAGE === "tutor-sessions")}
       ${navLink("tutor-messages", "i-chat", "Messages", myUnreadCount() || "", PF_PAGE === "tutor-messages")}
       <h5>${t("trust")}</h5>
+      ${navLink("tutor-details", "i-user", "My details", "", PF_PAGE === "tutor-details")}
       ${navLink("tutor-profile", "i-shield", t("verification"), vc + "/4", PF_PAGE === "tutor-profile")}`;
   } else if (role === "admin") {
     const pendingReqs = S.bookings.filter((b) => pfIs(b, "Requested")).length;

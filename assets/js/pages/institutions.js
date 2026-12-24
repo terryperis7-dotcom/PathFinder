@@ -39,7 +39,7 @@ function fillInstCounties() {
    admission. */
 function learnerPoints() {
   if (typeof isKCSE !== "function" || !isKCSE()) return 0;
-  const entered = stageSubjects().filter((x) => S.grades[x]);
+  const entered = mySubjects().filter((x) => S.grades[x]);
   if (entered.length < 7) return 0;
   return PF_CLUSTERS.map((c) => slotCluster(c.slots, S.grades).weighted).sort((a, b) => b - a)[0] || 0;
 }

@@ -274,6 +274,123 @@ const CBE_PATHWAYS = [
 
 const CBE_CORE = ["English", "Kiswahili", "Mathematics", "Community Service Learning"];
 
+/* ============================================================
+   What a learner actually sits
+   ------------------------------------------------------------
+   Not every KCSE candidate takes twelve subjects. The exam allows eight or
+   nine, and the mix differs by school: one candidate has Biology and
+   Agriculture, the next has Physics and Computer Studies, and neither ever
+   saw the other's paper. Treating the full catalogue as "your subjects" gave
+   every learner a page of empty rows, a percentage that was wrong and a
+   self-made gap that did not exist.
+
+   The catalogue below is grouped the way KNEC groups it, because that is what
+   the rules are written against: Group 1 is compulsory, two sciences are
+   required, at least one humanities subject is required, and the rest is the
+   learner's own choice.
+   ============================================================ */
+const KCSE_CORE = ["English", "Kiswahili", "Mathematics"];
+const KCSE_GROUPS = [
+  {
+    id: "g1",
+    label: "Group 1 · Languages and Mathematics",
+    note: "Compulsory for every candidate.",
+    locked: true,
+    subs: ["English", "Kiswahili", "Mathematics"]
+  },
+  {
+    id: "g2",
+    label: "Group 2 · Sciences",
+    note: "At least two are required.",
+    min: 2,
+    subs: ["Biology", "Chemistry", "Physics", "General Science"]
+  },
+  {
+    id: "g3",
+    label: "Group 3 · Humanities and Business",
+    note: "At least one is required.",
+    min: 1,
+    subs: ["History", "Geography", "CRE", "IRE", "Business"]
+  },
+  {
+    id: "g4",
+    label: "Group 4 · Technical and Applied",
+    note: "Optional. Counted like any other subject.",
+    subs: [
+      "Agriculture",
+      "Computer Studies",
+      "Home Science",
+      "Drawing & Design",
+      "Woodwork",
+      "Metalwork",
+      "Power Mechanics",
+      "Electricity",
+      "Aviation Technology"
+    ]
+  },
+  {
+    id: "g5",
+    label: "Group 5 · Arts and Languages",
+    note: "Optional.",
+    subs: ["Art & Design", "Music", "French", "German", "Arabic", "Kenyan Sign Language"]
+  }
+];
+
+/* The eight a Kenyan candidate most often sits. It is a starting point, not a
+   claim about the learner: the picker on the tracker changes it and the change
+   is remembered. */
+const KCSE_DEFAULT_SUBJECTS = [
+  "English",
+  "Kiswahili",
+  "Mathematics",
+  "Biology",
+  "Chemistry",
+  "Physics",
+  "Geography",
+  "Business"
+];
+
+/* The learner's own set. CBC senior school is core + pathway electives; junior
+   and primary have a fixed list; KCSE is whatever they picked. */
+function mySubjects() {
+  const s = stage();
+  if (s.id === "senior") return stageSubjects();
+  if (s.system === "cbc") return stageSubjects();
+  const chosen = (S && S.profile && Array.isArray(S.profile.subjects) ? S.profile.subjects : []).filter(Boolean);
+  const valid = chosen.filter((x) => KCSE_GROUPS.some((g) => g.subs.includes(x)));
+  /* the core three are never optional: without them there is no aggregate */
+  const withCore = KCSE_CORE.concat(valid.filter((x) => !KCSE_CORE.includes(x)));
+  return withCore.length > 3 ? withCore : KCSE_DEFAULT_SUBJECTS.slice();
+}
+function allKcseSubjects() {
+  return KCSE_GROUPS.reduce((a, g) => a.concat(g.subs), []);
+}
+/* The rules, as the exam writes them. Returns {ok, problems[]} so the picker can
+   say what is wrong in the same words a teacher would. */
+function kcseSubjectCheck(list) {
+  const sub = (list || []).filter(Boolean);
+  const problems = [];
+  const missingCore = KCSE_CORE.filter((x) => !sub.includes(x));
+  if (missingCore.length) problems.push("Group 1 is compulsory — missing " + missingCore.join(", "));
+  const sci = KCSE_GROUPS[1].subs.filter((x) => sub.includes(x)).length;
+  if (sci < 2) problems.push("Take at least two sciences");
+  const hum = KCSE_GROUPS[2].subs.filter((x) => sub.includes(x)).length;
+  if (hum < 1) problems.push("Take at least one humanities or business subject");
+  if (sub.length < 8) problems.push("KCSE needs at least eight subjects — you have " + sub.length);
+  if (sub.length > 9) problems.push("KCSE allows at most nine subjects — you have " + sub.length);
+  return { ok: problems.length === 0, problems, count: sub.length };
+}
+/* What the picker should show as the learner's current answer. */
+function mySubjectChips() {
+  const s = stage();
+  if (s.id === "senior") {
+    const p = cbePathway();
+    return { core: CBE_CORE, chosen: stageSubjects().filter((x) => !CBE_CORE.includes(x)), note: p ? p.label + " pathway" : "no pathway chosen yet" };
+  }
+  if (s.system === "cbc") return { core: [], chosen: stageSubjects(), note: "fixed list for this stage" };
+  return { core: KCSE_CORE, chosen: mySubjects().filter((x) => !KCSE_CORE.includes(x)), note: "KCSE" };
+}
+
 /* ---------- stage resolution ---------- */
 function stageId() {
   const raw = (S && S.profile && S.profile.stage) || "form34";

@@ -14,7 +14,13 @@ do $$ begin
 exception when duplicate_object then null; end $$;
 
 do $$ begin
-  create type public.booking_status as enum ('Requested', 'Confirmed', 'Declined', 'Completed');
+  /* the eight states a lesson can be in; migrations/20261119090250 adds the
+     four that arrived after this file was first written */
+  create type public.booking_status as enum (
+    'Requested', 'Confirmed', 'Running', 'Ended', 'Paid', 'Completed', 'Declined', 'Cancelled',
+    /* v32: the end of a session — the learner asks, an admin decides */
+    'Refund requested', 'Refunded'
+  );
 exception when duplicate_object then null; end $$;
 
 -- ---------- people ----------
@@ -146,7 +152,8 @@ begin
   if not exists (select 1 from pg_constraint where conname = 'bookings_status_check') then
     alter table public.bookings
       add constraint bookings_status_check check (
-        status in ('Requested', 'Confirmed', 'Running', 'Ended', 'Paid', 'Completed', 'Declined', 'Cancelled')
+        status::text in ('Requested', 'Confirmed', 'Running', 'Ended', 'Paid', 'Completed',
+                         'Declined', 'Cancelled', 'Refund requested', 'Refunded')
       );
   end if;
 end $$;
@@ -661,13 +668,15 @@ create or replace function public.handle_new_user() returns trigger
 language plpgsql security definer set search_path = public as $$
 declare r text := coalesce(new.raw_user_meta_data->>'role', 'student');
 begin
-  insert into public.profiles (id, name, email, role, county)
+  insert into public.profiles (id, name, email, role, county, stage)
   values (
     new.id,
     coalesce(nullif(trim(new.raw_user_meta_data->>'name'), ''), split_part(new.email, '@', 1)),
     new.email,
     case when r = 'tutor' then 'tutor'::public.app_role else 'student'::public.app_role end,
-    nullif(new.raw_user_meta_data->>'county', '')
+    nullif(new.raw_user_meta_data->>'county', ''),
+    /* the stage chosen at sign-up; the profile owns it from then on */
+    coalesce(nullif(new.raw_user_meta_data->>'stage', ''), 'KCSE Form 3–4')
   );
   return new;
 end $$;
@@ -1172,6 +1181,30 @@ create table if not exists public.lesson_hands (
 -- The single source of truth for role. Returns null for anyone not connected to
 -- the booking, which is what turns a stranger away from the room and from every
 -- function below.
+create table if not exists public.lesson_settlements (
+  booking_id        bigint primary key references public.bookings on delete cascade,
+  amount_kes        integer not null check (amount_kes between 0 and 100000),
+  minutes_billed    integer not null default 0 check (minutes_billed between 0 and 600),
+  rate_kes          integer not null default 0 check (rate_kes between 0 and 100000),
+  opened_by         uuid references public.profiles on delete set null,
+  opened_at         timestamptz not null default now(),
+  tutor_id          uuid references public.profiles on delete set null,
+  tutor_name        text,
+  tutor_signed_at   timestamptz,
+  tutor_signature   jsonb,
+  learner_id        uuid references public.profiles on delete set null,
+  learner_name      text,
+  learner_signed_at timestamptz,
+  learner_signature jsonb,
+  agreed_at         timestamptz,
+  constraint lesson_settlements_tutor_sig check (
+    tutor_signature is null or jsonb_typeof(tutor_signature) = 'object'
+  ),
+  constraint lesson_settlements_learner_sig check (
+    learner_signature is null or jsonb_typeof(learner_signature) = 'object'
+  )
+);
+
 create or replace function public.lesson_role(p_booking bigint) returns text
 language sql stable security definer set search_path = public as $$
   select case
@@ -1496,29 +1529,7 @@ grant execute on function public.lesson_board_clear(bigint)  to authenticated;
 --  the figure cannot be talked up or down by a browser.
 -- ============================================================
 
-create table if not exists public.lesson_settlements (
-  booking_id        bigint primary key references public.bookings on delete cascade,
-  amount_kes        integer not null check (amount_kes between 0 and 100000),
-  minutes_billed    integer not null default 0 check (minutes_billed between 0 and 600),
-  rate_kes          integer not null default 0 check (rate_kes between 0 and 100000),
-  opened_by         uuid references public.profiles on delete set null,
-  opened_at         timestamptz not null default now(),
-  tutor_id          uuid references public.profiles on delete set null,
-  tutor_name        text,
-  tutor_signed_at   timestamptz,
-  tutor_signature   jsonb,
-  learner_id        uuid references public.profiles on delete set null,
-  learner_name      text,
-  learner_signed_at timestamptz,
-  learner_signature jsonb,
-  agreed_at         timestamptz,
-  constraint lesson_settlements_tutor_sig check (
-    tutor_signature is null or jsonb_typeof(tutor_signature) = 'object'
-  ),
-  constraint lesson_settlements_learner_sig check (
-    learner_signature is null or jsonb_typeof(learner_signature) = 'object'
-  )
-);
+-- (the table itself is created above, before the functions that read its row type)
 
 -- Extending the clock. Either person may do it, before the session is priced.
 create or replace function public.lesson_extend(p_booking bigint, p_minutes integer default 15)

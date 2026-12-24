@@ -10,6 +10,9 @@ function renderCheckout() {
     box.innerHTML = typeof lockedHTML === "function" ? lockedHTML("student") : "";
     return;
   }
+  /* the connection test lives beside the checkout, where a person looks for
+     "how do I know the money side works?" */
+  const testCard = typeof pfPayTestPanel === "function" ? pfPayTestPanel() : "";
   const params = new URLSearchParams(location.search);
   const wantTutor = params.get("tutor") || params.get("t") || "";
   const list = activeTutors();
@@ -148,7 +151,7 @@ function renderCheckout() {
           `<button class="chip ${s === subj ? "lime" : ""}" data-subj="${esc(s)}" style="cursor:pointer">${esc(s)}</button>`
       )
       .join("");
-    $("#coSlots").innerHTML = (t.slots || [])
+    $("#coSlots").innerHTML = pfTutorSlots(t)
       .map(
         (s, i) =>
           `<button class="slot-opt${i === slot ? " sel" : ""}" data-slot="${i}">${ic("i-cal")} <b style="min-width:44px">${s.d}</b> <span class="muted">${s.t}</span></button>`
@@ -185,7 +188,7 @@ function renderCheckout() {
     );
   }
   function paintSum() {
-    const s = (t.slots || [])[slot] || { d: "—", t: "—" };
+    const s = pfTutorSlots(t)[slot] || { d: "—", t: "—" };
     const rate = t.rate;
     $("#coSum").innerHTML = `<div class="sec-head"><div><h3>${ic("i-coins", "sm")} The session, in numbers</h3>
         <p class="tiny muted">One slot at the tutor's published rate. Nothing is charged on this page.</p></div></div>
@@ -208,7 +211,7 @@ function renderCheckout() {
       toast("Tick the guardian box first", "i-info");
       return;
     }
-    const s = (t.slots || [])[slot];
+    const s = pfTutorSlots(t)[slot];
     const b = pfRequestSession({
       tutorId: t.id,
       subject: subj,
@@ -266,6 +269,12 @@ function renderCheckout() {
     else toast("Send a request (or ask from the tutor list) to open a thread", "i-chat");
   });
 
+  /* the connection test, appended once the rest of the page has painted */
+  if (testCard && !$("#payTestCard", box)) {
+    box.insertAdjacentHTML("beforeend", testCard);
+    const goTest = $("#payTestGo", box);
+    if (goTest && typeof pfPayTest === "function") goTest.addEventListener("click", pfPayTest);
+  }
   paintTutor();
   paintOptions();
   paintSum();

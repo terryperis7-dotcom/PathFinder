@@ -265,6 +265,14 @@ function open(options) {
         w.__state = o.state || null;
         w.__tokenFail = Boolean(o.tokenFail);
         w.confirm = () => (o.confirm === undefined ? true : o.confirm);
+        /* a phone that reports its bearer, so the connection pill can be
+           checked against the device rather than against a constant */
+        if (o.net) {
+          Object.defineProperty(w.navigator, "connection", {
+            configurable: true,
+            value: Object.assign({ addEventListener() {} }, o.net)
+          });
+        }
         w.eval(STUBS);
         w.eval(SCRIPT);
         w.eval("window.__media.allow = " + (o.media === false ? "false" : "true"));
@@ -297,6 +305,37 @@ const results = [];
 const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra || "" });
 
 (async () => {
+  /* ---------- 0. the connection pill reads the phone, not a guess ---------- */
+  {
+    const { w, errs } = await open({ net: { effectiveType: "3g", downlink: 0.9, addEventListener() {} } });
+    await settle(w, 300);
+    check(
+      "net: a 3G phone is told it is on 3G",
+      /3G/.test(text(w, "#netPillText")),
+      text(w, "#netPillText")
+    );
+    check("net: and not told it is on 4G", !/4G/.test(text(w, "#netPillText")), text(w, "#netPillText"));
+    check("net: the pill carries the bearer it read", $(w, "#netPill") && $(w, "#netPill").dataset.net === "3g");
+    check("net: no error on the way", errs.length === 0, errs.join(" | "));
+
+    const { w: w4 } = await open({ net: { effectiveType: "4g", addEventListener() {} } });
+    await settle(w4, 300);
+    check("net: a 4G phone is told it is on 4G", /4G/.test(text(w4, "#netPillText")), text(w4, "#netPillText"));
+
+    const { w: w2 } = await open({ net: { effectiveType: "2g", addEventListener() {} } });
+    await settle(w2, 300);
+    check("net: a 2G phone is told so, in so many words", /2G/.test(text(w2, "#netPillText")), text(w2, "#netPillText"));
+
+    /* with no report at all the pill says the only thing it knows */
+    const { w: wu } = await open({});
+    await settle(wu, 300);
+    check(
+      "net: a browser that will not say the bearer is called Online, not 4G",
+      /Online/.test(text(wu, "#netPillText")) && !/4G/.test(text(wu, "#netPillText")),
+      text(wu, "#netPillText")
+    );
+  }
+
   /* ---------- 1. no sign-in on this device: the demo call ---------- */
   {
     /* No account on this device and no chooser either: the page walks straight
@@ -1219,7 +1258,7 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     );
     check(
       "chrome: the connection pill speaks in bearer and quality",
-      /4g|connecting|weak|offline/i.test(text(w, "#netPillText")),
+      /4g|3g|online|connecting|weak|offline/i.test(text(w, "#netPillText")),
       text(w, "#netPillText")
     );
     check(
@@ -1324,6 +1363,56 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     );
 
     check("controls: no page error while using them", errs.length === 0, errs.join(" | "));
+  }
+
+  /* ---------- the room is the screen, not a column in the middle of it ------ */
+  {
+    /* jsdom has no layout, so this one is read from the stylesheet: the last
+       word on the stage must be edge to edge. The v32 rules centred the room in
+       a 1180px column and the picture sat in a 1120px box inside it, with the
+       dock floating in padded gutters — which is what "extend them to fill the
+       whole screen" was about. A later block must win, and it must say so. */
+    const css = fs.readFileSync(path.join(ROOT, "assets/css/lesson.css"), "utf8");
+    /* every rule whose selector mentions this fragment, in source order. String
+       search, because these selectors carry dots and brackets a regex would eat,
+       and the fragment can be the second selector of a group. */
+    const rules = (fragment) => {
+      const out = [];
+      let at = css.indexOf(fragment);
+      while (at >= 0) {
+        const brace = css.indexOf("{", at);
+        const close = css.indexOf("}", brace);
+        if (brace >= 0 && close >= 0) out.push(css.slice(at, close));
+        at = css.indexOf(fragment, at + fragment.length);
+      }
+      return out;
+    };
+    /* the last rule that actually declares the property — a later media block
+       that only sets `display: none` is not an answer to "what is the margin" */
+    const lastDeclaring = (fragment, prop) => rules(fragment).filter((r) => r.indexOf(prop + ":") >= 0).pop() || "";
+    const stageWidth = lastDeclaring(".lsn-live .lsn-stage", "max-width");
+    const stagePad = lastDeclaring(".lsn-live .lsn-stage", "padding");
+    const stageMargin = lastDeclaring(".lsn-live .lsn-stage", "margin");
+    check(
+      "layout: the stage is not centred in a column any more",
+      /max-width:\s*none/.test(stageWidth),
+      stageWidth.replace(/\s+/g, " ").slice(0, 90)
+    );
+    check(
+      "layout: and it carries no gutter",
+      /padding:\s*0/.test(stagePad) && /margin:\s*0/.test(stageMargin),
+      stagePad.replace(/\s+/g, " ").slice(0, 90)
+    );
+    const notice = lastDeclaring(".lsn-live .lsn-notice", "margin");
+    check("layout: the notice is flush to the bottom of the window", /margin:\s*0/.test(notice), notice.replace(/\s+/g, " ").slice(0, 90));
+    const canvas = lastDeclaring(".lsn-live #liveCanvas", "padding");
+    check("layout: the canvas fills its column", /padding:\s*0/.test(canvas) && /gap:\s*0/.test(canvas));
+    const videoRule = lastDeclaring(".lsn-video-main video", "object-fit");
+    check(
+      "layout: the camera keeps its proportions inside a full-size window",
+      /object-fit:\s*contain/.test(videoRule),
+      videoRule.replace(/\s+/g, " ").slice(0, 80)
+    );
   }
 
   const failed = results.filter((r) => !r.ok);

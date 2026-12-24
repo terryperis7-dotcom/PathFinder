@@ -19,6 +19,84 @@ function cpRing(score) {
   </div>`;
 }
 
+/* ---------- what a cluster is, in words ----------
+   A learner sees "5 · Medicine, Health & Veterinary" and a number. That is not
+   an explanation, and a ranking of families of degrees a person has never been
+   inside is not advice. Each card says what the degree actually is, what a
+   graduate does on a Tuesday, and the one thing that surprises people. */
+const CP_TONES = ["mint", "sky", "amber", "violet", "rose", "teal"];
+const CP_INFO = {
+  "1 · Law": {
+    study: "LLB — constitutional law, criminal and civil procedure, contract, and moots that stand in for a courtroom.",
+    leads: "advocate (after the Advocates Training Programme), legal officer in a bank or county, compliance, policy.",
+    watch: "It is a reading degree: the work is long documents, not argument on its feet."
+  },
+  "2 · Business, Hospitality & Tourism": {
+    study: "BCom, BBM, hospitality management, tourism — accounting, marketing, operations, and a placement.",
+    leads: "accountant, operations or marketing manager, hotel and events management, running a small business.",
+    watch: "The widest cluster and the most crowded: a professional certificate (CPA, CIPS) is what separates two similar CVs."
+  },
+  "3 · Communication, Media & Languages": {
+    study: "journalism, media studies, public relations, linguistics, and a lot of writing workshops.",
+    leads: "newsroom and digital media, corporate communications, publishing, teaching, translation.",
+    watch: "A portfolio matters more than the transcript; start publishing in year one."
+  },
+  "4 · Architecture & Building": {
+    study: "architecture, quantity surveying, construction management, land economics — design studio plus building science.",
+    leads: "architect (after internship and registration), quantity surveyor, site and project manager.",
+    watch: "Studio work is heavy on drawings and models, and registration after the degree is another step."
+  },
+  "5 · Medicine, Health & Veterinary": {
+    study: "medicine and surgery, dental surgery, veterinary medicine — six years of basic science, then clinical rotations.",
+    leads: "doctor, dentist or vet after internship and licensing; later specialisation.",
+    watch: "The longest and most expensive route; the cut-off is the highest in the system."
+  },
+  "6 · Computer Science & IT": {
+    study: "algorithms, data structures, networks, databases, and a final-year project you build yourself.",
+    leads: "software engineer, data analyst, systems or network administrator, security analyst.",
+    watch: "Employers test what you can build. Projects and internships carry more weight than the class of degree."
+  },
+  "7 · Actuarial, Maths & Statistics": {
+    study: "calculus, probability, statistics, financial mathematics, and programming for data.",
+    leads: "actuarial analyst, data scientist, risk and credit analyst, research and statistics in government.",
+    watch: "Actuarial professional exams continue for years after graduation, alongside the job."
+  },
+  "8 · Engineering & Technology": {
+    study: "civil, mechanical, electrical and electronic engineering — mechanics, materials, design, and workshop practice.",
+    leads: "graduate engineer (then EBK registration), plant and maintenance engineering, project engineering.",
+    watch: "The maths and physics are the filter; the workshop and site hours are compulsory."
+  },
+  "9 · Agriculture & Food Science": {
+    study: "crop and animal science, agribusiness, food science and technology, soil and water.",
+    leads: "agronomist, food quality and safety officer, extension officer, agribusiness and input supply.",
+    watch: "Fieldwork is part of the degree; the careers are increasingly technical and commercial, not subsistence."
+  },
+  "10 · Environmental & Natural Resources": {
+    study: "environmental science, conservation, forestry, water and GIS-based resource mapping.",
+    leads: "environmental impact assessment, conservation and county environment roles, remote sensing and GIS.",
+    watch: "EIA licensing and GIS skills are what most graduates are actually hired for."
+  },
+  "11 · Education (Arts)": {
+    study: "languages, history, geography or CRE plus education units: pedagogy, assessment, and teaching practice.",
+    leads: "secondary school teacher (TSC registration), curriculum development, education technology.",
+    watch: "Humanities teaching posts are competitive; a second teachable subject widens the options."
+  },
+  "12 · Education (Science)": {
+    study: "biology, chemistry, physics or mathematics plus education units, with a teaching practice term.",
+    leads: "science and mathematics teacher (TSC registration), lab and curriculum roles, private tuition.",
+    watch: "Science and maths teachers are in shorter supply, which is why this cluster sits high for many learners."
+  },
+  "13 · Pharmacy": {
+    study: "pharmaceutical chemistry, pharmacology, pharmaceutics, and dispensing practice in a teaching hospital.",
+    leads: "pharmacist after internship and registration, industrial and regulatory pharmacy, supply chain.",
+    watch: "Registration with the Pharmacy and Poisons Board is a separate hurdle after the degree."
+  },
+  "14 · Nursing & Midwifery": {
+    study: "anatomy, physiology, medical-surgical nursing, community health, and clinical placements each year.",
+    leads: "nurse or midwife after licensing, public health programmes, hospital and county health roles.",
+    watch: "Shifts are the job: placements run days, nights and weekends from the first year."
+  }
+};
 function renderClusterView() {
   const box = $("#clusterBox");
   if (!box) return;
@@ -155,6 +233,31 @@ function renderClusterView() {
         </section>
       </div>
     </div>
+
+    <section class="card cp-learn">
+      <div class="sec-head"><div><h3>What each cluster actually leads to</h3>
+        <p class="tiny muted">A cluster is not a course — it is a family of degrees that share four required subjects. Read what you would study, and where it takes people, before you choose one.</p></div>
+        <span class="chip lav">${PF_CLUSTERS.length} clusters</span></div>
+      <div class="cp-learn-grid">
+        ${rows
+          .map((r, i) => {
+            const info = CP_INFO[r.n] || {};
+            const tone = CP_TONES[i % CP_TONES.length];
+            const band = r.weighted >= 40 ? "reachable" : r.weighted >= 32 ? "competitive" : "below cut-off";
+            return `<article class="cp-card sf-${tone}" data-cp="${i}">
+              <header><span class="cp-badge">${i + 1}</span><b>${esc(r.n)}</b><span class="cp-band ${r.weighted >= 40 ? "good" : r.weighted >= 32 ? "mid" : "low"}">${esc(band)}</span></header>
+              <div class="prog-chips">${r.chosen.map((x) => `<span class="chip tiny">${esc(x)} ${esc(S.grades[x] || "—")}</span>`).join("")}</div>
+              <p class="cp-study"><b>You'd study</b> ${esc(info.study || "the degree programmes in this family")}</p>
+              <p class="cp-lead"><b>It leads to</b> ${esc(info.leads || "careers that need these four subjects")}</p>
+              ${info.watch ? `<p class="cp-watch">${ic("i-info", "sm")} ${esc(info.watch)}</p>` : ""}
+              <footer><span class="cp-score">${r.weighted.toFixed(1)}<small>/48</small></span>
+                <a class="btn btn-ghost btn-sm" href="${PF_ROOT}student/institutions.html?field=${encodeURIComponent(r.n)}" data-nav="institutions">Institutions</a></footer>
+            </article>`;
+          })
+          .join("")}
+      </div>
+      <p class="tiny muted" style="margin-top:12px">${ic("i-shield", "sm")} The four required subjects come from KUCCPS programme requirements for this family; individual universities add their own conditions. Always check the programme page before you apply.</p>
+    </section>
 
     <section class="card" style="margin-top:16px;padding:8px 6px">
       <div class="table-scroll"><table class="tbl" style="min-width:620px">

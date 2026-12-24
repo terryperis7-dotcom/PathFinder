@@ -256,13 +256,24 @@
            the data switch, the line quality and the clock on the right. One row,
            whatever the width, because everything here is a number or a switch. -->
       <header class="lsn-top">
-        <a class="lsn-back" id="liveBack" href="../student/sessions.html" aria-label="Back to my sessions" title="Back to my sessions">
+        <a
+          class="lsn-back"
+          id="liveBack"
+          href="../student/sessions.html"
+          aria-label="Back to my sessions"
+          title="Back to my sessions"
+        >
           <svg><use href="#li-back" /></svg>
         </a>
         <div class="lsn-top-meta">
           <div class="lsn-top-row">
             <b id="liveTitle">Lesson</b>
-            <span class="lsn-verify" id="liveVerified" hidden title="Registration checked against the TSC number on file">
+            <span
+              class="lsn-verify"
+              id="liveVerified"
+              hidden
+              title="Registration checked against the TSC number on file"
+            >
               <svg><use href="#li-check" /></svg>
               <span>TSC Verified</span>
             </span>
@@ -271,36 +282,84 @@
         </div>
         <div class="lsn-top-right">
           <div class="lsn-views" id="viewSwitch" role="group" aria-label="Layout">
-            <button class="lsn-view is-on" data-view="gallery" type="button" aria-label="Video call — everyone on screen" title="Video call">
+            <button
+              class="lsn-view is-on"
+              data-view="gallery"
+              type="button"
+              aria-label="Video call — everyone on screen"
+              title="Video call"
+            >
               <svg><use href="#li-grid" /></svg>
               <span class="lsn-view-lbl">Video call</span>
             </button>
-            <button class="lsn-view" data-view="split" type="button" aria-label="Board and video — side by side" title="Board and video">
+            <button
+              class="lsn-view"
+              data-view="split"
+              type="button"
+              aria-label="Board and video — side by side"
+              title="Board and video"
+            >
               <svg><use href="#li-split" /></svg>
               <span class="lsn-view-lbl">Board + video</span>
             </button>
-            <button class="lsn-view" data-view="board" type="button" aria-label="Full whiteboard" title="Full whiteboard">
+            <button
+              class="lsn-view"
+              data-view="board"
+              type="button"
+              aria-label="Full whiteboard"
+              title="Full whiteboard"
+            >
               <svg><use href="#li-expand" /></svg>
               <span class="lsn-view-lbl">Full whiteboard</span>
             </button>
-            <button class="lsn-view lsn-view-act" id="segShare" type="button" aria-label="Share your screen" title="Share your screen">
+            <button
+              class="lsn-view lsn-view-act"
+              id="segShare"
+              type="button"
+              aria-label="Share your screen"
+              title="Share your screen"
+            >
               <svg><use href="#li-screen" /></svg>
               <span class="lsn-view-lbl">Screen share</span>
             </button>
           </div>
-          <button class="lsn-pillbtn" id="inviteBtn" type="button" title="Copy the invite link" aria-label="Copy the invite link">
+          <button
+            class="lsn-pillbtn"
+            id="inviteBtn"
+            type="button"
+            title="Copy the invite link"
+            aria-label="Copy the invite link"
+          >
             <svg><use href="#li-link" /></svg>
             <span>Invite</span>
           </button>
-          <button class="lsn-pillbtn" id="peoplePill" type="button" title="Who is in the room" aria-label="Who is in the room">
+          <button
+            class="lsn-pillbtn"
+            id="peoplePill"
+            type="button"
+            title="Who is in the room"
+            aria-label="Who is in the room"
+          >
             <svg><use href="#li-people" /></svg>
             <span id="peoplePillText">0 of 2</span>
           </button>
-          <button class="lsn-pillbtn is-lite" id="litePill" type="button" aria-pressed="false" title="3G Lite — less data on a weak connection">
+          <button
+            class="lsn-pillbtn is-lite"
+            id="litePill"
+            type="button"
+            aria-pressed="false"
+            title="3G Lite — less data on a weak connection"
+          >
             <svg><use href="#li-signal" /></svg>
             <span>3G Lite</span>
           </button>
-          <button class="lsn-pillbtn is-net" id="netPill" type="button" title="Connection detail" aria-label="Connection detail">
+          <button
+            class="lsn-pillbtn is-net"
+            id="netPill"
+            type="button"
+            title="Connection detail"
+            aria-label="Connection detail"
+          >
             <i class="lsn-netdot" aria-hidden="true"></i>
             <span id="netPillText">Connecting</span>
           </button>
@@ -309,7 +368,14 @@
             <b id="clockValue">—:—</b>
             <span id="clockLabel">Not started</span>
           </span>
-          <button class="lsn-round lsn-theme" data-theme-btn type="button" aria-pressed="false" aria-label="Switch to dark mode" title="Switch to dark mode">
+          <button
+            class="lsn-round lsn-theme"
+            data-theme-btn
+            type="button"
+            aria-pressed="false"
+            aria-label="Switch to dark mode"
+            title="Switch to dark mode"
+          >
             <svg><use href="#i-moon" /></svg>
           </button>
         </div>
@@ -324,7 +390,9 @@
         <div class="lsn-timebar-acts">
           <button class="lsn-btn is-ghost is-sm" id="extendBtn" type="button">
             <svg><use href="#li-extend" /></svg>
-            Extend <span id="extendLabel">15</span> min
+            Extend
+            <span id="extendLabel">15</span>
+            min
           </button>
           <button class="lsn-btn is-sm" id="settleBtn" type="button">
             <svg><use href="#li-coins" /></svg>
@@ -339,14 +407,23 @@
 
         <!-- the picture, and the board when it is asked for -->
         <div class="lsn-canvas" id="liveCanvas">
-        <div class="lsn-waiting" id="waiting" hidden>
-          <h3>Waiting for others to join</h3>
-          <p>Share the invite link. They appear here as soon as they join.</p>
-          <button class="lsn-btn is-sm" id="waitInvite" type="button">
-            <svg><use href="#li-link" /></svg>
-            Copy invite link
-          </button>
-        </div>
+          <!-- the clock, where the eyes already are. The chip in the toolbar is a
+             second copy for the crowded row; this is the one a learner glances
+             at mid-sentence, so it sits over the picture with big digits and a
+             bar that empties as the hour is used. -->
+          <div class="lsn-clockbig" id="stageClock" data-state="wait" role="timer" aria-live="off">
+            <span class="lsn-clockbig-num" id="stageClockValue">—:—</span>
+            <span class="lsn-clockbig-lbl" id="stageClockLabel">Not started</span>
+            <i class="lsn-clockbig-bar" aria-hidden="true"><b id="stageClockBar"></b></i>
+          </div>
+          <div class="lsn-waiting" id="waiting" hidden>
+            <h3>Waiting for others to join</h3>
+            <p>Share the invite link. They appear here as soon as they join.</p>
+            <button class="lsn-btn is-sm" id="waitInvite" type="button">
+              <svg><use href="#li-link" /></svg>
+              Copy invite link
+            </button>
+          </div>
           <div class="lsn-video-main" id="mainVideoBox">
             <video id="mainVideo" autoplay playsinline></video>
             <div class="lsn-ov" id="mainOverlay">
@@ -355,7 +432,13 @@
                   <i aria-hidden="true"></i>
                   4G · Clear
                 </span>
-                <button class="lsn-ov-btn" id="ovFull" type="button" aria-label="Make this video full screen" title="Make this video full screen">
+                <button
+                  class="lsn-ov-btn"
+                  id="ovFull"
+                  type="button"
+                  aria-label="Make this video full screen"
+                  title="Make this video full screen"
+                >
                   <svg><use href="#li-expand" /></svg>
                 </button>
               </div>
@@ -388,26 +471,84 @@
 
           <div class="lsn-board-wrap">
             <div class="lsn-tools" role="toolbar" aria-label="Whiteboard tools">
-              <button class="lsn-tool is-on" id="toolPen" type="button" aria-pressed="true" aria-label="Pen" title="Pen">
+              <button
+                class="lsn-tool is-on"
+                id="toolPen"
+                type="button"
+                aria-pressed="true"
+                aria-label="Pen"
+                title="Pen"
+              >
                 <svg><use href="#li-pen" /></svg>
               </button>
-              <button class="lsn-tool" id="toolEraser" type="button" aria-pressed="false" aria-label="Eraser" title="Eraser">
+              <button
+                class="lsn-tool"
+                id="toolEraser"
+                type="button"
+                aria-pressed="false"
+                aria-label="Eraser"
+                title="Eraser"
+              >
                 <svg><use href="#li-eraser" /></svg>
               </button>
               <span style="width: 6px"></span>
-              <button class="lsn-swatch is-on" data-color="#0c1b14" style="background: #0c1b14" type="button" aria-label="Ink"></button>
-              <button class="lsn-swatch" data-color="#17714f" style="background: #17714f" type="button" aria-label="Green"></button>
-              <button class="lsn-swatch" data-color="#f4b223" style="background: #f4b223" type="button" aria-label="Sun"></button>
-              <button class="lsn-swatch" data-color="#c9382c" style="background: #c9382c" type="button" aria-label="Red"></button>
+              <button
+                class="lsn-swatch is-on"
+                data-color="#0c1b14"
+                style="background: #0c1b14"
+                type="button"
+                aria-label="Ink"
+              ></button>
+              <button
+                class="lsn-swatch"
+                data-color="#17714f"
+                style="background: #17714f"
+                type="button"
+                aria-label="Green"
+              ></button>
+              <button
+                class="lsn-swatch"
+                data-color="#f4b223"
+                style="background: #f4b223"
+                type="button"
+                aria-label="Sun"
+              ></button>
+              <button
+                class="lsn-swatch"
+                data-color="#c9382c"
+                style="background: #c9382c"
+                type="button"
+                aria-label="Red"
+              ></button>
               <div class="lsn-sizes" role="group" aria-label="Pen size">
-                <button class="lsn-size" data-size="2" type="button" aria-label="Thin"><i style="width: 4px; height: 4px"></i></button>
-                <button class="lsn-size is-on" data-size="4" type="button" aria-label="Medium"><i style="width: 8px; height: 8px"></i></button>
-                <button class="lsn-size" data-size="8" type="button" aria-label="Thick"><i style="width: 13px; height: 13px"></i></button>
+                <button class="lsn-size" data-size="2" type="button" aria-label="Thin">
+                  <i style="width: 4px; height: 4px"></i>
+                </button>
+                <button class="lsn-size is-on" data-size="4" type="button" aria-label="Medium">
+                  <i style="width: 8px; height: 8px"></i>
+                </button>
+                <button class="lsn-size" data-size="8" type="button" aria-label="Thick">
+                  <i style="width: 13px; height: 13px"></i>
+                </button>
               </div>
-              <button class="lsn-tool" id="boardFull" type="button" aria-pressed="false" aria-label="Board full screen" title="Board full screen">
+              <button
+                class="lsn-tool"
+                id="boardFull"
+                type="button"
+                aria-pressed="false"
+                aria-label="Board full screen"
+                title="Board full screen"
+              >
                 <svg><use href="#li-expand" /></svg>
               </button>
-              <button class="lsn-tool lsn-tool-spacer" id="clearBoard" type="button" hidden aria-label="Clear the board" title="Clear the board">
+              <button
+                class="lsn-tool lsn-tool-spacer"
+                id="clearBoard"
+                type="button"
+                hidden
+                aria-label="Clear the board"
+                title="Clear the board"
+              >
                 <svg><use href="#li-broom" /></svg>
               </button>
             </div>
@@ -437,7 +578,14 @@
             <div class="lsn-pane is-on" id="paneChat" role="tabpanel">
               <div id="chatList"></div>
               <div class="lsn-compose" id="chatCompose">
-                <input class="lsn-input" id="chatInput" type="text" maxlength="500" placeholder="Message everyone" aria-label="Message everyone" />
+                <input
+                  class="lsn-input"
+                  id="chatInput"
+                  type="text"
+                  maxlength="500"
+                  placeholder="Message everyone"
+                  aria-label="Message everyone"
+                />
                 <button class="lsn-btn" id="chatSend" type="button" aria-label="Send">
                   <svg><use href="#li-send" /></svg>
                 </button>
@@ -454,7 +602,13 @@
                   <button class="lsn-note-edit" id="editNotes" type="button" title="Edit the shared notes">Edit</button>
                   <span class="lsn-note-sync" id="liveNoteSync">Synced</span>
                 </div>
-                <div class="lsn-note-body" id="liveNoteBody" role="button" tabindex="0" aria-label="Edit the shared notes"></div>
+                <div
+                  class="lsn-note-body"
+                  id="liveNoteBody"
+                  role="button"
+                  tabindex="0"
+                  aria-label="Edit the shared notes"
+                ></div>
                 <div class="lsn-note-formula" id="liveNoteFormula" hidden>
                   <span class="lsn-note-kicker">Key formula</span>
                   <code id="liveNoteFormulaText"></code>
@@ -480,7 +634,9 @@
                   Save to revision
                 </button>
               </div>
-              <p class="lsn-sub" id="notesSaved" style="margin-top: 8px">Notes are shared with everyone in this lesson.</p>
+              <p class="lsn-sub" id="notesSaved" style="margin-top: 8px">
+                Notes are shared with everyone in this lesson.
+              </p>
             </div>
             <div class="lsn-pane" id="panePeople" role="tabpanel">
               <div class="lsn-invite" id="inviteBox" hidden>
@@ -519,17 +675,39 @@
           <span class="lbl">Share screen</span>
           <span class="lbl-s">Share</span>
         </button>
-        <button class="lsn-ctl" id="ctlBoard" type="button" aria-pressed="false" title="Whiteboard" aria-label="Whiteboard">
+        <button
+          class="lsn-ctl"
+          id="ctlBoard"
+          type="button"
+          aria-pressed="false"
+          title="Whiteboard"
+          aria-label="Whiteboard"
+        >
           <svg><use href="#li-expand" /></svg>
           <span class="lbl">Whiteboard</span>
           <span class="lbl-s">Board</span>
         </button>
-        <button class="lsn-ctl" id="ctlHand" type="button" aria-pressed="false" title="Raise hand" aria-label="Raise hand">
+        <button
+          class="lsn-ctl"
+          id="ctlHand"
+          type="button"
+          aria-pressed="false"
+          title="Raise hand"
+          aria-label="Raise hand"
+        >
           <svg><use href="#li-hand" /></svg>
           <span class="lbl">Raise hand</span>
           <span class="lbl-s">Hand</span>
         </button>
-        <button class="lsn-ctl" id="ctlPanel" type="button" aria-pressed="false" aria-controls="lessonPanel" title="Chat &amp; notes" aria-label="Chat &amp; notes">
+        <button
+          class="lsn-ctl"
+          id="ctlPanel"
+          type="button"
+          aria-pressed="false"
+          aria-controls="lessonPanel"
+          title="Chat &amp; notes"
+          aria-label="Chat &amp; notes"
+        >
           <svg><use href="#li-chat" /></svg>
           <span class="lbl">Chat &amp; notes</span>
           <span class="lbl-s">Chat</span>

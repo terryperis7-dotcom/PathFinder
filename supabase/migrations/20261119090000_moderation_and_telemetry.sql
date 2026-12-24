@@ -115,8 +115,10 @@ create table if not exists public.client_errors (
   created_at timestamptz not null default now()
 );
 alter table public.client_errors enable row level security;
+drop policy if exists "error append" on public.client_errors;
 create policy "error append" on public.client_errors for insert
   with check (char_length(message) between 1 and 500 and (page is null or char_length(page) <= 80));
+drop policy if exists "error read admin" on public.client_errors;
 create policy "error read admin" on public.client_errors for select using (public.is_admin());
 create index if not exists client_errors_recent_idx on public.client_errors (created_at desc);
 create index if not exists client_errors_page_idx   on public.client_errors (page, created_at desc);
@@ -132,8 +134,10 @@ create table if not exists public.events (
   created_at timestamptz not null default now()
 );
 alter table public.events enable row level security;
+drop policy if exists "event append own" on public.events;
 create policy "event append own" on public.events for insert
   with check (profile_id = auth.uid() and char_length(name) between 2 and 40);
+drop policy if exists "event read own" on public.events;
 create policy "event read own"   on public.events for select using (profile_id = auth.uid() or public.is_admin());
 create index if not exists events_name_idx on public.events (name, created_at desc);
 create index if not exists events_profile_idx on public.events (profile_id, created_at desc);
