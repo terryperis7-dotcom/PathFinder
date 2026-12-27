@@ -60,8 +60,8 @@ function first(env: (key: string) => string | undefined, names: string[]): strin
  * of the accepted names works, so whichever one is set is the one used.
  */
 export function agoraSecrets(env: (key: string) => string | undefined): Secrets {
-  const appId = first(env, APP_ID_NAMES);
-  const certificate = first(env, CERT_NAMES);
+  const appId = first(env, APP_ID_NAMES).trim();
+  const certificate = first(env, CERT_NAMES).trim();
   const missing: string[] = [];
   if (!appId) missing.push(APP_ID_NAMES[0]);
   if (!certificate) missing.push(CERT_NAMES[0]);
