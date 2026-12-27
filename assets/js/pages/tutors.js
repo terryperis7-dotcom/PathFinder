@@ -37,8 +37,11 @@ function pfDirectoryLoadThen() {
   if (PF_LIVE_TUTORS.loading) return;
   PF_LIVE_TUTORS.loading = true;
   tutorDirectoryLoad()
-    .catch(() => {
+    .catch((e) => {
       PF_LIVE_TUTORS.error = true;
+      /* a 401/403 is not a network problem: the directory is for signed-in
+         accounts, and a token that has expired reads exactly like this */
+      PF_LIVE_TUTORS.denied = !!(e && (e.status === 401 || e.status === 403));
       PF_LIVE_TUTORS.loadedAt = Date.now();
     })
     .then(() => {
@@ -57,24 +60,35 @@ function renderFind(box) {
   if (!list0.length) {
     /* nothing real to show, and nothing invented to fill the space */
     const failed = PF_LIVE_TUTORS.error && !pfDemoDirectoryOn();
+    const denied = failed && PF_LIVE_TUTORS.denied;
     box.innerHTML = `<div class="alert-mock" style="margin-bottom:14px">${ic("i-shield", "sm")} <b>${
-      failed ? "The directory could not be reached." : "No tutors are listed yet."
+      denied
+        ? "The directory needs you to be signed in."
+        : failed
+          ? "The directory could not be reached."
+          : "No tutors are listed yet."
     }</b> ${
-      failed
-        ? "This is a connection problem on our side, not an empty directory. Try again in a moment."
-        : "Anybody who signs up to teach appears here the same day, marked as still being checked. The four safety checks are what earn the verified badge."
+      denied
+        ? "The tutor directory is for signed-in accounts, and this device's sign-in has expired or was refused. Sign in again and the list appears — nothing has been lost."
+        : failed
+          ? "This is a connection problem on our side, not an empty directory. Try again in a moment."
+          : "Tutors appear here once their four checks — identity, TSC, good conduct and safeguarding — have been recorded by the PathFinder team. Signing up as a tutor is what puts them in that queue."
     }</div>
       <div class="empty">
         ${ic("i-users")}
         <b style="display:block;color:var(--pine3);font-family:var(--font-d);margin:6px 0">${
-          failed ? "Directory unavailable" : "The directory is empty"
+          denied ? "Sign in to see tutors" : failed ? "Directory unavailable" : "The directory is empty"
         }</b>
         <p class="small" style="max-width:440px;margin:0 auto 16px">Nothing fake is going to appear here to fill the space. While the list fills up you can still use the career check, the tracker and the funding guide.</p>
         <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap">
           ${
-            failed
-              ? `<button class="btn btn-lime" id="tutReload">${ic("i-refresh", "sm")} Try again</button>`
-              : ""
+            denied
+              ? `<a class="btn btn-lime" href="${PF_ROOT}signin.html?next=${encodeURIComponent(
+                  "/student/tutors.html"
+                )}">${ic("i-lock", "sm")} Sign in again</a>`
+              : failed
+                ? `<button class="btn btn-lime" id="tutReload">${ic("i-refresh", "sm")} Try again</button>`
+                : ""
           }
         </div>
       </div>`;
@@ -87,7 +101,7 @@ function renderFind(box) {
       });
     return;
   }
-  box.innerHTML = `${!pfDemoAccount() ? "" : `<div class="alert-violet" style="margin-bottom:12px">${ic("i-info", "sm")} <b>These are samples.</b> This directory is demonstration data, not real tutors — nothing here can take a real booking or a payment. <button class="link-mini" id="tutHideDemo">Hide</button></div>`}<div class="inst-tools" style="margin-top:0"><select class="input" id="tutSubj" style="width:auto;flex:0 1 230px"><option value="">All subjects</option>${[...new Set(list0.flatMap((t) => t.subjects))].map((s) => `<option${s === subj ? " selected" : ""}>${s}</option>`).join("")}</select><select class="input" id="tutMode" style="width:auto;flex:0 1 190px"><option value="">Online & in-person</option><option value="online">Online only</option><option value="inperson">In-person only</option></select><span class="chip" style="margin-left:auto">${ic("i-shield", "sm")} ${(() => { const v = list0.filter((t) => t.verified !== false).length; return v === list0.length ? `${v} verified tutor${v === 1 ? "" : "s"}` : `${v} verified · ${list0.length} listed`; })()}</span></div>${subj ? `<div class="alert-violet" style="margin-bottom:14px">Showing tutors for <b>${esc(subj)}</b>. <button style="background:none;border:0;color:var(--pine);font-weight:700" id="clearSubj">Clear</button></div>` : ""}<div class="alert-green" style="margin-bottom:16px">${ic("i-shield", "sm")} <b>Learner-safe:</b> chat blocks phone numbers, socials and abuse; every tutor can be reported; admins can suspend instantly.</div><div class="grid g2" id="tutorList"></div>
+  box.innerHTML = `${!pfDemoAccount() ? "" : `<div class="alert-violet" style="margin-bottom:12px">${ic("i-info", "sm")} <b>These are samples.</b> This directory is demonstration data, not real tutors — nothing here can take a real booking or a payment. <button class="link-mini" id="tutHideDemo">Hide</button></div>`}<div class="inst-tools" style="margin-top:0"><select class="input" id="tutSubj" style="width:auto;flex:0 1 230px"><option value="">All subjects</option>${[...new Set(list0.flatMap((t) => t.subjects))].map((s) => `<option${s === subj ? " selected" : ""}>${s}</option>`).join("")}</select><select class="input" id="tutMode" style="width:auto;flex:0 1 190px"><option value="">Online & in-person</option><option value="online">Online only</option><option value="inperson">In-person only</option></select><span class="chip" style="margin-left:auto">${ic("i-shield", "sm")} ${(() => { const v = list0.filter((t) => t.verified !== false).length; return v === list0.length ? `${v} verified tutor${v === 1 ? "" : "s"}` : `${v} verified · ${list0.length - v} pending`; })()}</span></div>${subj ? `<div class="alert-violet" style="margin-bottom:14px">Showing tutors for <b>${esc(subj)}</b>. <button style="background:none;border:0;color:var(--pine);font-weight:700" id="clearSubj">Clear</button></div>` : ""}<div class="alert-green" style="margin-bottom:16px">${ic("i-shield", "sm")} <b>Learner-safe:</b> chat blocks phone numbers, socials and abuse; every tutor can be reported; admins can suspend instantly.</div><div class="grid g2" id="tutorList"></div>
     <div class="grid g3" style="margin-top:18px" id="tutorSteps">
       ${[
         [

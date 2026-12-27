@@ -644,6 +644,41 @@ const fire = (w, el) => el && el.dispatchEvent(new w.MouseEvent("click", { bubbl
   const tableOf = (u) => String(u).replace(/^.*\/rest\/v1\//, "").split("?")[0];
 
   {
+    /* ---- the directory request carries the signed-in token ----
+       tutor_directory is granted to authenticated, not to anon (schema.sql). A
+       request with only the publishable key runs as `anon` in PostgREST, so a
+       signed-in learner was told "the directory could not be reached" for a
+       directory that was right there. */
+    const seen = [];
+    const { w } = await load("student/tutors.html", LIVE_TUT, Object.assign({}, ONB, { tutTab: "find" }), (win) => {
+      win.fetch = (u, opts) => {
+        seen.push({ url: String(u), auth: (opts && opts.headers && opts.headers.Authorization) || "" });
+        return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve([]) });
+      };
+    });
+    await wait(200);
+    const dirReq = seen.find((r) => /tutor_directory/.test(r.url));
+    check("directory: a signed-in learner's request is sent", Boolean(dirReq), seen.map((r) => r.url).join(" | ").slice(0, 160));
+    check(
+      "directory: and it carries their token, not just the publishable key",
+      Boolean(dirReq) && /^Bearer tok$/.test(dirReq.auth),
+      dirReq ? dirReq.auth : "no request"
+    );
+    /* a 403 from a database that still grants only authenticated is explained,
+       not shown as a mystery */
+    const { w: w2 } = await load("student/tutors.html", LIVE_TUT, Object.assign({}, ONB, { tutTab: "find" }), (win) => {
+      win.fetch = () => Promise.resolve({ ok: false, status: 403, json: () => Promise.resolve({}) });
+    });
+    await wait(200);
+    const box2 = txt($("#tutorBox", w2));
+    check(
+      "directory: a refusal names the sign-in, not a broken connection",
+      /signed-in accounts|sign in again/i.test(box2),
+      box2.slice(0, 140)
+    );
+  }
+
+  {
     /* ---- a live tutor with no row: told so, and shown nothing invented ---- */
     const { w } = await load("tutor/dashboard.html", LIVE_TUT, ONB, (win) => {
       win.fetch = (u) => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve([]) });
@@ -740,6 +775,18 @@ const fire = (w, el) => el && el.dispatchEvent(new w.MouseEvent("click", { bubbl
       "directory row: published slots become day/band pairs",
       w.eval("JSON.stringify(pfTutorRecord({tutor_id:'x',subjects:[],slots:['Mon|4–6 PM']},{}).slots[0])") ===
         JSON.stringify({ d: "Mon", t: "4–6 PM", key: "Mon|4–6 PM" })
+    );
+    /* the view returns jsonb now ({day, band}); an older database returned
+       "Day|Band" strings. A phone must not lose its grid because of that. */
+    check(
+      "directory row: jsonb slots read as the same day/band pairs",
+      w.eval("JSON.stringify(pfTutorRecord({tutor_id:'x',subjects:[],slots:[{day:'Tue',band:'6–8 PM'}]},{}).slots[0])") ===
+        JSON.stringify({ d: "Tue", t: "6–8 PM", key: "Tue|6–8 PM" }),
+      w.eval("JSON.stringify(pfTutorRecord({tutor_id:'x',subjects:[],slots:[{day:'Tue',band:'6–8 PM'}]},{}).slots)")
+    );
+    check(
+      "directory row: an empty slot list stays empty, not [undefined]",
+      w.eval("JSON.stringify(pfTutorRecord({tutor_id:'x',subjects:[],slots:[]},{}).slots)") === "[]"
     );
     check(
       "the write body keeps the rate inside the interface's range",

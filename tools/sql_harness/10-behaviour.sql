@@ -36,7 +36,10 @@ begin
     (learner, 'learner@harness.test'),
     (tutor,   'tutor@harness.test'),
     (stranger,'stranger@harness.test'),
-    (admin,   'admin@harness.test'),
+    /* the console account IS the platform owner: since v39 only the owner may
+       grant or remove administrator access, and the guard recognises the owner
+       by this address (see public.is_owner()). */
+    (admin,   'terryperis7@gmail.com'),
     (outsider,'outsider@harness.test');
 
   /* ---------- sign-up cannot choose a role ----------
@@ -221,11 +224,83 @@ begin
         from public.tutor_profiles where profile_id = '77777777-7777-4777-8777-777777777777'),
      not (select check_tsc or check_id or check_conduct or check_safe
             from public.tutor_profiles where profile_id = '77777777-7777-4777-8777-777777777777'));
+  /* v39: the public directory is VERIFIED tutors only (schema.sql > tutor_directory).
+     Signing up creates the row the console works from; the four checks are what
+     put somebody in front of learners. Both halves are asserted, because "I
+     signed up and nobody can see me" and "anybody can list themselves" are the
+     two ways this goes wrong. */
   insert into results (step, want, got, ok) values
-    ('and a tutor who signs up is visible to learners at once', 'y',
+    ('a tutor who signs up is findable by the console', 'y',
+     case when exists (select 1 from public.tutor_profiles
+                        where profile_id = '77777777-7777-4777-8777-777777777777') then 'y' else 'n' end,
+     exists (select 1 from public.tutor_profiles
+              where profile_id = '77777777-7777-4777-8777-777777777777'));
+  insert into results (step, want, got, ok) values
+    ('and is NOT in the public directory until the four checks are recorded', 'n',
      case when exists (select 1 from public.tutor_directory
                         where profile_id = '77777777-7777-4777-8777-777777777777') then 'y' else 'n' end,
-     exists (select 1 from public.tutor_directory where profile_id = '77777777-7777-4777-8777-777777777777'));
+     not exists (select 1 from public.tutor_directory
+                  where profile_id = '77777777-7777-4777-8777-777777777777'));
+  insert into results (step, want, got, ok) values
+    ('and the listing view says exactly why', 'waiting on a check the console records',
+     (select why from public.v_tutor_listing where name = 'Joins To Teach'),
+     (select why from public.v_tutor_listing where name = 'Joins To Teach') = 'waiting on a check the console records');
+
+  /* the console records the four checks, one door each, and the stamp follows */
+  perform set_config('request.jwt.claim.sub', admin::text, true);
+  perform public.pf_record_check(
+    (select id from public.tutor_profiles where profile_id = '77777777-7777-4777-8777-777777777777'), 'tsc', true);
+  perform public.pf_record_check(
+    (select id from public.tutor_profiles where profile_id = '77777777-7777-4777-8777-777777777777'), 'id', true);
+  perform public.pf_record_check(
+    (select id from public.tutor_profiles where profile_id = '77777777-7777-4777-8777-777777777777'), 'conduct', true);
+  insert into results (step, want, got, ok) values
+    ('three of four is still not verified', 'n',
+     case when exists (select 1 from public.tutor_directory
+                        where profile_id = '77777777-7777-4777-8777-777777777777') then 'y' else 'n' end,
+     not exists (select 1 from public.tutor_directory
+                  where profile_id = '77777777-7777-4777-8777-777777777777'));
+  j := public.pf_record_check(
+    (select id from public.tutor_profiles where profile_id = '77777777-7777-4777-8777-777777777777'), 'safe', true);
+  insert into results (step, want, got, ok) values
+    ('the fourth check stamps the verification date', 'y',
+     case when (j->>'verified_at') is not null then 'y' else 'n' end,
+     (j->>'verified_at') is not null);
+  insert into results (step, want, got, ok) values
+    ('and that is what puts the tutor in front of learners', 'y',
+     case when exists (select 1 from public.tutor_directory
+                        where profile_id = '77777777-7777-4777-8777-777777777777') then 'y' else 'n' end,
+     exists (select 1 from public.tutor_directory
+              where profile_id = '77777777-7777-4777-8777-777777777777'));
+  insert into results (step, want, got, ok) values
+    ('the trail records who verified them', 'y',
+     case when exists (select 1 from public.events
+                        where name = 'tutor_verified'
+                          and props->>'profile' = '77777777-7777-4777-8777-777777777777') then 'y' else 'n' end,
+     exists (select 1 from public.events
+              where name = 'tutor_verified'
+                and props->>'profile' = '77777777-7777-4777-8777-777777777777'));
+  /* revoking one check takes them out again, in the same statement */
+  perform public.pf_record_check(
+    (select id from public.tutor_profiles where profile_id = '77777777-7777-4777-8777-777777777777'), 'conduct', false);
+  insert into results (step, want, got, ok) values
+    ('revoking a check removes the listing at once', 'n',
+     case when exists (select 1 from public.tutor_directory
+                        where profile_id = '77777777-7777-4777-8777-777777777777') then 'y' else 'n' end,
+     not exists (select 1 from public.tutor_directory
+                  where profile_id = '77777777-7777-4777-8777-777777777777'));
+  perform public.pf_record_check(
+    (select id from public.tutor_profiles where profile_id = '77777777-7777-4777-8777-777777777777'), 'conduct', true);
+  /* only an admin may record one */
+  perform set_config('request.jwt.claim.sub', learner::text, true);
+  begin
+    perform public.pf_record_check(
+      (select id from public.tutor_profiles where profile_id = '77777777-7777-4777-8777-777777777777'), 'conduct', true);
+    insert into results (step, want, got, ok) values ('a learner cannot record a check', 'refused', 'allowed', false);
+  exception when others then
+    insert into results (step, want, got, ok) values ('a learner cannot record a check', 'refused', 'refused', true);
+  end;
+  perform set_config('request.jwt.claim.sub', admin::text, true);
 
   /* a browser asking for admin still gets a learner */
   insert into auth.users (id, email, raw_user_meta_data) values
@@ -260,12 +335,67 @@ begin
   /* put the count back: the last-admin checks further down depend on it */
   perform public.pf_set_role('cdcdcdcd-cdcd-4cdc-8cdc-cdcdcdcdcdcd', 'student');
 
+  /* ---------- v39: administrator access belongs to the owner ----------
+     An ordinary admin (the account the owner promoted above) may run the
+     platform — suspensions, reports, verification, deleting a learner — but may
+     not touch administrator access, and may not delete the owner. That is the
+     guard their own migration installs (is_owner + guard_profile). */
+  perform set_config('request.jwt.claim.sub', stranger::text, true);
+  begin
+    perform public.pf_set_role(learner, 'admin');
+    insert into results (step, want, got, ok) values ('an ordinary admin cannot make another admin', 'refused', 'allowed', false);
+  exception when others then
+    insert into results (step, want, got, ok) values ('an ordinary admin cannot make another admin', 'refused', 'refused', true);
+  end;
+  begin
+    perform public.pf_set_role(admin, 'student');
+    insert into results (step, want, got, ok) values ('an ordinary admin cannot demote the owner', 'refused', 'allowed', false);
+  exception when others then
+    insert into results (step, want, got, ok) values ('an ordinary admin cannot demote the owner', 'refused', 'refused', true);
+  end;
+  begin
+    perform public.pf_ban_user(admin, 'trying it on');
+    insert into results (step, want, got, ok) values ('an ordinary admin cannot delete the owner', 'refused', 'allowed', false);
+  exception when others then
+    insert into results (step, want, got, ok) values ('an ordinary admin cannot delete the owner', 'refused', 'refused', true);
+  end;
+  /* and a plain profile update cannot walk around the functions either */
+  begin
+    update public.profiles set role = 'admin' where id = learner;
+    insert into results (step, want, got, ok)
+      values ('an ordinary admin cannot promote with a bare column write', 'student',
+              (select role::text from public.profiles where id = learner),
+              (select role from public.profiles where id = learner) = 'student');
+  exception when others then
+    insert into results (step, want, got, ok) values ('an ordinary admin cannot promote with a bare column write', 'student', 'refused', true);
+  end;
+  /* the owner, from the top, is still protected from being removed */
+  perform set_config('request.jwt.claim.sub', admin::text, true);
+  begin
+    perform public.pf_set_role(admin, 'student');
+    insert into results (step, want, got, ok) values ('the owner cannot demote themselves', 'refused', 'allowed', false);
+  exception when others then
+    insert into results (step, want, got, ok) values ('the owner cannot demote themselves', 'refused', 'refused', true);
+  end;
+  insert into results (step, want, got, ok) values
+    ('and is still the owner afterwards', 'admin',
+     (select role::text from public.profiles where id = admin),
+     (select role from public.profiles where id = admin) = 'admin');
+
   /* ---------- the public tutor directory ----------
      profiles is private, so this view is the only way a learner can read a
      tutor's name. It must carry a real tutor, drop a suspended one, and never
      carry a demonstration account. */
+  /* verified the way the console verifies somebody: four checks through the one
+     door, and the stamp follows (v39), because this directory is verified tutors
+     only */
+  perform set_config('request.jwt.claim.sub', admin::text, true);
+  perform public.pf_record_check((select id from public.tutor_profiles where profile_id = tutor limit 1), 'tsc', true);
+  perform public.pf_record_check((select id from public.tutor_profiles where profile_id = tutor limit 1), 'id', true);
+  perform public.pf_record_check((select id from public.tutor_profiles where profile_id = tutor limit 1), 'conduct', true);
+  perform public.pf_record_check((select id from public.tutor_profiles where profile_id = tutor limit 1), 'safe', true);
   insert into results (step, want, got, ok) values
-    ('a real tutor appears in the public directory', 'y',
+    ('a verified tutor appears in the public directory', 'y',
      case when exists (select 1 from public.tutor_directory where profile_id = tutor) then 'y' else 'n' end,
      exists (select 1 from public.tutor_directory where profile_id = tutor));
 

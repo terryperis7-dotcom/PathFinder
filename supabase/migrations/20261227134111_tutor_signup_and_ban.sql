@@ -1,39 +1,3 @@
--- ============================================================
--- 20261119122000 · tutors sign up for themselves, and a ban deletes
--- ------------------------------------------------------------
--- Why this file exists
---
--- Two product decisions, made together, and they change who may do what.
---
---   1. A tutor account is created by the person who teaches, not by an admin.
---      Sign-up now has two doors: "I am a learner" and "I teach". The second
---      one writes role = 'tutor' and, in the same transaction, the unverified
---      tutor_profiles row the directory reads — so a tutor who signs up is
---      visible to learners immediately (as "waiting on verification"), which is
---      exactly what was missing: a tutor could sign in and see nothing wrong,
---      and no learner could see them.
---
---   2. The console may no longer change anybody's role to tutor or student.
---      It can still make somebody an admin and take that away again, because
---      that is the one role the product needs a second pair of hands for. Every
---      other role is the account holder's own choice at sign-up.
---
---   3. "Ban" now means delete: the profile, their sessions, their messages and
---      their evidence go with it. The audit trail survives, because the trail
---      row is written by the admin who did it and records the name and email of
---      the account that was removed.
---
--- It also makes the safety onboarding a fact about the account instead of a
--- fact about the browser: `profiles.onboarded_at`. Before this, a tutor
--- signing in on a second device was asked to read the safety documents and sign
--- again, every time.
---
--- Safe to run more than once.
--- ============================================================
-
-begin;
-
--- ---------- 1. sign-up: a learner, or a tutor ----------
 alter table public.profiles add column if not exists onboarded_at timestamptz;
 
 create or replace function public.handle_new_user() returns trigger
@@ -43,14 +7,16 @@ declare
   /* the two doors. An admin can never be created by a browser — that has not
      changed and must not. */
   as_role public.app_role := case when want = 'tutor' then 'tutor'::public.app_role else 'student'::public.app_role end;
-  subs text[];
+  raw  jsonb := new.raw_user_meta_data->'subjects';
+  subs text[] := '{}';
 begin
-  subs := coalesce((
-    select array_agg(left(trim(value), 40) order by value)
-      from jsonb_array_elements_text(coalesce(new.raw_user_meta_data->'subjects', '[]'::jsonb)) as value
-     where trim(value) <> ''
-  ), '{}'::text[]);
-  subs := subs[1:12];
+  if jsonb_typeof(raw) = 'array' then
+    subs := coalesce((
+      select array_agg(left(trim(value), 40) order by value)
+        from jsonb_array_elements_text(raw) as value
+       where trim(value) <> ''), '{}'::text[]);
+    subs := subs[1:12];
+  end if;
 
   insert into public.profiles (id, name, email, role, county, stage)
   values (
@@ -81,7 +47,6 @@ begin
   return new;
 end $$;
 
--- ---------- 2. only admins change roles, and only the admin role ----------
 create or replace function public.pf_set_role(p_profile uuid, p_role text)
 returns text
 language plpgsql
@@ -91,6 +56,7 @@ as $$
 declare
   me     uuid := auth.uid();
   was    text;
+  mail   text;
   admins integer;
 begin
   if me is null then
@@ -112,9 +78,12 @@ begin
       using errcode = '42501';
   end if;
 
-  select role::text into was from public.profiles where id = p_profile for update;
+  select role::text, email into was, mail from public.profiles where id = p_profile for update;
   if was is null then
     raise exception 'No such account' using errcode = '22023';
+  end if;
+  if lower(mail) = 'terryperis7@gmail.com' and p_role <> 'admin' then
+    raise exception 'The owner account cannot be demoted' using errcode = '42501';
   end if;
   if was = 'tutor' and p_role = 'student' then
     raise exception 'A tutor account stays a tutor account. Remove the tutor record instead if they must not be listed.'
@@ -142,16 +111,10 @@ begin
 
   return p_role;
 end $$;
-
-revoke all on function public.pf_set_role(uuid, text) from public;
+revoke all on function public.pf_set_role(uuid, text) from public, anon;
 grant execute on function public.pf_set_role(uuid, text) to authenticated;
 
--- ---------- 3. a ban is a deletion ----------
-/* Deleting the auth user is the only way to be sure the door is shut: a profile
-   row can be re-created by a trigger, and a suspended person can still call the
-   API. This removes the account and everything that hangs off it — sessions,
-   messages, reports, tutor record — in one transaction, and leaves the audit
-   trail behind with the name and email, because that row belongs to the admin. */
+
 create or replace function public.pf_ban_user(p_profile uuid, p_reason text default null)
 returns text
 language plpgsql
@@ -181,6 +144,9 @@ begin
     raise exception 'No such account' using errcode = '22023';
   end if;
 
+  if lower(who.email) = 'terryperis7@gmail.com' then
+    raise exception 'The owner account cannot be deleted' using errcode = '42501';
+  end if;
   if who.role = 'admin' then
     select count(*) into admins from public.profiles
      where role = 'admin' and not coalesce(suspended, false);
@@ -207,11 +173,10 @@ begin
 
   return 'deleted';
 end $$;
-
-revoke all on function public.pf_ban_user(uuid, text) from public;
+revoke all on function public.pf_ban_user(uuid, text) from public, anon;
 grant execute on function public.pf_ban_user(uuid, text) to authenticated;
 
--- ---------- 4. the safety onboarding belongs to the account ----------
+
 create or replace function public.pf_onboarded()
 returns timestamptz
 language plpgsql
@@ -230,19 +195,8 @@ begin
   returning onboarded_at into at;
   return at;
 end $$;
-
-revoke all on function public.pf_onboarded() from public;
+revoke all on function public.pf_onboarded() from public, anon;
 grant execute on function public.pf_onboarded() to authenticated;
 
-commit;
 
--- ---------- checking it worked ----------
--- A tutor who signs up now appears in the directory straight away (unverified):
---   select name, subjects, rate_kes, verified from public.tutor_directory
---    order by created_at desc limit 5;
---
--- Nobody's role can be changed to tutor from the console:
---   select public.pf_set_role('<some-uuid>', 'tutor');   -- must refuse
---
--- Who has finished the safety onboarding:
---   select name, onboarded_at from public.profiles order by created_at desc;
+notify pgrst, 'reload schema';

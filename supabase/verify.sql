@@ -4,11 +4,18 @@
 
 with checks as (
   select
+    /* the phases moved from an enum to text + a check constraint, so this asks
+       the constraint rather than a type that a fresh database no longer uses */
     'statuses · a booking can be Running, Ended, Paid, Cancelled' as what,
-    (
-      select count(*) = 8
-      from unnest(enum_range(null::public.booking_status)) as e
-    ) as ok,
+    coalesce((
+      select pg_get_constraintdef(c.oid) like '%Running%'
+         and pg_get_constraintdef(c.oid) like '%Ended%'
+         and pg_get_constraintdef(c.oid) like '%Paid%'
+         and pg_get_constraintdef(c.oid) like '%Cancelled%'
+        from pg_constraint c
+       where c.conrelid = 'public.bookings'::regclass
+         and c.conname = 'bookings_status_check'
+    ), false) as ok,
     'run supabase/migrations/20261119090250_booking_status_values.sql' as fix
   union all
   select
@@ -251,6 +258,55 @@ with checks as (
       where n.nspname = 'public' and p.proname = 'pf_set_role' and p.prosecdef
     ),
     'run supabase/migrations/20261119110000_signup_creates_a_learner.sql'
+  union all
+  select
+    'tutors · a tutor can sign up and gets a directory row',
+    exists (
+      select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+      where n.nspname = 'public' and p.proname = 'handle_new_user'
+        and pg_get_functiondef(p.oid) like '%tutor_profiles%'
+    ),
+    'run supabase/migrations/20261227134111_tutor_signup_and_ban.sql'
+  union all
+  select
+    'roles · a ban deletes the account',
+    exists (
+      select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+      where n.nspname = 'public' and p.proname = 'pf_ban_user' and p.prosecdef
+    ),
+    'same migration'
+  union all
+  select
+    'roles · only the owner account changes administrator access',
+    exists (
+      select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+      where n.nspname = 'public' and p.proname = 'is_owner'
+    ),
+    'run supabase/migrations/20261227134236_restore_owner_guard_and_message_rule.sql'
+  union all
+  select
+    'verification · the fourth check stamps verified_at',
+    exists (
+      select 1 from pg_trigger t join pg_class c on c.oid = t.tgrelid
+      where c.relname = 'tutor_profiles' and t.tgname = 'tutor_profiles_stamp'
+    ),
+    'run supabase/migrations/20261227140000_verification_is_recorded.sql'
+  union all
+  select
+    'verification · recording a check has one guarded door',
+    exists (
+      select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+      where n.nspname = 'public' and p.proname = 'pf_record_check'
+    ),
+    'same migration'
+  union all
+  select
+    'verification · the directory lists verified tutors only',
+    case when to_regclass('public.tutor_directory') is null then false
+         else coalesce((
+           select pg_get_viewdef('public.tutor_directory'::regclass) ilike '%verified_at is not null%'
+         ), false) end,
+    'run supabase/migrations/20261119120000_tutor_directory.sql'
 )
 select
   case when ok then 'ok' else 'MISSING' end as result,

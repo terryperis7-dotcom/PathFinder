@@ -485,39 +485,26 @@ create policy "admin tutors" on public.tutor_profiles for all using (public.is_a
 -- and demonstration rows excluded.
 create or replace view public.tutor_directory
 with (security_invoker = false) as
-select
-  t.id                                   as tutor_id,
-  t.profile_id,
-  p.name,
-  p.county,
-  coalesce(t.area, p.county)             as area,
-  t.subjects,
-  t.mode,
-  t.rate_kes,
-  t.bio,
-  t.check_tsc,
-  t.check_id,
-  t.check_conduct,
-  t.check_safe,
+select t.id, p.name, t.subjects,
+  coalesce(t.area, p.county) as area,
+  t.mode, t.rate_kes, t.bio,
+  coalesce((select jsonb_agg(jsonb_build_object('day', a.day, 'band', a.band))
+              from public.availability a where a.tutor_id = t.id and a.open), '[]'::jsonb) as slots,
+  t.id as tutor_id, t.profile_id, p.county,
+  t.check_tsc, t.check_id, t.check_conduct, t.check_safe,
   (t.check_tsc and t.check_id and t.check_conduct and t.check_safe) as verified,
-  t.verified_at,
-  coalesce((
-    select array_agg(a.day || '|' || a.band order by a.day, a.band)
-      from public.availability a
-     where a.tutor_id = t.id and a.open
-  ), '{}'::text[])                       as slots,
-  t.created_at
+  t.verified_at, t.created_at
 from public.tutor_profiles t
 join public.profiles p on p.id = t.profile_id
-where t.suspended = false
-  and p.suspended = false
-  and not p.demo;
+where t.suspended = false and not p.suspended and not p.demo
+  and t.check_tsc and t.check_id and t.check_conduct and t.check_safe
+  and t.verified_at is not null;
 
 comment on view public.tutor_directory is
-  'The public face of a tutor: name, county, subjects, rate, the four checks. Read-only, no email, demo rows excluded.';
+  'Verified tutors only. No email, demo rows excluded.';
 
-revoke all on public.tutor_directory from public;
-grant select on public.tutor_directory to anon, authenticated;
+revoke all on public.tutor_directory from public, anon, authenticated;
+grant select on public.tutor_directory to authenticated;
 
 -- ---------- what one person's sessions look like, read back ----------
 -- The other half of the same problem: bookings and messages were write-only
@@ -600,10 +587,11 @@ create policy "session event read" on public.session_events for select
 
 -- messages: only the two parties on that booking
 create policy "message read" on public.messages for select using (
-  booking_id in (select id from public.bookings b
-                 where b.learner_id = auth.uid()
-                    or b.tutor_id in (select id from public.tutor_profiles where profile_id = auth.uid()))
-  or public.is_admin());
+  public.is_admin()
+  or (booking_id in (select id from public.bookings b
+        where b.learner_id = auth.uid()
+           or b.tutor_id in (select id from public.tutor_profiles where profile_id = auth.uid()))
+      and (not blocked or sender_id = auth.uid())));
 -- There is deliberately no insert policy: a message is written by
 -- public.send_message() at the end of this file, which repeats the safety
 -- filter and keeps the audit row. See "moderation, on the server".
@@ -760,17 +748,19 @@ create or replace function public.handle_new_user() returns trigger
 language plpgsql security definer set search_path = public as $$
 declare
   want text := lower(coalesce(new.raw_user_meta_data->>'role', 'student'));
-  /* the two doors: "I am a learner" and "I teach". An admin can never be created
-     by a browser — that has not changed and must not. */
+  /* the two doors. An admin can never be created by a browser — that has not
+     changed and must not. */
   as_role public.app_role := case when want = 'tutor' then 'tutor'::public.app_role else 'student'::public.app_role end;
-  subs text[];
+  raw  jsonb := new.raw_user_meta_data->'subjects';
+  subs text[] := '{}';
 begin
-  subs := coalesce((
-    select array_agg(left(trim(value), 40) order by value)
-      from jsonb_array_elements_text(coalesce(new.raw_user_meta_data->'subjects', '[]'::jsonb)) as value
-     where trim(value) <> ''
-  ), '{}'::text[]);
-  subs := subs[1:12];
+  if jsonb_typeof(raw) = 'array' then
+    subs := coalesce((
+      select array_agg(left(trim(value), 40) order by value)
+        from jsonb_array_elements_text(raw) as value
+       where trim(value) <> ''), '{}'::text[]);
+    subs := subs[1:12];
+  end if;
 
   insert into public.profiles (id, name, email, role, county, stage)
   values (
@@ -785,11 +775,16 @@ begin
   )
   on conflict (id) do nothing;
 
-  /* the row the directory reads. Unverified — the role is not a badge — but it
-     exists, which is what makes a tutor findable on the day they join. */
+  /* the row the directory reads. It is unverified — the role is not a badge —
+     but it exists, which is what makes a tutor findable on the day they join. */
   if as_role = 'tutor' then
     insert into public.tutor_profiles (profile_id, subjects, area, rate_kes)
-    values (new.id, subs, nullif(new.raw_user_meta_data->>'county', ''), 450)
+    values (
+      new.id,
+      subs,
+      nullif(new.raw_user_meta_data->>'county', ''),
+      450
+    )
     on conflict (profile_id) do nothing;
   end if;
 
@@ -802,11 +797,21 @@ create trigger on_auth_user_created after insert on auth.users
 
 -- ---------- guards ----------
 -- RLS decides which rows you can touch; these decide which columns.
-create or replace function public.guard_profile() returns trigger
-language plpgsql security definer set search_path = public as $$
+create or replace function public.is_owner() returns boolean language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.profiles p where p.id = auth.uid() and lower(p.email) = 'terryperis7@gmail.com' and p.role = 'admin');
+$$;
+
+create or replace function public.guard_profile() returns trigger language plpgsql security definer set search_path = public as $$
 begin
-  if auth.uid() is not null and not public.is_admin() then
+  if auth.uid() is null then return new; end if;
+  if lower(old.email) = 'terryperis7@gmail.com' then
+    new.role := old.role; new.suspended := old.suspended; new.email := old.email;
+  end if;
+  if not public.is_admin() then
     new.role := old.role; new.email := old.email; new.demo := old.demo; new.suspended := old.suspended;
+  elsif not public.is_owner() then
+    new.email := old.email;
+    if old.role = 'admin' or new.role = 'admin' then new.role := old.role; end if;
   end if;
   return new;
 end $$;
@@ -849,6 +854,7 @@ as $$
 declare
   me     uuid := auth.uid();
   was    text;
+  mail   text;
   admins integer;
 begin
   if me is null then
@@ -863,16 +869,19 @@ begin
   if p_profile = me then
     raise exception 'You cannot change your own role — ask another admin' using errcode = '42501';
   end if;
-  /* tutor is not a promotion the console can hand out: it is what a person
-     chose when they signed up to teach */
   if p_role is null or p_role not in ('student', 'admin') then
+    /* tutor is not a promotion the console can hand out: it is what a person
+       chose when they signed up to teach */
     raise exception 'The console can only grant or remove administrator access. A tutor account is created by signing up as a tutor.'
       using errcode = '42501';
   end if;
 
-  select role::text into was from public.profiles where id = p_profile for update;
+  select role::text, email into was, mail from public.profiles where id = p_profile for update;
   if was is null then
     raise exception 'No such account' using errcode = '22023';
+  end if;
+  if lower(mail) = 'terryperis7@gmail.com' and p_role <> 'admin' then
+    raise exception 'The owner account cannot be demoted' using errcode = '42501';
   end if;
   if was = 'tutor' and p_role = 'student' then
     raise exception 'A tutor account stays a tutor account. Remove the tutor record instead if they must not be listed.'
@@ -880,6 +889,9 @@ begin
   end if;
   if was = p_role then
     return p_role;
+  end if;
+  if (was = 'admin' or p_role = 'admin') and not public.is_owner() then
+    raise exception 'Only the owner can grant or remove administrator access' using errcode = '42501';
   end if;
 
   if was = 'admin' then
@@ -934,6 +946,12 @@ begin
     raise exception 'No such account' using errcode = '22023';
   end if;
 
+  if lower(who.email) = 'terryperis7@gmail.com' then
+    raise exception 'The owner account cannot be deleted' using errcode = '42501';
+  end if;
+  if who.role = 'admin' and not public.is_owner() then
+    raise exception 'Only the owner can delete an administrator' using errcode = '42501';
+  end if;
   if who.role = 'admin' then
     select count(*) into admins from public.profiles
      where role = 'admin' and not coalesce(suspended, false);
@@ -942,6 +960,7 @@ begin
     end if;
   end if;
 
+  /* the record of the decision, written before the row it is about disappears */
   insert into public.events (profile_id, name, props)
   values (
     me,
@@ -960,7 +979,7 @@ begin
   return 'deleted';
 end $$;
 
-revoke all on function public.pf_ban_user(uuid, text) from public;
+revoke all on function public.pf_ban_user(uuid, text) from public, anon;
 grant execute on function public.pf_ban_user(uuid, text) to authenticated;
 
 /* the safety onboarding, recorded on the account */
@@ -983,10 +1002,10 @@ begin
   return at;
 end $$;
 
-revoke all on function public.pf_onboarded() from public;
+revoke all on function public.pf_onboarded() from public, anon;
 grant execute on function public.pf_onboarded() to authenticated;
 
-revoke all on function public.pf_set_role(uuid, text) from public;
+revoke all on function public.pf_set_role(uuid, text) from public, anon;
 grant execute on function public.pf_set_role(uuid, text) to authenticated;
 
 -- A learner can edit the note on a request but cannot approve it or re-route it.

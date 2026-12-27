@@ -1360,6 +1360,80 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     w.close();
   }
 
+  /* ---------- v39: a check recorded in the console is a check in the database --
+     The directory lists verified tutors only, so this is the path that puts a
+     tutor in front of a learner. The console must reach a real tutor_profiles
+     row, write through pf_record_check(), and take the tick back off when the
+     database refuses. */
+  {
+    const probe = `<script>
+      window.__calls = [];
+      sb.live = () => true;
+      sb.select = (path) => {
+        if (/^tutor_profiles/.test(path))
+          return Promise.resolve([{ id: 41, profile_id: "live-tut", subjects: ["Physics"],
+            area: "Nairobi", rate_kes: 700, check_tsc: true, check_id: false,
+            check_conduct: false, check_safe: false, suspended: false, verified_at: null }]);
+        return Promise.resolve([{ id: "live-tut", name: "Mercy A.", email: "mercy@x.ke",
+          role: "tutor", county: "Nairobi", demo: false, suspended: false,
+          created_at: "2026-11-01T00:00:00Z" }]);
+      };
+      sb.rpc = (fn, args) => { window.__calls.push({ fn, args }); return Promise.resolve({ verified_at: null }); };
+      window.__adLive = false;
+      adminHydrate().then(() => renderAdmin());
+    </script>`;
+    const dom = new JSDOM(inline("admin/users.html") + probe, {
+      runScripts: "dangerously",
+      pretendToBeVisual: true,
+      url: "http://localhost/admin/users.html",
+      beforeParse(x) {
+        x.localStorage.setItem("pf-session-v1", JSON.stringify(Object.assign({}, ADMIN, { token: "tkn" })));
+        x.localStorage.setItem("pf-state-v1", JSON.stringify(Object.assign({ tutorSeeded: true }, SEED)));
+      }
+    });
+    const w = dom.window;
+    await new Promise((r) => setTimeout(r, 400));
+    const btn = $(w, '[data-adact="verify:41"]');
+    check("verify live: a real tutor has a verification panel", Boolean(btn), btn ? btn.textContent : "no button");
+    if (btn) {
+      btn.dispatchEvent(new w.MouseEvent("click", { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 60));
+      const modal = $(w, "#modalBox");
+      check("verify live: the panel names the four checks", modal && modal.querySelectorAll("[data-vtog]").length === 4);
+      const conduct = modal.querySelector('[data-vtog="conduct"]');
+      conduct.dispatchEvent(new w.MouseEvent("click", { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 80));
+      const call = w.__calls.find((c) => c.fn === "pf_record_check");
+      check(
+        "verify live: the check goes to the database through pf_record_check",
+        call && call.args.p_tutor === 41 && call.args.p_check === "conduct" && call.args.p_on === true,
+        JSON.stringify(w.__calls)
+      );
+
+      /* a refused check must not leave a badge on the screen */
+      const st = JSON.parse(w.localStorage.getItem("pf-state-v1") || "{}");
+      check("verify live: the tick was recorded on this device too", Boolean((st.verify || {})["41"]), JSON.stringify(st.verify));
+      w.__sb = w.eval("sb");
+      w.eval('sb.rpc = () => Promise.reject(Object.assign(new Error("Only an admin can record a verification check"), { status: 403 }))');
+      const revoke = $(w, "#modalBox").querySelector('[data-vtog="conduct"]');
+      revoke.dispatchEvent(new w.MouseEvent("click", { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 120));
+      const st2 = JSON.parse(w.localStorage.getItem("pf-state-v1") || "{}");
+      const kept = (st2.verify || {})["41"] || {};
+      check(
+        "verify live: a refused check comes back off the console",
+        typeof kept.conduct !== "boolean",
+        JSON.stringify(kept)
+      );
+      check(
+        "verify live: and the database's own sentence is shown",
+        /Only an admin can record a verification check/.test(($(w, "#toastWrap") || {}).textContent || ""),
+        ($(w, "#toastWrap") || {}).textContent || ""
+      );
+    }
+    w.close();
+  }
+
   check("no page logged an error", allErrors.length === 0, allErrors.slice(0, 3).join(" | "));
 
   const bad = results.filter((r) => !r.ok);

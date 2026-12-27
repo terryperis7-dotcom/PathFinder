@@ -25,9 +25,38 @@ Deno.test("secrets: only the certificate missing names only that one", () => {
 });
 
 Deno.test("secrets: whitespace is not a secret", () => {
-  const s = agoraSecrets((k) => (k === "AGORA_APP_CERTIFICATE" ? "   " : "abc"));
+  /* Only the two canonical names are answered. This test used to answer "abc"
+     for every other name, and once the function accepted the certificate under
+     several spellings (AGORA_CERT, AGORA_PRIMARY_CERTIFICATE, …) it correctly
+     found that "abc" — so the test was measuring the aliases, not the spaces.
+     The question here is one thing: is a value made of spaces treated as set? */
+  const s = agoraSecrets((k) =>
+    k === "AGORA_APP_ID" ? "abcdef0123" : k === "AGORA_APP_CERTIFICATE" ? "   " : undefined
+  );
   assertEquals(s.ok, false);
   assertEquals(s.missing, ["AGORA_APP_CERTIFICATE"]);
+  assertEquals(s.certificate, "");
+});
+
+Deno.test("secrets: spaces around a real value are not part of it", () => {
+  /* a value pasted from a note or a chat carries a newline; it must still work */
+  const s = agoraSecrets((k) =>
+    k === "AGORA_APP_ID" ? "  abcdef0123\n" : k === "AGORA_APP_CERTIFICATE" ? "\t cert-value  " : undefined
+  );
+  assertEquals(s.ok, true);
+  assertEquals(s.appId, "abcdef0123");
+  assertEquals(s.certificate, "cert-value");
+});
+
+Deno.test("secrets: a blank name does not hide the same secret under another", () => {
+  /* the flip side, and the behaviour that broke the test above: a name that
+     holds only spaces must not stop the search, or somebody who pasted the
+     certificate under AGORA_CERT would be told it is missing */
+  const s = agoraSecrets((k) =>
+    k === "AGORA_APP_ID" ? "abcdef0123" : k === "AGORA_APP_CERTIFICATE" ? "   " : k === "AGORA_CERT" ? "cert-value" : undefined
+  );
+  assertEquals(s.ok, true);
+  assertEquals(s.certificate, "cert-value");
 });
 
 Deno.test("secrets: a certificate saved under another name still counts", () => {

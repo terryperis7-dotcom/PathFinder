@@ -137,8 +137,15 @@ const sb = {
     let r = await go();
     if (r.status === 401 && (await this.refresh())) r = await go();
     if (!r.ok) {
-      const e = new Error("Request failed (" + r.status + ")");
+      /* PostgREST puts the raised exception in `message` (a database function)
+         or `error_description` (GoTrue). Keep it: "Only the owner can grant or
+         remove administrator access" is the sentence the person needs, and
+         "Request failed (403)" is not. */
+      const j = await r.json().catch(() => ({}));
+      const said = j && (j.message || j.error_description || j.details || j.hint);
+      const e = new Error(said || "Request failed (" + r.status + ")");
       e.status = r.status;
+      e.code = j && j.code;
       throw e;
     }
     return r.status === 204 ? null : r.json().catch(() => null);
@@ -232,9 +239,16 @@ function pfTutorRecord(x, extra) {
     verified: !!(x.verified !== undefined ? x.verified : x.check_tsc && x.check_id && x.check_conduct && x.check_safe),
     verifiedAt: x.verified_at || null,
     suspended: !!x.suspended,
+    /* the directory view returns jsonb — a list of {day, band} — while a
+       database older than 20261119120000 returns "Day|Band" strings. Both are
+       read here, and both come out as the same {d, t, key} the slot grid uses,
+       so a tutor's open windows do not vanish after a schema change. */
     slots: (x.slots || []).map((s) => {
+      if (s && typeof s === "object" && s.day) {
+        return { d: String(s.day), t: String(s.band || ""), key: s.day + "|" + (s.band || "") };
+      }
       const [d, ...rest] = String(s).split("|");
-      return { d, t: rest.join("|"), key: s };
+      return { d, t: rest.join("|"), key: String(s) };
     }),
     /* nothing is invented about a new tutor: no rating, no session count */
     rating: null,
@@ -244,12 +258,24 @@ function pfTutorRecord(x, extra) {
 }
 
 async function tutorDirectoryLoad() {
-  const r = await fetch(
-    SUPABASE.url + "/rest/v1/tutor_directory?select=" + DIR_COLS + "&order=created_at.desc",
-    { headers: { apikey: SUPABASE.anonKey, Accept: "application/json" } }
-  );
+  /* The directory is granted to signed-in accounts, not to the public (see
+     tutor_directory in schema.sql). A request that carries only the publishable
+     key runs as `anon` in PostgREST, so it is refused even when the person
+     looking at it is signed in — the learner saw "the directory could not be
+     reached" for a directory that was right there. The token goes with the
+     request whenever there is one. */
+  const token = (typeof SESSION !== "undefined" && SESSION && SESSION.token) || "";
+  const h = { apikey: SUPABASE.anonKey, Accept: "application/json" };
+  if (token) h.Authorization = "Bearer " + token;
+  const r = await fetch(SUPABASE.url + "/rest/v1/tutor_directory?select=" + DIR_COLS + "&order=created_at.desc", {
+    headers: h
+  });
   if (!r.ok) {
-    const e = new Error("The directory could not be read (" + r.status + ")");
+    const e = new Error(
+      r.status === 401 || r.status === 403
+        ? "The directory is for signed-in accounts (" + r.status + "). Sign in again and reload."
+        : "The directory could not be read (" + r.status + ")"
+    );
     e.status = r.status;
     throw e;
   }
@@ -483,6 +509,21 @@ async function adminHydrate() {
       tutorRow: t || null
     };
   });
+  /* a real row's checks are the truth, so the console's device-local overrides
+     for those accounts are dropped: otherwise a check the database has cleared
+     (or never recorded) still shows a tick here, and the badge on screen
+     disagrees with the directory a learner reads. */
+  if (typeof S !== "undefined" && S.verify) {
+    let dropped = false;
+    Object.keys(byProfile).forEach((pid) => {
+      const acct = ACCOUNTS.find((a) => String(a.id) === String(pid));
+      if (acct && S.verify[acct.id]) {
+        delete S.verify[acct.id];
+        dropped = true;
+      }
+    });
+    if (dropped) save();
+  }
   PF_LIVE_ACCOUNTS = ACCOUNTS;
   return ACCOUNTS;
 }

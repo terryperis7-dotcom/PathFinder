@@ -92,7 +92,7 @@ secret. `agoraSecrets()` now accepts any of:
 
 | App ID | Certificate |
 | --- | --- |
-| `AGORA_APP_ID` | `AGORA_APP_CERTIFICATE` |
+| `AGORA_APP_ID` | the App Certificate (standard name) |
 | `AGORA_APPID` | `AGORA_CERTIFICATE` |
 | `AGORA_ID` | `AGORA_PRIMARY_CERTIFICATE`, `AGORA_APP_CERT`, `AGORA_CERT` |
 
@@ -138,8 +138,8 @@ And if the lesson room says it is not switched on, deploy the function:
 supabase functions deploy agora-token
 ```
 
-The two secrets (`AGORA_APP_ID`, `AGORA_APP_CERTIFICATE` — or any accepted
-spelling) must be set under **Project settings → Edge functions → Secrets**.
+The two secrets (the App ID and the App Certificate, under any accepted
+name) must be set under **Project settings → Edge functions → Secrets**.
 
 ---
 

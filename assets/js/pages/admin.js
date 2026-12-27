@@ -2433,6 +2433,37 @@ function adTutorList() {
         .find(Boolean) || {};
     add(tid, first.ownerName, first.ownerEmail);
   });
+  /* Tutors who exist in the database. Without this the console could only open a
+     verification panel for the sample list and for submissions typed in on this
+     device — so a real tutor could never be verified, and (because the directory
+     lists verified tutors only) never be found by a learner. The id is the
+     tutor_profiles row, which is what pf_record_check() takes. */
+  (ACCOUNTS || [])
+    .filter((a) => a && a.live && a.tutorRow)
+    .forEach((a) => {
+      const row = a.tutorRow;
+      if (!row || !row.id || seen.has(row.id)) return;
+      seen.add(row.id);
+      out.push({
+        id: row.id,
+        name: a.name,
+        email: a.email,
+        subjects: row.subjects || [],
+        rate: Number(row.rate_kes) || 0,
+        rating: "—",
+        area: row.area || a.county || "",
+        checks: {
+          tsc: !!row.check_tsc,
+          id: !!row.check_id,
+          conduct: !!row.check_conduct,
+          safe: !!row.check_safe
+        },
+        verified: !!row.verified_at,
+        verifiedAt: row.verified_at || null,
+        live: true,
+        tutorRow: row
+      });
+    });
   return out;
 }
 function adFindTutor(tid) {
@@ -2577,6 +2608,31 @@ function openVerifyPanel(tid) {
           "i-shield"
         );
         renderAdmin();
+        /* A device-local tick is not a verification. For an account that exists
+           in the database, the check is written through public.pf_record_check(),
+           which is the only place a check and its stamp can be set: the console
+           does not hold the authority, the function does. On a failure the tick
+           comes back off, so the console never shows a badge the database has
+           not recorded. */
+        const row = t.tutorRow || null;
+        if (t.live && row && row.id && typeof sb.rpc === "function") {
+          const want = S.verify[t.id][k];
+          sb.rpc("pf_record_check", { p_tutor: row.id, p_check: k, p_on: want })
+            .then((res) => {
+              if (typeof adminHydrate === "function")
+                return adminHydrate()
+                  .then(() => renderAdmin())
+                  .catch(() => null);
+            })
+            .catch((e) => {
+              /* drop the override rather than flip it: the database's value is
+                 the one that counts, and it is also the one a learner sees */
+              if (S.verify[t.id]) delete S.verify[t.id][k];
+              save();
+              renderAdmin();
+              toast(e && e.message ? e.message : "The database refused that check.", "i-info", true);
+            });
+        }
       })
     );
   bind();
@@ -3267,8 +3323,10 @@ function adClick(e) {
       })
       .catch((e) =>
         toast(
-          e && e.status === 400
-            ? "The database refused that change."
+          e && (e.status === 400 || e.status === 403)
+            ? /* the database says who may do this — "Only the owner can grant or
+                 remove administrator access" — and that is worth reading */
+              e.message || "The database refused that change."
             : "The database could not be reached — nothing was changed.",
           "i-info"
         )
@@ -3329,8 +3387,8 @@ function adClick(e) {
       .then(apply)
       .catch((e) =>
         toast(
-          e && e.status === 400
-            ? "The database refused that: it will not delete you, or the last admin."
+          e && (e.status === 400 || e.status === 403 || e.status === 409)
+            ? e.message || "The database refused that: it will not delete you, or the last admin."
             : "The account could not be deleted — nothing was changed.",
           "i-info"
         )

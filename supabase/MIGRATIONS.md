@@ -81,39 +81,66 @@ select id, subject, status, learner_name, tutor_name, created_at
   from public.session_board order by created_at desc;
 ```
 
-## 1e. The file that lets a tutor join, and an admin delete (v38)
+## 1e. Tutor sign-up, the owner account, and verification (v38/v39)
 
-`20261119122000_tutor_signup_and_ban.sql` is the one that fixes "I signed up as a
-tutor but no learner can see me", and it is the file that makes Delete mean
-deleted. It changes no table and deletes no row of its own.
+Three files, in this order. The first two are the project owner's own versions;
+the third is the one that makes `verified` reachable.
 
-| What it does | Why |
+| File | What it does |
 | --- | --- |
-| `handle_new_user()` reads the sign-up metadata `role` and accepts **`student` or `tutor` only** | The v35 file made every sign-up a learner, which is why a tutor account had no `tutor_profiles` row and never appeared in the directory. `admin` is still stored as `student`: a browser cannot grant admin. |
-| a tutor sign-up also writes `tutor_profiles` (subjects, county, `rate_kes` 450, all four checks false, `verified_at` null) | The directory view reads `tutor_profiles`, so without this row the tutor is invisible. With it, they are listed the same day, marked **awaiting verification**. |
-| `pf_set_role(uuid, text)` accepts **`admin` only** (as a grant or a removal) | An administrator must not be able to turn a learner into a tutor or a tutor back into a learner. It still refuses yourself and the last admin, and still logs `events.role_change`. |
-| new `pf_ban_user(uuid, text)` | Writes an `events` row `account_deleted` (name, email, role, reason, who) and then `delete from auth.users`. The audit trail survives because `events` does not reference the account. Refuses yourself and the last admin. |
-| new `pf_onboarded()` + `profiles.onboarded_at` | The safety check becomes a fact about the account rather than about the phone it was signed on, so a tutor who signs in on a second device is not asked to sign again. Idempotent: a second call keeps the first date. |
+| `20261227134111_tutor_signup_and_ban.sql` | `handle_new_user()` two doors (`student` or `tutor`, `admin` always becomes a learner) and, for a tutor, the `tutor_profiles` row in the same transaction; `pf_set_role()` limited to `admin`; `pf_ban_user()` = an `events.account_deleted` row **then** `delete from auth.users`; `pf_onboarded()` + `profiles.onboarded_at` |
+| `20261227134236_restore_owner_guard_and_message_rule.sql` | **the owner account** — `is_owner()` is true only for `terryperis7@gmail.com` while it is an admin; `guard_profile()` freezes that account's role, suspension and email, and stops any non-owner admin from changing a role that is or becomes `admin`; only the owner may grant/remove administrator access or delete an administrator; the `message read` policy is restored for the two people in a booking |
+| `20261227140000_verification_is_recorded.sql` | `stamp_tutor_verification()` — all four checks true stamps `verified_at` (first date kept), any check revoked or a suspension clears it; `pf_record_check(tutor, check, on)` — one guarded door per check, admin only, with an `events` row; `v_tutor_listing` — one row per account that teaches and **why** they are or are not in the directory |
 
 `pf_ban_user` deletes from `auth.users`, so it runs with the definer's rights
 (`security definer`, owner `postgres`). Do not run it as `anon`.
 
-Check it with two queries, as a fresh tutor and then as an admin:
+### The owner account
+
+`is_owner()` recognises one address, in SQL only — the browser never sees it and
+never sends it. It is the account that can grant or remove administrator access
+and the account that cannot be demoted, deleted or suspended by anyone else. An
+ordinary admin runs the platform: suspensions, reports, verification, deleting a
+learner. When they press something the owner must do, the database refuses in
+words and the console shows those words.
+
+### Why the directory needs the third file
+
+`tutor_directory` lists **verified tutors only**: all four checks true *and*
+`verified_at` stamped. Nothing in the project wrote `verified_at` — so a tutor
+could be checked by an admin and still never appear, and the only way out was a
+hand-written `UPDATE`. `20261227140000` is what turns "verified" from a
+hand-maintained column into a consequence of the four checks, and it is also the
+file that gives the console a write path at all (until it, the Verify panel only
+ticked boxes in the browser).
+
+Check it with three queries:
 
 ```sql
--- the tutor's own row, and their place in the directory
-select role from public.profiles where id = auth.uid();
-select name, subjects, verified from public.tutor_directory where name = 'your name';
+-- every account that teaches, and why a learner can or cannot find them
+select name, role, four_of_four, verified_at, in_public_directory, why
+  from public.v_tutor_listing order by name;
 
--- as an admin, the trail a delete leaves behind
-select created_at, kind, payload from public.events where kind = 'account_deleted';
+-- what a learner actually sees
+select name, county, subjects, rate_kes from public.tutor_directory;
+
+-- the trail a delete or a verification leaves behind
+select created_at, name, props from public.events
+ where name in ('account_deleted', 'tutor_verified', 'check_recorded', 'role_change')
+ order by created_at desc limit 20;
 ```
 
-**The console changed with it:** `admin/users.html` no longer has Make tutor,
-Remove tutor, or a Ban/Unban toggle. Admin access is the only role it changes,
-and **Delete** opens a dialog that says it cannot be undone and asks for a
-reason, then calls `pf_ban_user`. Without the migration, Delete answers "the
-database refused that" and nothing is removed — which is the honest failure.
+**The console changed with it:** `admin/users.html` has no Make tutor / Remove
+tutor button; admin access is the only role it changes; **Delete** asks once, takes
+a reason, and calls `pf_ban_user`; and the Verification panel now writes each check
+through `pf_record_check()`, taking the tick back off if the database refuses.
+
+## 1f. The live project's own state
+
+What has already been applied to the real Supabase project, and what lives there
+but not here, is kept in one place: **[docs/LIVE-PROJECT.md](../docs/LIVE-PROJECT.md)**.
+Read it before applying anything, and before `supabase db push` (which is never
+run blindly on this project).
 
 ## 2. Apply it — pick one
 
@@ -144,7 +171,9 @@ supabase/migrations/20261119110000_signup_creates_a_learner.sql
 supabase/migrations/20261119120000_tutor_directory.sql            ← v36, needed for tutors to be visible
 supabase/migrations/20261119121000_tutor_rates_and_profile_writes.sql  ← v36, needed for tutor saves to stick
 supabase/migrations/20261119121500_session_board.sql              ← v37, sessions and chat read back
-supabase/migrations/20261119122000_tutor_signup_and_ban.sql       ← v38, tutor sign-up + delete
+supabase/migrations/20261227134111_tutor_signup_and_ban.sql        ← v38, tutor sign-up + delete
+supabase/migrations/20261227134236_restore_owner_guard_and_message_rule.sql  ← v39, the owner account
+supabase/migrations/20261227140000_verification_is_recorded.sql    ← v39, verification reaches the directory
 ```
 
 `20261119090250_booking_status_values.sql` adds values to an enum. Postgres will

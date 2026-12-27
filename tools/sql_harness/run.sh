@@ -41,6 +41,17 @@ for pass in 1 2; do
   fi
 done
 
+# verify.sql reports rather than fails, so ask it the question the user asks:
+# "is anything missing?" Every row should say ok.
+miss=$(sudo -u postgres "${PSQL[@]}" -t -f - < "$ROOT/supabase/verify.sql" 2>&1 | grep -c "MISSING" || true)
+if [ "${miss:-1}" = "0" ]; then
+  printf "  ok    verify.sql reports nothing missing\n"
+else
+  printf "  FAIL  verify.sql reports %s missing thing(s)\n" "${miss:-?}"
+  sudo -u postgres "${PSQL[@]}" -t -f - < "$ROOT/supabase/verify.sql" 2>&1 | grep "MISSING" | head -10 | sed 's/^/        /'
+  fail=1
+fi
+
 echo "  -- behaviour"
 if out=$(sudo -u postgres "${PSQL[@]}" -f - < "$ROOT/tools/sql_harness/10-behaviour.sql" 2>&1); then
   printf "  ok    behaviour · %s\n" "$(printf '%s' "$out" | grep -oE 'all [0-9]+ behaviour checks passed' | tail -1)"

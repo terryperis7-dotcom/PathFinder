@@ -9,6 +9,16 @@ learner.
 So v38 does three things: it opens a **tutor sign-up door**, it takes the tutor
 role **out of the admin console**, and it makes **Delete** mean deleted.
 
+
+> **v39 addendum (your files).** `supabase/migrations/20261227134111_tutor_signup_and_ban.sql`
+> and `20261227134236_restore_owner_guard_and_message_rule.sql` are the project
+> owner's own versions and are used **unmodified**; my `20261119122000_…` file is
+> gone. They add a fourth rule this note did not know about: **only the owner
+> account can grant or remove administrator access** (and only the owner can delete
+> an administrator), enforced in `pf_set_role()`, `pf_ban_user()` and
+> `guard_profile()`, with `is_owner()` reading the address in SQL — never in the
+> browser. See §7 for what that meant for the rest of the project.
+
 ---
 
 ## 1 · "I signed up as a tutor and no learner can see me"
@@ -159,10 +169,63 @@ function has not been deployed on this project yet"*).
 
 ---
 
+## 7 · What your `schema.sql` changed, and what it needed
+
+Your `schema.sql` makes `tutor_directory` **verified tutors only** — all four checks
+true *and* `verified_at` stamped — and returns `slots` as jsonb `{day, band}`
+objects instead of `"Day|Band"` strings. Three things had to follow, none of them in
+your files:
+
+| Consequence | What I changed |
+| --- | --- |
+| **Nothing ever wrote `verified_at`.** Not the console, not a trigger, not a function. With a verified-only view, a checked tutor would still never appear and the directory could only be filled by a hand-written `UPDATE`. | New file of mine, `20261227140000_verification_is_recorded.sql`: a trigger that stamps `verified_at` when the fourth check is recorded (keeping the first date), clears it when a check is revoked or the tutor is suspended, `pf_record_check()` as the one admin-only door per check with an `events` row, and `v_tutor_listing` — every account that teaches, with the sentence saying why they are or are not listed. |
+| **The console could not verify a real tutor at all.** The Verify panel only ticked boxes in `S.verify` on the device; it never wrote `tutor_profiles`, and `adTutorList()` could not even see a live tutor, so the panel only opened for sample tutors. | `admin.js`: real tutors now appear in the verification list; each check is written through `pf_record_check()`; a refusal takes the tick back off and shows the database's own sentence. `supabase.js`: the device's stale overrides are dropped after a live read, so the console cannot show a badge the database does not have. |
+| **jsonb slots** would have painted `[object Object]` in the slot grid. | `pfTutorRecord()` reads `{day, band}` **and** the old `"Day|Band"` strings; both come out as the same `{d, t, key}`. |
+
+Two smaller consequences, honestly stated:
+
+- A tutor who signs up is **not** in the learner directory until an admin records
+  the four checks. That is your rule, and `v_tutor_listing` makes it visible rather
+  than mysterious. The empty-directory copy on `student/tutors.html` now says so
+  instead of promising same-day listing.
+- The console's "an admin can do this" copy is now "the owner can" where it applies:
+  the browser never holds the owner's address, so it shows the database's refusal
+  rather than guessing.
+
+---
+
+## 8 · The CI failure in `agora_test.ts` was the test's fault
+
+`deno test supabase/functions/_shared/` failed on one check — *"secrets:
+whitespace is not a secret"*, `expected false, got true` — and the cause was a test
+that had not kept up with the feature it was testing.
+
+The test answered `"abc"` for **every** secret name except `AGORA_APP_CERTIFICATE`,
+which it set to `"   "`. Since v37 the certificate may be set under any of five
+names, so the function skipped the blank one, found `"abc"` under
+`AGORA_CERTIFICATE`, and correctly reported *the secrets are set*. The test was
+measuring the aliases, not the spaces.
+
+Fixed by asking one question per test:
+
+| Test | What it pins |
+| --- | --- |
+| whitespace is not a secret | only the two canonical names are answered; a value of spaces reads as missing |
+| spaces around a real value are not part of it | a pasted `"  abcdef0123\n"` still works |
+| a blank name does not hide the same secret under another | the alias fallback, which is what the old test accidentally broke |
+
+`deno test --allow-env supabase/functions/_shared/` → **50 passed, 0 failed**.
+Nothing in `agora.ts` needed to change: `first()` already trimmed and skipped
+blanks.
+
+---
+
 ## What to run
 
 ```
-supabase/migrations/20261119122000_tutor_signup_and_ban.sql
+supabase/migrations/20261227134111_tutor_signup_and_ban.sql        (your file)
+supabase/migrations/20261227134236_restore_owner_guard_and_message_rule.sql   (your file)
+supabase/migrations/20261227140000_verification_is_recorded.sql    (mine, added)
 ```
 
 or `supabase/schema.sql` (re-runnable; it contains the same objects). Then
@@ -178,13 +241,13 @@ be owned by a role with that right (the SQL editor's `postgres` is fine).
 | --- | --- | --- |
 | `tests/app.test.js` | 173 | 173 |
 | `tests/ui.test.js` | 564 | **568** |
-| `tests/admin.test.js` | 312 | **316** |
-| `tests/roles.test.js` | 125 | **138** |
+| `tests/admin.test.js` | 312 | **322** |
+| `tests/roles.test.js` | 125 | **140** |
 | `tests/lesson.test.js` | 215 | **226** |
 | `tests/session.test.js` | 70 | **75** |
 | `tests/theme.test.js` | 70 | 70 |
-| `tools/sql_harness` | 55 | **69** |
-| **14 JS suites** | 1,808 | **1,843** |
+| `tools/sql_harness` | 55 | **83** |
+| **14 JS suites** | 1,808 | **1,853** |
 
 New behaviour covered: a tutor sign-up sends `role:"tutor"` with its subjects and
 rate, and a hand-written `role:"admin"` on the same door is stored as a learner;
@@ -198,15 +261,17 @@ demotion; the last admin cannot be deleted; `pf_onboarded()` is idempotent.
 
 | File | Change |
 | --- | --- |
-| `supabase/migrations/20261119122000_tutor_signup_and_ban.sql` | new |
+| `supabase/migrations/20261227134111_tutor_signup_and_ban.sql` | the owner's own file, unmodified |
+| `supabase/migrations/20261227134236_restore_owner_guard_and_message_rule.sql` | the owner's own file, unmodified |
+| `supabase/migrations/20261227140000_verification_is_recorded.sql` | new — the fourth check stamps `verified_at`; `pf_record_check`; `v_tutor_listing` |
 | `supabase/schema.sql` | same objects, re-runnable |
 | `tutor/signup.html`, `assets/js/pages/tutor-signup.js` | new — the tutor door |
 | `assets/js/auth.js` | `doSignUp` sends `role` + `subjects`; `signInDemo` works in any build; session carries `subjects`, `onboardedAt` |
 | `assets/js/core.js` | `PF_DEMO_ACCOUNTS` + `pfEnsureDemoAccounts()` — demo on request, not at boot |
 | `assets/js/pages/signin.js` | the labelled "Explore the demo" entry |
-| `assets/js/pages/admin.js` | tutor buttons gone; Delete → `pf_ban_user` with a reason; no `del` verb |
+| `assets/js/pages/admin.js` | tutor buttons gone; Delete → `pf_ban_user` with a reason; no `del` verb; verification writes `pf_record_check`; real tutors in the verify list; the database's own refusal shown |
 | `assets/js/onboarding.js` | `onbLive()`, `onbStamp()`, server-backed `onbDone()` |
-| `assets/js/supabase.js` | `myProfile` also selects `onboarded_at` |
+| `assets/js/supabase.js` | `myProfile` also selects `onboarded_at`; `pfTutorRecord` reads jsonb slots; `sb.call` keeps the server's sentence; stale device overrides dropped after a live read |
 | `assets/js/pages/tutors.js` | the empty-directory copy tells the truth about how a tutor appears |
 | `assets/js/pages/tutor-workspace.js` | a local tutor's card starts from the subjects they chose |
 | `assets/js/shell.js`, `sw.js` | the new page in `URLS`, the crumb, the precache |
