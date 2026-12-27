@@ -1,4 +1,10 @@
-/* /signin.html - password sign-in plus the one-click demo accounts. */
+/* /signin.html - password sign-in, plus the one-click demo accounts in a build
+   with no backend. A live deployment hides them: a person who has just created
+   a real account should not find three imaginary ones offered beside it. */
+if (typeof pfLiveDeploy === "function" && pfLiveDeploy()) {
+  const demoBlock = document.getElementById("siDemoBlock");
+  if (demoBlock) demoBlock.remove();
+}
 const siSyncNote = $("#siSyncNote");
 if (siSyncNote)
   siSyncNote.innerHTML = sb.enabled()

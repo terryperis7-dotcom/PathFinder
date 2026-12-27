@@ -44,7 +44,7 @@ create table if not exists public.tutor_profiles (
   subjects       text[] not null default '{}',
   area           text,
   mode           text not null default 'both' check (mode in ('online','inperson','both')),
-  rate_kes       integer not null default 450 check (rate_kes between 350 and 600),
+  rate_kes       integer not null default 450 check (rate_kes between 300 and 2500),
   bio            text,
   -- nothing is shown as verified until a reviewer records it
   check_tsc      boolean not null default false,
@@ -475,6 +475,95 @@ create policy "tutor self write" on public.tutor_profiles for all
 -- (verification and suspension columns are locked by guard_tutor_profile below)
 create policy "admin tutors" on public.tutor_profiles for all using (public.is_admin());
 
+-- ---------- the public face of a tutor ----------
+-- profiles is private (self or admin), so a learner cannot read a tutor's name
+-- from the table. This view is the one place a name becomes public, and it holds
+-- exactly the columns a learner needs to choose somebody — no email, no school,
+-- and demonstration rows excluded.
+create or replace view public.tutor_directory
+with (security_invoker = false) as
+select
+  t.id                                   as tutor_id,
+  t.profile_id,
+  p.name,
+  p.county,
+  coalesce(t.area, p.county)             as area,
+  t.subjects,
+  t.mode,
+  t.rate_kes,
+  t.bio,
+  t.check_tsc,
+  t.check_id,
+  t.check_conduct,
+  t.check_safe,
+  (t.check_tsc and t.check_id and t.check_conduct and t.check_safe) as verified,
+  t.verified_at,
+  coalesce((
+    select array_agg(a.day || '|' || a.band order by a.day, a.band)
+      from public.availability a
+     where a.tutor_id = t.id and a.open
+  ), '{}'::text[])                       as slots,
+  t.created_at
+from public.tutor_profiles t
+join public.profiles p on p.id = t.profile_id
+where t.suspended = false
+  and p.suspended = false
+  and not p.demo;
+
+comment on view public.tutor_directory is
+  'The public face of a tutor: name, county, subjects, rate, the four checks. Read-only, no email, demo rows excluded.';
+
+revoke all on public.tutor_directory from public;
+grant select on public.tutor_directory to anon, authenticated;
+
+-- ---------- what one person's sessions look like, read back ----------
+-- The other half of the same problem: bookings and messages were write-only
+-- from the browser, because a row carries two ids and `profiles` is private, so
+-- neither side could put a name on the other. These two views carry the names
+-- and are filtered to the participants (and an admin) inside the view itself.
+create or replace view public.session_board
+with (security_invoker = false) as
+select
+  b.id, b.learner_id, b.tutor_id,
+  t.profile_id                       as tutor_profile_id,
+  b.subject, b.slot_day, b.slot_time, b.mode, b.note,
+  b.status, b.minutes, b.extra_minutes,
+  b.started_at, b.ended_at, b.created_at,
+  b.fee_kes, b.paid_at,
+  lp.name                            as learner_name,
+  tp.name                            as tutor_name
+from public.bookings b
+join public.profiles lp       on lp.id = b.learner_id
+join public.tutor_profiles t  on t.id  = b.tutor_id
+join public.profiles tp       on tp.id = t.profile_id
+where b.learner_id = auth.uid()
+   or t.profile_id = auth.uid()
+   or public.is_admin();
+
+revoke all on public.session_board from public;
+grant select on public.session_board to authenticated;
+
+create or replace view public.session_messages
+with (security_invoker = false) as
+select
+  m.id, m.booking_id, m.sender_id,
+  p.name                             as sender_name,
+  (b.learner_id = m.sender_id)       as from_learner,
+  m.body, m.created_at
+from public.messages m
+join public.bookings b        on b.id = m.booking_id
+join public.tutor_profiles t  on t.id = b.tutor_id
+join public.profiles p        on p.id = m.sender_id
+where not m.blocked
+  and (
+    b.learner_id = auth.uid()
+    or t.profile_id = auth.uid()
+    or public.is_admin()
+  );
+
+revoke all on public.session_messages from public;
+grant select on public.session_messages to authenticated;
+
 -- learner-owned tables
 create policy "own grades"      on public.grades          for all using (profile_id = auth.uid()) with check (profile_id = auth.uid());
 create policy "own answers"     on public.quiz_answers    for all using (profile_id = auth.uid()) with check (profile_id = auth.uid());
@@ -666,18 +755,20 @@ create trigger report_notify
 -- browser. Only student and tutor can be asked for; admin is granted by hand.
 create or replace function public.handle_new_user() returns trigger
 language plpgsql security definer set search_path = public as $$
-declare r text := coalesce(new.raw_user_meta_data->>'role', 'student');
 begin
   insert into public.profiles (id, name, email, role, county, stage)
   values (
     new.id,
     coalesce(nullif(trim(new.raw_user_meta_data->>'name'), ''), split_part(new.email, '@', 1)),
     new.email,
-    case when r = 'tutor' then 'tutor'::public.app_role else 'student'::public.app_role end,
+    /* always a learner. The role a browser asks for is ignored: tutor and admin
+       are granted by an admin through pf_set_role(), never by signing up. */
+    'student'::public.app_role,
     nullif(new.raw_user_meta_data->>'county', ''),
     /* the stage chosen at sign-up; the profile owns it from then on */
     coalesce(nullif(new.raw_user_meta_data->>'stage', ''), 'KCSE Form 3–4')
-  );
+  )
+  on conflict (id) do nothing;
   return new;
 end $$;
 
@@ -718,6 +809,87 @@ end $$;
 drop trigger if exists tutor_profiles_guard on public.tutor_profiles;
 create trigger tutor_profiles_guard before insert or update on public.tutor_profiles
   for each row execute function public.guard_tutor_profile();
+
+-- ---------- the one door to a role ----------
+-- Sign-up makes a learner, again and always (handle_new_user ignores the role a
+-- browser asks for). Tutor and admin exist only through this function, which
+-- only an admin can call: it refuses a self-change, refuses to remove the last
+-- admin who can still sign in, grants the tutor row the directory needs, and
+-- writes every change into the trail with the admin's id on it.
+create or replace function public.pf_set_role(p_profile uuid, p_role text)
+returns text
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  me     uuid := auth.uid();
+  was    text;
+  admins integer;
+begin
+  if me is null then
+    raise exception 'Sign in first' using errcode = '42501';
+  end if;
+  if not public.is_admin() then
+    raise exception 'Only an admin can change a role' using errcode = '42501';
+  end if;
+  if p_profile is null then
+    raise exception 'Which account?' using errcode = '22023';
+  end if;
+  if p_profile = me then
+    raise exception 'You cannot change your own role — ask another admin' using errcode = '42501';
+  end if;
+  if p_role is null or p_role not in ('student', 'tutor', 'admin') then
+    raise exception 'Unknown role: %', coalesce(p_role, 'null') using errcode = '22023';
+  end if;
+
+  select role::text into was from public.profiles where id = p_profile for update;
+  if was is null then
+    raise exception 'No such account' using errcode = '22023';
+  end if;
+  if was = p_role then
+    return p_role;
+  end if;
+
+  /* the last admin who can still sign in cannot be demoted out of existence:
+     a suspended admin does not count as cover */
+  if was = 'admin' then
+    select count(*) into admins from public.profiles
+     where role = 'admin' and not coalesce(suspended, false);
+    if admins <= 1 then
+      raise exception 'That is the last admin — promote someone else first' using errcode = '23514';
+    end if;
+  end if;
+
+  update public.profiles
+     set role = p_role::public.app_role,
+         updated_at = now()
+   where id = p_profile;
+
+  /* the role alone is not a listing: give them the row the directory reads, so
+     "Make tutor" produces an unverified profile the reviewer can fill in. The
+     four checks stay false — the role is not the badge. */
+  if p_role = 'tutor' then
+    insert into public.tutor_profiles (profile_id, rate_kes)
+    values (p_profile, 450)
+    on conflict (profile_id) do nothing;
+  end if;
+
+
+  /* the trail: who changed what, and from what. profile_id is the admin who did
+     it; the account that changed is in the props. */
+  insert into public.events (profile_id, name, props)
+  values (
+    me,
+    'role_change',
+    jsonb_build_object('profile', p_profile, 'from', was, 'to', p_role)
+  );
+
+  return p_role;
+end $$;
+
+revoke all on function public.pf_set_role(uuid, text) from public;
+grant execute on function public.pf_set_role(uuid, text) to authenticated;
 
 -- A learner can edit the note on a request but cannot approve it or re-route it.
 -- The lifecycle trigger owns status; this guard only freezes what a browser

@@ -18,9 +18,11 @@ declare
   tutor    uuid := '22222222-2222-4222-8222-222222222222';
   stranger uuid := '33333333-3333-4333-8333-333333333333';
   admin    uuid := '44444444-4444-4444-8444-444444444444';
+  outsider uuid := '99999999-9999-4999-8999-999999999999';
   tprof    uuid;
   bid      bigint;
   early_bid bigint;
+  board_bid bigint;
   b        public.bookings;
   st       public.lesson_settlements;
   fee      integer;
@@ -34,7 +36,26 @@ begin
     (learner, 'learner@harness.test'),
     (tutor,   'tutor@harness.test'),
     (stranger,'stranger@harness.test'),
-    (admin,   'admin@harness.test');
+    (admin,   'admin@harness.test'),
+    (outsider,'outsider@harness.test');
+
+  /* ---------- sign-up cannot choose a role ----------
+     The page used to offer Student / Tutor / Admin and pass the answer through
+     to the auth metadata; anyone who could post to the sign-up endpoint could
+     hand themselves the console. The trigger now writes 'student' and ignores
+     the metadata. This tries the attack directly, on the database, without the
+     browser — the only place it can really be stopped. */
+  insert into auth.users (id, email, raw_user_meta_data) values
+    ('55555555-5555-4555-8555-555555555555', 'sneaky-admin@harness.test', '{"role":"admin"}'::jsonb),
+    ('66666666-6666-4666-8666-666666666666', 'sneaky-tutor@harness.test', '{"role":"tutor"}'::jsonb);
+  insert into results (step, want, got, ok) values
+    ('signing up as admin creates a learner', 'student',
+     (select role::text from public.profiles where email = 'sneaky-admin@harness.test'),
+     (select role from public.profiles where email = 'sneaky-admin@harness.test') = 'student');
+  insert into results (step, want, got, ok) values
+    ('signing up as tutor creates a learner', 'student',
+     (select role::text from public.profiles where email = 'sneaky-tutor@harness.test'),
+     (select role from public.profiles where email = 'sneaky-tutor@harness.test') = 'student');
 
   /* handle_new_user() already made a profile per auth user — that is the signup
      trigger doing its job, so this only fills in the rest */
@@ -168,6 +189,88 @@ begin
       where name = 'role_change' and props->>'profile' = stranger::text) = 1
   );
 
+  /* granting the tutor role also gives the directory row it reads — unverified */
+  insert into auth.users (id, email) values
+    ('77777777-7777-4777-8777-777777777777', 'promoted@harness.test');
+  perform public.pf_set_role('77777777-7777-4777-8777-777777777777', 'tutor');
+  insert into results (step, want, got, ok) values
+    ('making a learner a tutor creates an unverified tutor profile', 'y',
+     case when exists (select 1 from public.tutor_profiles
+                        where profile_id = '77777777-7777-4777-8777-777777777777') then 'y' else 'n' end,
+     exists (select 1 from public.tutor_profiles
+              where profile_id = '77777777-7777-4777-8777-777777777777'));
+  insert into results (step, want, got, ok) values
+    ('and the role alone verifies nothing', 'f',
+     (select (check_tsc or check_id or check_conduct or check_safe)::text
+        from public.tutor_profiles where profile_id = '77777777-7777-4777-8777-777777777777'),
+     not (select check_tsc or check_id or check_conduct or check_safe
+            from public.tutor_profiles where profile_id = '77777777-7777-4777-8777-777777777777'));
+
+  /* ---------- the public tutor directory ----------
+     profiles is private, so this view is the only way a learner can read a
+     tutor's name. It must carry a real tutor, drop a suspended one, and never
+     carry a demonstration account. */
+  insert into results (step, want, got, ok) values
+    ('a real tutor appears in the public directory', 'y',
+     case when exists (select 1 from public.tutor_directory where profile_id = tutor) then 'y' else 'n' end,
+     exists (select 1 from public.tutor_directory where profile_id = tutor));
+
+  update public.tutor_profiles set suspended = true where profile_id = tutor;
+  insert into results (step, want, got, ok) values
+    ('a suspended tutor disappears from it', 'n',
+     case when exists (select 1 from public.tutor_directory where profile_id = tutor) then 'y' else 'n' end,
+     not exists (select 1 from public.tutor_directory where profile_id = tutor));
+  update public.tutor_profiles set suspended = false where profile_id = tutor;
+
+  insert into auth.users (id, email) values
+    ('88888888-8888-4888-8888-888888888888', 'sample-tutor@harness.test');
+  update public.profiles set role = 'tutor', demo = true
+   where id = '88888888-8888-4888-8888-888888888888';
+  insert into public.tutor_profiles (profile_id, subjects, rate_kes)
+  values ('88888888-8888-4888-8888-888888888888', array['Mathematics'], 450);
+  insert into results (step, want, got, ok) values
+    ('a demonstration account never appears in it', 'n',
+     case when exists (select 1 from public.tutor_directory
+                        where profile_id = '88888888-8888-4888-8888-888888888888') then 'y' else 'n' end,
+     not exists (select 1 from public.tutor_directory
+                  where profile_id = '88888888-8888-4888-8888-888888888888'));
+
+  /* and it carries no contact details at all */
+  insert into results (step, want, got, ok) values
+    ('the directory carries no email column', 'no',
+     case when exists (select 1 from information_schema.columns
+                        where table_schema = 'public' and table_name = 'tutor_directory'
+                          and column_name = 'email') then 'email' else 'no' end,
+     not exists (select 1 from information_schema.columns
+                  where table_schema = 'public' and table_name = 'tutor_directory'
+                    and column_name = 'email'));
+
+  /* ---------- a tutor's own rate ----------
+     The column was once constrained to 350–600 while the interface offers
+     300–2500, so a tutor who saved 800 was refused by the database and their
+     details silently stayed behind. The bounds must match the interface, and
+     must still be bounds. */
+  perform set_config('request.jwt.claim.sub', tutor::text, true);
+  update public.tutor_profiles set rate_kes = 800 where profile_id = tutor;
+  insert into results (step, want, got, ok) values
+    ('a tutor may publish a rate the interface offers', '800',
+     (select rate_kes::text from public.tutor_profiles where profile_id = tutor),
+     (select rate_kes from public.tutor_profiles where profile_id = tutor) = 800);
+  insert into results (step, want, got, ok) values
+    ('and the directory shows that rate to learners', 'y',
+     case when exists (select 1 from public.tutor_directory
+                        where profile_id = tutor and rate_kes = 800) then 'y' else 'n' end,
+     exists (select 1 from public.tutor_directory where profile_id = tutor and rate_kes = 800));
+
+  /* and a rate outside the interface's range is still refused */
+  begin
+    update public.tutor_profiles set rate_kes = 5000 where profile_id = tutor;
+    insert into results (step, want, got, ok) values ('a rate above the ceiling is refused', 'refused', 'allowed', false);
+  exception when others then
+    insert into results (step, want, got, ok) values ('a rate above the ceiling is refused', 'refused', 'refused', true);
+  end;
+  update public.tutor_profiles set rate_kes = 450 where profile_id = tutor;
+
   begin
     perform public.pf_set_role(admin, 'student');
     insert into results (step, want, got, ok) values ('nobody can demote themselves', 'refused', 'allowed', false);
@@ -193,6 +296,72 @@ begin
   exception when others then
     insert into results (step, want, got, ok) values ('the last active admin cannot be removed', 'refused', 'refused', true);
   end;
+
+  -- ---------- the session board: what a participant can read back ----------
+  /* bookings and the chat were write-only from the browser: a row carries two
+     ids, profiles is private, so neither side could put a name on the other.
+     session_board and session_messages carry the names and are filtered inside
+     the view itself. */
+  perform set_config('request.jwt.claim.sub', learner::text, true);
+  insert into public.bookings (learner_id, tutor_id, subject, slot_day, slot_time, mode, minutes)
+  values (learner, (select id from public.tutor_profiles where profile_id = tutor limit 1),
+          'Chemistry', 'Mon', '4:00–6:00 PM', 'Online', 60)
+  returning id into board_bid;
+
+  insert into results (step, want, got, ok) values
+    ('a learner reads their own session back', 'y',
+     case when exists (select 1 from public.session_board where id = board_bid) then 'y' else 'n' end,
+     exists (select 1 from public.session_board where id = board_bid));
+  insert into results (step, want, got, ok) values
+    ('and it carries the tutor''s name', 'y',
+     case when exists (select 1 from public.session_board
+                        where id = board_bid and coalesce(tutor_name, '') <> '') then 'y' else 'n' end,
+     exists (select 1 from public.session_board where id = board_bid and coalesce(tutor_name, '') <> ''));
+  insert into results (step, want, got, ok) values
+    ('and the learner''s name', 'y',
+     case when exists (select 1 from public.session_board
+                        where id = board_bid and coalesce(learner_name, '') <> '') then 'y' else 'n' end,
+     exists (select 1 from public.session_board where id = board_bid and coalesce(learner_name, '') <> ''));
+
+  /* the tutor sees the same session, and the chat, with names on it */
+  perform set_config('request.jwt.claim.sub', tutor::text, true);
+  insert into results (step, want, got, ok) values
+    ('the tutor sees the same session on their side', 'y',
+     case when exists (select 1 from public.session_board where id = board_bid) then 'y' else 'n' end,
+     exists (select 1 from public.session_board where id = board_bid));
+  perform public.send_message(board_bid, 'See you at four, bring the past papers.');
+  insert into results (step, want, got, ok) values
+    ('a message comes back with the sender''s name', 'y',
+     case when exists (select 1 from public.session_messages
+                        where booking_id = board_bid and coalesce(sender_name, '') <> '') then 'y' else 'n' end,
+     exists (select 1 from public.session_messages where booking_id = board_bid and coalesce(sender_name, '') <> ''));
+
+  /* a message the filter blocked never reaches the other side */
+  perform public.send_message(board_bid, 'Call me on 0712345678');
+  insert into results (step, want, got, ok) values
+    ('a blocked message never reaches the chat', '0',
+     (select count(*)::text from public.session_messages where booking_id = board_bid and body like '%0712%'),
+     (select count(*) from public.session_messages where booking_id = board_bid and body like '%0712%') = 0);
+
+  /* somebody who is not in the session reads nothing at all — and this is a
+     plain learner, not the account the role tests promoted to admin, because an
+     admin is allowed to see a dispute */
+  perform set_config('request.jwt.claim.sub', outsider::text, true);
+  insert into results (step, want, got, ok) values
+    ('a stranger reads no session at all', '0',
+     (select count(*)::text from public.session_board where id = board_bid),
+     (select count(*) from public.session_board where id = board_bid) = 0);
+  insert into results (step, want, got, ok) values
+    ('and no messages from it', '0',
+     (select count(*)::text from public.session_messages where booking_id = board_bid),
+     (select count(*) from public.session_messages where booking_id = board_bid) = 0);
+
+  /* the admin is the one exception, because the console has to see a dispute */
+  perform set_config('request.jwt.claim.sub', admin::text, true);
+  insert into results (step, want, got, ok) values
+    ('an admin can read a session they are not in', 'y',
+     case when exists (select 1 from public.session_board where id = board_bid) then 'y' else 'n' end,
+     exists (select 1 from public.session_board where id = board_bid));
 
   -- ---------- refunds: the learner asks, an admin decides ----------
   /* one booking taken all the way to Ended by the two participants */

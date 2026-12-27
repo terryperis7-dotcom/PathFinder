@@ -33,12 +33,38 @@ export interface Secrets {
 }
 
 /** Read the two secrets. The certificate is never returned to a caller, only used here. */
+export const APP_ID_NAMES = ["AGORA_APP_ID", "AGORA_APPID", "AGORA_ID"];
+export const CERT_NAMES = [
+  "AGORA_APP_CERTIFICATE",
+  "AGORA_CERTIFICATE",
+  "AGORA_PRIMARY_CERTIFICATE",
+  "AGORA_APP_CERT",
+  "AGORA_CERT",
+];
+
+/** The first secret that is actually set, under any of the names people use. */
+function first(env: (key: string) => string | undefined, names: string[]): string {
+  for (const n of names) {
+    const v = String(env(n) || "").trim();
+    if (v) return v;
+  }
+  return "";
+}
+
+/**
+ * Read the two secrets. The certificate is never returned to a caller, only used here.
+ *
+ * The names matter: the Supabase dashboard, the CLI and the Agora console each
+ * use a slightly different label, and a function that insists on one of them
+ * reports "the secrets are missing" to somebody who has just typed them in. Any
+ * of the accepted names works, so whichever one is set is the one used.
+ */
 export function agoraSecrets(env: (key: string) => string | undefined): Secrets {
-  const appId = String(env("AGORA_APP_ID") || "").trim();
-  const certificate = String(env("AGORA_APP_CERTIFICATE") || "").trim();
+  const appId = first(env, APP_ID_NAMES);
+  const certificate = first(env, CERT_NAMES);
   const missing: string[] = [];
-  if (!appId) missing.push("AGORA_APP_ID");
-  if (!certificate) missing.push("AGORA_APP_CERTIFICATE");
+  if (!appId) missing.push(APP_ID_NAMES[0]);
+  if (!certificate) missing.push(CERT_NAMES[0]);
   return { appId, certificate, ok: missing.length === 0, missing };
 }
 
@@ -117,7 +143,7 @@ export function refusal(reason: string): Refusal {
       return {
         status: 501,
         code: "not_configured",
-        message: "The room is not switched on for this site yet: the Agora secrets are missing on the server."
+        message: "The room is not switched on for this site yet: AGORA_APP_ID and AGORA_APP_CERTIFICATE are not set as Supabase secrets on this project."
       };
     case "no_booking":
       return { status: 400, code: "no_booking", message: "Which lesson? Open the room from your sessions list." };

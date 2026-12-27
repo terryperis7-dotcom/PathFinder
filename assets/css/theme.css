@@ -801,6 +801,32 @@
   background: #1a1b21;
 }
 
+/* ---------- the three step cards at night ----------
+   The same three hues, lifted a step so the numeral chip still separates from
+   the card behind it, and the wash turned into a 6–8% tint instead of paper
+   colour, because a pale wash on a graphite page is a white rectangle. */
+:root[data-theme="dark"] .card.step-tile {
+  background: linear-gradient(158deg, var(--step-wash) 0%, var(--card) 58%);
+}
+:root[data-theme="dark"] .step-tile.step-tile-1 {
+  --step-c: #17a276;
+  --step-ink: #8ee7c4;
+  --step-wash: rgba(23, 162, 118, 0.14);
+}
+:root[data-theme="dark"] .step-tile.step-tile-2 {
+  --step-c: #e2703c;
+  --step-ink: #ffb59a;
+  --step-wash: rgba(226, 112, 60, 0.14);
+}
+:root[data-theme="dark"] .step-tile.step-tile-3 {
+  --step-c: #e0ab3a;
+  --step-ink: #ffd79a;
+  --step-wash: rgba(224, 171, 58, 0.14);
+}
+:root[data-theme="dark"] .step-tile .stepnum {
+  color: #12131a;
+}
+
 /* ===== system-dark mirror (generated) =====
    A phone that is dark and has saved no choice keeps no data-theme attribute,
    so every rule written for dark mode above is written again for it here.
@@ -1374,6 +1400,31 @@
    both themes — it is only ever seen for the instant before the image lands */
 :root:not([data-theme]) .fund-cover.has-photo {
     background: #1a1b21;
+  }
+  /* ---------- the three step cards at night ----------
+   The same three hues, lifted a step so the numeral chip still separates from
+   the card behind it, and the wash turned into a 6–8% tint instead of paper
+   colour, because a pale wash on a graphite page is a white rectangle. */
+:root:not([data-theme]) .card.step-tile {
+    background: linear-gradient(158deg, var(--step-wash) 0%, var(--card) 58%);
+  }
+  :root:not([data-theme]) .step-tile.step-tile-1 {
+    --step-c: #17a276;
+    --step-ink: #8ee7c4;
+    --step-wash: rgba(23, 162, 118, 0.14);
+  }
+  :root:not([data-theme]) .step-tile.step-tile-2 {
+    --step-c: #e2703c;
+    --step-ink: #ffb59a;
+    --step-wash: rgba(226, 112, 60, 0.14);
+  }
+  :root:not([data-theme]) .step-tile.step-tile-3 {
+    --step-c: #e0ab3a;
+    --step-ink: #ffd79a;
+    --step-wash: rgba(224, 171, 58, 0.14);
+  }
+  :root:not([data-theme]) .step-tile .stepnum {
+    color: #12131a;
   }
 }
 /* ===== end system-dark mirror ===== */

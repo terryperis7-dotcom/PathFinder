@@ -697,7 +697,7 @@ const reviewOf = (b) => (S.reviews || []).find((r) => String(r.bookingId) === St
 
 function reviewModal(id) {
   const b = S.bookings.find((x) => x.id === id);
-  const t = b && PF_TUTORS.find((x) => x.id === b.tutorId);
+  const t = b && ((typeof findTutor === "function" ? findTutor(b.tutorId) : null) || PF_TUTORS.find((x) => x.id === b.tutorId));
   if (!b || !t) return;
   if (b.status !== "Completed") {
     toast("You can review a session once it is marked complete", "i-info");
@@ -754,7 +754,7 @@ function reviewModal(id) {
 
 function rescheduleModal(id) {
   const b = S.bookings.find((x) => x.id === id);
-  const t = b && PF_TUTORS.find((x) => x.id === b.tutorId);
+  const t = b && ((typeof findTutor === "function" ? findTutor(b.tutorId) : null) || PF_TUTORS.find((x) => x.id === b.tutorId));
   if (!b || !t) return;
   const slots = t.slots || [];
   openModal(`<div style="display:flex;gap:12px;align-items:center;margin-bottom:8px">${tutorAvatar(t, 44)}

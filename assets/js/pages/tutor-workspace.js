@@ -16,8 +16,38 @@ function pfTutorHasRecords(tid) {
   const rows = (obj) => Object.keys((obj || {})[tid] || {}).length > 0;
   return rows(S.verifySub) || rows(S.verifyDocs) || rows(S.verify);
 }
+/* A real deployment: the record is the row in tutor_profiles, and if there is
+   no row the tutor is told so instead of being handed a made-up one. Nothing
+   here invents a rating, a subject list or a session count. */
+function pfLiveTutor() {
+  return typeof pfLiveDeploy === "function" && pfLiveDeploy() && SESSION && SESSION.token && !SESSION.demo;
+}
+function pfPendingTutorRecord(key) {
+  return {
+    id: key,
+    name: SESSION.name || "",
+    subjects: [],
+    area: SESSION.county || "",
+    mode: "both",
+    rate: Math.round(Number((S.rates || {})[key]) || 450),
+    rating: null,
+    sessions: 0,
+    bio: "",
+    checks: {},
+    grid: [],
+    slots: [],
+    c1: "#0e7490",
+    c2: "#67e8f9",
+    pending: true
+  };
+}
 function currentTutor() {
   if (!SESSION || SESSION.role !== "tutor") return null;
+  if (pfLiveTutor()) {
+    const live = typeof PF_LIVE_SELF_TUTOR !== "undefined" ? PF_LIVE_SELF_TUTOR : null;
+    if (live) return live;
+    return pfPendingTutorRecord(SESSION.tutorId || "tx-" + SESSION.id);
+  }
   const keys = pfTutorKeys();
   /* the key that actually holds a record wins; otherwise the account's own */
   const key = keys.find(pfTutorHasRecords) || keys[0] || "tx-anon";
@@ -185,6 +215,31 @@ function renderTspace() {
   if (SESSION.demo) seedDemoTutorData();
   const t = currentTutor();
   renderTsTabs();
+  /* A real tutor whose record was never created: say so, and show the way to
+     create it. Before this the page invented subjects and a 4.5 rating. */
+  if (t && t.pending && S.tsTab !== "me") {
+    if ($("#tsSub")) $("#tsSub").textContent = t.area || "No tutor record yet";
+    box.innerHTML = `<div class="card" style="max-width:640px;margin:0 auto">
+      <div class="sec-head"><div><h3>Your tutor record is not created yet</h3>
+        <p class="tiny muted">Your account is a tutor account, but no directory record exists for it — so no learner can find you.</p></div></div>
+      <p class="small muted">This is the record a learner sees: the subjects you teach, your area, your rate and your bio. Create it now and it appears in the directory straight away.</p>
+      <div class="pp-acts" style="margin-top:16px"><button class="btn btn-lime" id="tsMakeRecord">${ic("i-user", "sm")} Create my tutor record</button>
+      <button class="btn btn-ghost" data-tstab="me">Fill in my details first</button></div>
+    </div>`;
+    const mk = $("#tsMakeRecord");
+    if (mk)
+      mk.addEventListener("click", async () => {
+        mk.disabled = true;
+        const res = await tutorSelfSave({ area: SESSION.county || "", rate: Number((S.rates || {})[t.id]) || 450 });
+        mk.disabled = false;
+        if (!res || !res.ok) return toast("Could not create the record — try again", "i-info", true);
+        toast("Record created — add your subjects so learners can find you", "i-check");
+        S.tsTab = "me";
+        renderTspace();
+      });
+    $$("[data-tstab]", box).forEach((b) => b.addEventListener("click", () => { S.tsTab = "me"; renderTspace(); }));
+    return;
+  }
   $("#tsTitle").textContent =
     {
       dash: "Overview",
@@ -222,9 +277,21 @@ function renderTspace() {
       </div>
     </div>`;
     wireTutor(box);
+    let rateTimer = null;
+    const saveRate = (r) => {
+      if (!pfLiveTutor() || typeof tutorSelfSave !== "function") return;
+      clearTimeout(rateTimer);
+      /* a keystroke per save would hammer the row; one write when they stop */
+      rateTimer = setTimeout(() => {
+        tutorSelfSave({ rate: r }).then((res) => {
+          if (res && res.ok) toast("Rate published — learners see KES " + r + "/hr", "i-check");
+        });
+      }, 700);
+    };
     const upd = () => {
       const raw = +$("#estRate").value || 0;
       const r = typeof pfSetRate === "function" ? pfSetRate(t.id, raw) : Math.max(300, Math.min(2500, raw));
+      saveRate(r);
       const h = Math.max(1, Math.min(40, +$("#estHrs").value || 1));
       S.tutorHours = h;
       save();
@@ -363,6 +430,10 @@ function renderTspace() {
         else cur.add(k);
         S.tutorSlots[t.id] = [...cur];
         save();
+        if (pfLiveTutor() && typeof pfAvailabilitySync === "function")
+          pfAvailabilitySync(t.id, [...cur]).then((ok) => {
+            if (!ok) toast("That window is saved here but did not reach the server", "i-info", true);
+          });
         toast(cur.has(k) ? "Published " + k.replace("|", " · ") : "Closed " + k.replace("|", " · "), "i-cal");
         rerender();
       })
@@ -378,6 +449,10 @@ function renderTspace() {
         ruleCells[sw.dataset.rule].forEach((k) => (on ? cur.add(k) : cur.delete(k)));
         S.tutorSlots[t.id] = [...cur];
         save();
+        if (pfLiveTutor() && typeof pfAvailabilitySync === "function")
+          pfAvailabilitySync(t.id, [...cur]).then((ok) => {
+            if (!ok) toast("The block is saved here but did not reach the server", "i-info", true);
+          });
         toast(on ? "Block published — every window is editable" : "Block cleared", "i-cal");
         rerender();
       })
@@ -396,7 +471,9 @@ function renderTspace() {
       return [...new Set([].concat(base, cbe, extra))].sort();
     })();
     const mine = new Set((p.subjects && p.subjects.length ? p.subjects : t.subjects || []).filter(Boolean));
-    const rate = Math.round(Number(S.tutorRate) || Number((S.rates || {})[t.id]) || t.rate || 450);
+    /* the record wins over the old global: a live tutor's rate is the one in
+       tutor_profiles, not a leftover from another account on this device */
+    const rate = Math.round(Number((S.rates || {})[t.id]) || Number(t.rate) || Number(S.tutorRate) || 450);
     box.innerHTML = `
       <div class="grid g2" style="align-items:start">
         <section class="card">
@@ -491,12 +568,32 @@ function renderTspace() {
           row.bio = patch.bio;
           row.area = patch.county;
         }
+        /* The tutor's own row, not just the profile: subjects, bio, area and the
+           rate learners are charged all live in tutor_profiles. Saving only
+           profiles is why a tutor could edit everything and change nothing. */
+        let dbOk = true;
         if (typeof sb !== "undefined" && sb.live()) {
           try {
             await sb.patch("profiles", "id=eq." + encodeURIComponent(SESSION.id), { name, county: patch.county || null });
           } catch (e) {}
+          const res = await tutorSelfSave({
+            subjects: [...chosen],
+            area: patch.county,
+            mode: t.mode || "both",
+            bio: patch.bio,
+            rate: rateNow
+          });
+          dbOk = !!(res && res.ok);
         }
-        toast(kept.ok ? "Saved — learners see KES " + rateNow + "/hr" : "Saved on this device", "i-check");
+        toast(
+          !dbOk
+            ? "Could not reach your tutor record — saved on this device and it will not show in the directory yet"
+            : kept.ok
+            ? "Saved — learners see KES " + rateNow + "/hr"
+            : "Saved on this device",
+          dbOk ? "i-check" : "i-info",
+          !dbOk
+        );
         renderTspace();
         if (typeof renderShell === "function") renderShell();
       });
@@ -874,6 +971,16 @@ if (TSTAB) S.tsTab = TSTAB;
 const TSQ = new URLSearchParams(location.search).get("tab");
 if (TSQ && TS_SECTIONS.some(([k]) => k === TSQ)) S.tsTab = TSQ;
 if (guard("tutor")) {
-  renderTspace();
-  reveal();
+  if (pfLiveTutor() && typeof tutorSelfLoad === "function") {
+    /* one read, then paint: the workspace must not flash invented numbers */
+    tutorSelfLoad()
+      .catch(() => null)
+      .then(() => {
+        renderTspace();
+        reveal();
+      });
+  } else {
+    renderTspace();
+    reveal();
+  }
 }

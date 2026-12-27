@@ -613,7 +613,22 @@ if (pfHasDOM) document.documentElement.setAttribute("data-side", pfSideState());
 /* hydrate before anything can save, or the first save would copy the default
    profile over the shelf and wipe the picture that was already stored */
 pfHydrateProfile();
+/* ---------- who gets the samples ----------
+   A build with Supabase credentials is a real deployment: people are signing up
+   with real addresses and expecting to see real people. Nothing in this file
+   seeds demonstration accounts there, and no real account is ever offered a
+   sample tutor. The samples survive only for a build with no backend, where
+   they are the whole product. */
+const pfLiveDeploy = () => typeof sb !== "undefined" && !!sb.enabled();
+/* what came back from the database this session: the directory, and (for an
+   admin) every profile. Both are memory-only — a stale copy of other people's
+   names in localStorage is exactly the thing not to do. */
+let PF_LIVE_TUTORS = [];
+let PF_LIVE_ACCOUNTS = null;
+const pfHasLiveTutors = () => PF_LIVE_TUTORS.length > 0;
+
 (function () {
+  if (pfLiveDeploy()) return;
   const demos = [
     {
       id: "demo-stu",
@@ -753,16 +768,26 @@ async function hashPw(pw, salt) {
    who wants to see the shape of the thing before it is full. A demo account,
    and a signed-out visitor, get the samples with the DEMO label on them. */
 const pfDemoAccount = () => !!(SESSION && SESSION.demo);
+
+/* The sample directory belongs to the demo account and to a build with no
+   backend. Nothing else: a real learner, a guardian, or a visitor on the live
+   site gets the real tutors or an honest empty page, never eight fictions with
+   a sample badge on them. */
 function pfDemoDirectoryOn() {
-  if (pfDemoAccount() || !SESSION) return true;
-  return S.showDemoDirectory === true;
+  if (pfLiveDeploy()) return pfDemoAccount();
+  return pfDemoAccount() || !SESSION;
 }
 function pfSetDemoDirectory(on) {
   S.showDemoDirectory = !!on;
   save();
 }
-const activeTutors = () =>
-  (pfDemoDirectoryOn() ? PF_TUTORS : []).filter((t) => !S.suspended[t.id]);
+/* One list, whatever its source: samples in local demo mode, the database
+   everywhere else. `PF_LIVE_TUTORS` is filled by tutorDirectoryLoad() in
+   supabase.js and is empty until the fetch lands, which is why every caller
+   that paints from it has a loading state. */
+const allTutors = () => (pfDemoDirectoryOn() ? PF_TUTORS : PF_LIVE_TUTORS);
+const activeTutors = () => allTutors().filter((t) => !S.suspended[t.id]);
+const findTutor = (id) => allTutors().find((t) => String(t.id) === String(id)) || null;
 
 /* What a learner can actually book.
    A tutor publishes week windows on the availability grid ("Mon|10 AM–12").
@@ -778,6 +803,14 @@ function pfTutorSlots(t) {
     });
   }
   return (t && t.slots) || [];
+}
+/* A tutor's name, whichever list holds them: a real deployment reads the
+   directory (findTutor), a demo build reads the samples. Pages that print a
+   tutor's name should call this rather than searching PF_TUTORS, which only ever
+   holds the demonstration tutors and answers undefined on a live build. */
+function pfTutorName(id, fallback) {
+  const t = typeof findTutor === "function" ? findTutor(id) : null;
+  return (t && t.name) || fallback || "";
 }
 function checksOf(t) {
   const base = t.checks || {},

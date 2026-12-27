@@ -68,17 +68,20 @@ const SEED = {
   ]
 };
 
-function inline(page) {
+function inline(page, offline) {
   const dir = path.dirname(path.join(ROOT, page));
   let html = fs.readFileSync(path.join(ROOT, page), "utf8").replace(/<link[^>]*fonts\.(googleapis|gstatic)[^>]*>/g, "");
-  return html.replace(
+  const out = html.replace(
     /<script src="([^"]+)"><\/script>/g,
     (m, src) =>
       "<script>" + fs.readFileSync(path.resolve(dir, src), "utf8").replace(/<\/script>/g, "<\\/script>") + "</script>"
   );
+  /* a local build: no Supabase project, which is the only place the demo tour
+     exists now */
+  return offline ? out.replace(/const SUPABASE = \{[\s\S]*?\};/, 'const SUPABASE = { url: "", anonKey: "" };') : out;
 }
 
-function load(page, session, state) {
+function load(page, session, state, offline) {
   return new Promise((resolve) => {
     const errs = [];
     const vc = new VirtualConsole();
@@ -87,7 +90,7 @@ function load(page, session, state) {
       if (!/Not implemented/.test(m)) errs.push("jsdomError: " + m.slice(0, 240));
     });
     vc.on("error", (...a) => errs.push("console.error: " + a.map(String).join(" ").slice(0, 240)));
-    const dom = new JSDOM(inline(page), {
+    const dom = new JSDOM(inline(page, offline), {
       runScripts: "dangerously",
       pretendToBeVisual: true,
       virtualConsole: vc,
@@ -294,8 +297,9 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     );
     check("overview: live verification row", txt.includes("Live verification"));
     check(
-      "overview: seed actions present",
-      $$(w, '[data-adact="seed-request"]').length >= 1 && $$(w, '[data-adact="seed-report"]').length >= 1
+      "overview: no sample row can be invented on a live console",
+      $$(w, '[data-adact="seed-request"]').length === 0 && $$(w, '[data-adact="seed-report"]').length === 0,
+      "seed buttons still present"
     );
     check(
       "overview: the data source is on screen",
@@ -433,11 +437,17 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     clickAct(w, "decline:1700000000001");
     check("requests: decline persists", state(w).bookings.find((b) => b.id === 1700000000001).status === "Declined");
 
+  }
+
+  /* a local build keeps the seed buttons, and they still write a labelled row */
+  {
+    const { w } = await load("admin/requests.html", ADMIN, SEED, true);
     const before = state(w).bookings.length;
     clickAct(w, "seed-request");
     const seeded = state(w).bookings[0];
-    check("requests: seed adds a labelled DEMO row", state(w).bookings.length === before + 1 && seeded.demo === true);
+    check("requests: a local build can seed a labelled DEMO row", state(w).bookings.length === before + 1 && seeded.demo === true);
     check("requests: seeded row is Requested", seeded.status === "Requested", seeded.status);
+    w.close();
   }
 
   /* ---------- users: role change, verify modal, self-protection ---------- */
@@ -590,12 +600,18 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     clickAct(w, "reinstate:t2");
     check("safety: reinstate clears the flag", !state(w).suspended.t2);
 
+  }
+
+  /* and the same, in a local build — the button lives on the console overview */
+  {
+    const { w } = await load("admin/dashboard.html", ADMIN, SEED, true);
     const before = state(w).reports.length;
     clickAct(w, "seed-report");
     check(
-      "safety: seed adds a labelled DEMO report",
+      "safety: a local build can seed a labelled DEMO report",
       state(w).reports.length === before + 1 && state(w).reports[0].demo === true
     );
+    w.close();
   }
 
   /* ---------- data audit ---------- */
@@ -644,9 +660,17 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     check("guard: locked panel explains why", /admin console needs an admin account/i.test(t));
     check("guard: the console tabs are not rendered", $$(w, ".ac-tab").length === 0);
 
-    // the one-click demo tour must land in the console without a reload
+    /* v36: a live deployment offers no demo tour — a person who has just made a
+       real account must not find three imaginary ones beside it */
+    check("guard: no demo tour on a live build", !$(w, '[data-demo="admin"]'));
+    check("guard: the way in is signing in", /Sign in/i.test(t), t.slice(0, 80));
+  }
+
+  /* the same panel in a local build still has the tour, and it lands in place */
+  {
+    const { w } = await load("admin/requests.html", STUDENT, SEED, true);
     const demo = $(w, '[data-demo="admin"]');
-    check("guard: demo button offered", Boolean(demo));
+    check("guard: a local build still offers the demo tour", Boolean(demo));
     demo.dispatchEvent(new w.MouseEvent("click", { bubbles: true }));
     check("guard: demo sign-in renders the console in place", Boolean($(w, ".ac-head")), "no console head");
     check("guard: all eleven tabs after sign-in", $$(w, ".ac-tab").length === 11, String($$(w, ".ac-tab").length));
@@ -1218,8 +1242,11 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
       sb.patch = (t, f, r) => { window.__calls.push({ kind: "patch", table: t, filter: f, row: r }); return Promise.resolve(null); };
       sb.insert = (t, rows) => { window.__calls.push({ kind: "insert", table: t, rows }); return Promise.resolve(null); };
       ACCOUNTS.push({ id: "live-1", name: "Live Learner", email: "live@x.ke", role: "student", county: "Nairobi", live: true, suspended: false });
-      /* skip the hydration pass here — this block is about the write paths */
-      window.__adLive = true;
+      /* this block is about the write paths, so the read is stubbed to succeed:
+         the account list IS the database's on a live console, and a failed read
+         shows an error panel rather than falling back to the samples. */
+      window.__adLive = false;
+      adminHydrate = () => Promise.resolve(ACCOUNTS);
       renderAdmin();
     </script>`;
     const dom = new JSDOM(inline("admin/users.html") + probe, {
@@ -1278,7 +1305,8 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
       );
     }
 
-    /* a live console with no network must say so and still render this device */
+    /* a live console with no network must say so, and must NOT paint this
+       device's three rows as if they were the platform's users */
     const off = new JSDOM(
       inline("admin/users.html") +
         `<script>sb.live = () => true; sb.select = () => Promise.reject(new Error("offline")); renderAdmin();</script>`,
@@ -1294,13 +1322,14 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     );
     await new Promise((r) => setTimeout(r, 320));
     const ow = off.window;
+    const errBox = (ow.document.querySelector("#adBox") || {}).textContent || "";
+    check("live: an unreachable database is admitted, not hidden", /could not be read/i.test(errBox), errBox.slice(0, 80));
+    check("live: it names the status", /HTTP|network/.test(errBox), errBox.slice(0, 120));
+    check("live: it offers a retry, not a fallback", Boolean(ow.document.querySelector('[data-adact="reload-accounts"]')));
     check(
-      "live: an unreachable database is admitted, not hidden",
-      /Could not load accounts/i.test((ow.document.querySelector("#toastWrap") || {}).textContent || "")
-    );
-    check(
-      "live: and the console still renders",
-      /Accounts|Users|roles/i.test((ow.document.querySelector("#adBox") || {}).textContent || "")
+      "live: and it does not paint this device's accounts as the platform's users",
+      !ow.document.querySelector("#adBox tbody tr") && !/student@demo\.pathfinder\.ke/.test(errBox),
+      errBox.slice(0, 120)
     );
     off.window.close();
     w.close();

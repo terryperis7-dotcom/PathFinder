@@ -258,6 +258,86 @@ const sw = read(path.join(ROOT, "sw.js"));
   }
   check("system dark: the mirror is in step with the rules above it", mirrorFresh, "run python3 tools/theme_mirror.py");
 
+  /* ---------- v35: the three step cards carry three colours ---------- */
+  {
+    const appCss = fs.readFileSync(path.join(ROOT, "assets/css/app.css"), "utf8");
+    const indexHtml = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
+    check(
+      "steps: the homepage three steps use the coloured tiles",
+      (indexHtml.match(/class="card step-tile step-tile-\d rv"/g) || []).length === 3,
+      String((indexHtml.match(/step-tile-/g) || []).length)
+    );
+    const colours = ["#0e7357", "#c2410c", "#a86a09"].map((c) => appCss.indexOf("--step-c: " + c) > 0);
+    check("steps: each tile declares its own hue", colours.every(Boolean), JSON.stringify(colours));
+    check(
+      "steps: the hue is carried by the edge, the numeral and the heading — not a slab behind the copy",
+      appCss.indexOf(".step-tile::before") > 0 &&
+        appCss.indexOf(".step-tile .stepnum") > 0 &&
+        appCss.indexOf(".step-tile h3") > 0
+    );
+    /* the card still paints paper behind body copy, or the text loses contrast */
+    const i = appCss.indexOf(".card.step-tile {");
+    const block = appCss.slice(i, appCss.indexOf("}", i));
+    check(
+      "steps: the tint is a wash toward the card, so the paragraph keeps its contrast",
+      /linear-gradient/.test(block) && /var\(--card\)/.test(block),
+      block.slice(0, 120)
+    );
+    /* night: the same three hues, lifted, so the numeral is not a dark chip on a dark card */
+    const dark = themeCss.slice(themeCss.indexOf(':root[data-theme="dark"] .card.step-tile'));
+    check(
+      "steps: night lifts all three hues",
+      ["#17a276", "#e2703c", "#e0ab3a"].every((c) => dark.indexOf(c) > 0 && dark.indexOf(c) < 900),
+      dark.slice(0, 200)
+    );
+  }
+
+  /* ---------- v35: the phone pass ---------- */
+  {
+    const appCss = fs.readFileSync(path.join(ROOT, "assets/css/app.css"), "utf8");
+    const phone = appCss.slice(appCss.indexOf("The phone pass"));
+    check("phone: the pass is the last block in the stylesheet, so it wins", appCss.lastIndexOf("The phone pass") > appCss.length - 8000);
+    check(
+      "phone: the quiz stage row finally has a layout",
+      /\.stage-where \{[^}]*display: flex/.test(appCss),
+      "no .stage-where rule"
+    );
+    check(
+      "phone: a single role card takes the whole row",
+      /#suRoles \.role-card:only-child/.test(phone)
+    );
+    check(
+      "phone: stat cards are two-up instead of one per screen",
+      /\.g4:has\(> \.kpi\)/.test(phone)
+    );
+    check(
+      "phone: sideways tab strips fade instead of cutting a word in half",
+      /mask-image: linear-gradient/.test(phone) && /\.ts-tabs/.test(phone)
+    );
+    check(
+      "phone: a checkbox is a thumb wide",
+      /input\[type="checkbox"\]/.test(phone) && /width: 24px/.test(phone)
+    );
+    check(
+      "phone: inputs are 16px, so iOS does not zoom the page on focus",
+      /input\.input,\s*select\.input,\s*textarea\.input \{\s*font-size: 16px/.test(phone)
+    );
+    /* the flush-to-the-glass bug: `container section-sm` had lost its side padding */
+    const styleCss = fs.readFileSync(path.join(ROOT, "assets/css/style.css"), "utf8");
+    check(
+      "phone: a band that is both a container and a section keeps its side padding",
+      /\.container\.section-sm,\s*\.container\.section \{/.test(styleCss)
+    );
+    check(
+      "phone: and on a phone that padding is the same 16px as everywhere else",
+      /\.container\.section-sm,\s*\.container\.section \{\s*padding-left: 16px/.test(phone)
+    );
+    check(
+      "phone: the hero headline keeps its full stop with the phrase",
+      /class="nowrap"><em>clear path<\/em>\./.test(fs.readFileSync(path.join(ROOT, "index.html"), "utf8"))
+    );
+  }
+
   const failed = results.filter((r) => !r.ok);
   results.forEach((r) =>
     console.log((r.ok ? "  ok   " : "  FAIL ") + r.name + (r.ok || !r.extra ? "" : "  →  " + r.extra))

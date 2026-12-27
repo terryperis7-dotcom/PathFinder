@@ -75,7 +75,7 @@ function inline(page) {
   );
 }
 
-function load(page, session, state) {
+function load(page, session, state, pre) {
   return new Promise((resolve) => {
     const errs = [];
     const vc = new VirtualConsole();
@@ -92,6 +92,8 @@ function load(page, session, state) {
       beforeParse(w) {
         w.localStorage.setItem("pf-session-v1", JSON.stringify(session));
         w.localStorage.setItem("pf-state-v1", JSON.stringify(state || {}));
+        /* a live page can be given a stubbed fetch, so a test never dials out */
+        if (typeof pre === "function") pre(w);
       }
     });
     const w = dom.window;
@@ -705,6 +707,122 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     check("one path: each call makes a request", w.eval("S.bookings.filter((b) => b.mine).length") >= 2);
   }
 
+  /* ---------- v36: the learner directory reads the database ----------
+     Three bugs came in from real use, and this is the regression net for two of
+     them. A directory that never asked the server is exactly the failure mode:
+     `PF_LIVE_TUTORS.at` was the built-in Array.prototype.at, always truthy, so
+     the page decided the directory was already loaded and rendered the empty
+     state without a single request leaving the browser. The load flag is
+     `loadedAt` now and these checks assert the request is actually made. */
+  {
+    const LIVE = {
+      id: "44444444-4444-4444-8444-444444444444",
+      name: "Njeri Kimani",
+      email: "njeri@real.ke",
+      role: "student",
+      county: "Nairobi",
+      token: "tok",
+      refresh: "ref",
+      demo: false
+    };
+    const LIVE_ONB = { onboarding: { [LIVE.id]: { completed: true } } };
+    const ROW = {
+      tutor_id: "55555555-5555-4555-8555-555555555555",
+      profile_id: "66666666-6666-4666-8666-666666666666",
+      name: "Peter Kimani",
+      county: "Kiambu",
+      area: "Thika",
+      subjects: ["Physics", "Mathematics"],
+      mode: "both",
+      rate_kes: 650,
+      bio: "Physics, twelve years.",
+      check_tsc: true,
+      check_id: true,
+      check_conduct: true,
+      check_safe: true,
+      verified: true,
+      verified_at: "2026-11-18T10:00:00Z",
+      slots: ["Sat|8–10 AM"],
+      created_at: "2026-11-17T10:00:00Z"
+    };
+    const readStub = (rows, extra) => (win) => {
+      win.__calls = [];
+      win.fetch = (u, o) => {
+        win.__calls.push({ u: String(u), m: (o && o.method) || "GET" });
+        if (extra) return extra(win, u, o);
+        return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(rows) });
+      };
+    };
+
+    {
+      const { w } = await load("student/tutors.html", LIVE, LIVE_ONB, readStub([ROW]));
+      const calls = w.__calls || [];
+      check(
+        "live directory: the page actually asks for the tutors",
+        calls.some((c) => c.m === "GET" && /tutor_directory/.test(c.u)),
+        JSON.stringify(calls.map((c) => c.m + " " + c.u.slice(-40)))
+      );
+      check("live directory: with no stale copy to hide behind", w.eval("PF_LIVE_TUTORS.loadedAt > 0"));
+      check("live directory: the flag is not the array's own at()", w.eval("typeof PF_LIVE_TUTORS.loadedAt") === "number");
+      const box = txt($("#tutorBox", w));
+      check("live directory: the tutor from the database is on the page", /Peter Kimani/.test(box), box.slice(0, 140));
+      check("live directory: their rate is the one in the row", /KES 650/.test(box), box.slice(0, 200));
+      check("live directory: the empty state is gone", !/No tutors are listed yet/.test(box), box.slice(0, 120));
+      check("live directory: a verified tutor can be booked", !!$("[data-req]", w));
+      check("live directory: no demonstration tutor leaks in", !/Brian Otieno|Wanjiku Muthoni/.test(box), box.slice(0, 200));
+      check("live directory: nothing offers samples", !/sample|demo/i.test(txt($("#tutorBox", w))), box.slice(0, 200));
+    }
+
+    {
+      /* an empty database: say so, invent nothing, offer nothing fake */
+      const { w } = await load("student/tutors.html", LIVE, LIVE_ONB, readStub([]));
+      const box = txt($("#tutorBox", w));
+      check("empty directory: says the list is empty", /No tutors are listed yet/.test(box), box.slice(0, 140));
+      check("empty directory: no sample names are shown", !/Brian Otieno|Amina Hassan/.test(box), box.slice(0, 200));
+      check("empty directory: no button offers samples", !$("[data-seed-samples]", w) && !/Show the sample directory/i.test(box));
+      check("empty directory: the count is not fabricated", w.eval("PF_LIVE_TUTORS.length") === 0);
+    }
+
+    {
+      /* a tutor whose four checks are not all recorded cannot be booked */
+      const half = Object.assign({}, ROW, {
+        tutor_id: "77777777-7777-4777-8777-777777777777",
+        name: "Mercy Achieng",
+        check_safe: false,
+        verified: false,
+        verified_at: null
+      });
+      const { w } = await load("student/tutors.html", LIVE, LIVE_ONB, readStub([half]));
+      const box = txt($("#tutorBox", w));
+      check("unverified tutor: shown, so the directory is honest", /Mercy Achieng/.test(box), box.slice(0, 140));
+      check("unverified tutor: named as waiting on verification", /Waiting on verification/i.test(box), box.slice(0, 240));
+      check("unverified tutor: and cannot be requested", !$("[data-req]", w));
+    }
+
+    {
+      /* the database fails: an error and a way back, never a fake list */
+      const { w } = await load(
+        "student/tutors.html",
+        LIVE,
+        LIVE_ONB,
+        readStub([], () => Promise.resolve({ ok: false, status: 500, json: () => Promise.resolve({}) }))
+      );
+      const box = txt($("#tutorBox", w));
+      check("failed directory: says it could not be reached", /could not be reached|could not be read/i.test(box), box.slice(0, 200));
+      check("failed directory: offers a retry", !!$("#tutReload", w), box.slice(0, 200));
+      check("failed directory: shows no tutor at all", w.eval("PF_LIVE_TUTORS.length") === 0);
+    }
+
+    {
+      /* the explicit demo account still gets the samples: they are the product */
+      const DEMO = Object.assign({}, STUDENT);
+      const { w } = await load("student/tutors.html", DEMO, {});
+      const box = txt($("#tutorBox", w));
+      check("demo account: still sees the samples it is meant to see", w.eval("activeTutors().length") > 0);
+      check("demo account: and is told they are samples", /sample/i.test(box), box.slice(0, 160));
+    }
+  }
+
   /* ---------- v16: trajectory, calculator, funding maths, the locker ---------- */
   {
     const ASSESS = [
@@ -1166,12 +1284,23 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
       w.__sent && w.__sent.stage === "CBC Grade 7–9",
       w.__sent ? JSON.stringify(w.__sent).slice(0, 120) : "nothing sent"
     );
-    /* a tutor has no timetable, so the question is hidden for them */
-    const tutorCard = Array.from($$("#suRoles .role-card", w)).find((c) => c.dataset.role === "tutor");
-    if (tutorCard) {
-      click(w, tutorCard);
-      check("signup: a tutor is not asked for a stage", $("#suStageWrap", w).style.display === "none");
-    }
+    /* v35: there is no tutor card to click. Signing up can only make a learner,
+       and the page says so — tutor and admin are granted after review. */
+    const roles = Array.from($$("#suRoles .role-card", w)).map((c) => c.dataset.role);
+    check("signup: only a learner can be created here", roles.length === 1 && roles[0] === "student", roles.join(","));
+    check(
+      "signup: and the page says a tutor is granted, not chosen",
+      /review/i.test(($("#suRoleNote", w) || {}).textContent || ""),
+      (($("#suRoleNote", w) || {}).textContent || "no note").slice(0, 80)
+    );
+    check(
+      "signup: a ?role= in the URL cannot change that",
+      (() => {
+        const r = w.eval(`(function(){ try { return suRole; } catch(e){ return "n/a"; } })()`);
+        return r === "student";
+      })(),
+      String(w.eval("typeof suRole === 'string' ? suRole : 'n/a'"))
+    );
   }
 
   /* ---------- v12: sign-up succeeds directly when confirmation is off ------ */

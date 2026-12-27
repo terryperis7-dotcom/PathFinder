@@ -456,6 +456,60 @@
   color: var(--pine-soft);
   line-height: 1;
 }
+
+/* ---------- "Three steps, that's it": three colours ----------
+   The sequence is the message, so each step gets its own hue — green, clay,
+   amber — carried in three places and nowhere else: a 5px edge, the numeral
+   chip, and the heading. The card itself stays paper with a wash underneath,
+   so the text keeps the contrast it had before; a coloured slab behind body
+   copy is what makes a card look like a poster instead of a page. */
+.card.step-tile {
+  position: relative;
+  overflow: hidden;
+  padding: 24px 22px 22px 26px;
+  background: linear-gradient(155deg, var(--step-wash, var(--card)) 0%, var(--card) 72%);
+}
+.step-tile::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 5px;
+  background: var(--step-c, var(--pine));
+}
+.step-tile .stepnum {
+  width: 46px;
+  height: 46px;
+  border-radius: 14px;
+  display: grid;
+  place-items: center;
+  font-size: 17px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  color: #fff;
+  background: var(--step-c, var(--pine));
+  line-height: 1;
+  box-shadow: 0 8px 18px -10px var(--step-c, var(--pine));
+}
+.step-tile h3 {
+  color: var(--step-ink, var(--ink));
+}
+.step-tile.step-tile-1 {
+  --step-c: #0e7357;
+  --step-ink: #0b5f47;
+  --step-wash: #e4f6ec;
+}
+.step-tile.step-tile-2 {
+  --step-c: #c2410c;
+  --step-ink: #9a3412;
+  --step-wash: #fcece1;
+}
+.step-tile.step-tile-3 {
+  --step-c: #a86a09;
+  --step-ink: #8a5a08;
+  --step-wash: #fdf2d9;
+}
 .quote-card {
   background: var(--card);
   border: 1px solid var(--line);
@@ -2281,7 +2335,8 @@
 .ac-li:last-child {
   border-bottom: 0;
 }
-.ac-li .ac-dot {
+.ac-li .ac-dot,
+.modal-bg .ac-dot {
   width: 30px;
   height: 30px;
   flex: 0 0 30px;
@@ -2291,23 +2346,28 @@
   background: var(--accent-soft);
   color: var(--pine2);
 }
-.ac-li .ac-dot.rose {
+.ac-li .ac-dot.rose,
+.modal-bg .ac-dot.rose {
   background: var(--red-wash);
   color: #be123c;
 }
-.ac-li .ac-dot.amber {
+.ac-li .ac-dot.amber,
+.modal-bg .ac-dot.amber {
   background: var(--amber-wash);
   color: #865600;
 }
-.ac-li .ac-dot.green {
+.ac-li .ac-dot.green,
+.modal-bg .ac-dot.green {
   background: #e7f8f1;
   color: #047857;
 }
-.ac-li .ac-dot.sky {
+.ac-li .ac-dot.sky,
+.modal-bg .ac-dot.sky {
   background: #e2f4fe;
   color: #0369a1;
 }
-.ac-li .ac-dot .ic {
+.ac-li .ac-dot .ic,
+.modal-bg .ac-dot .ic {
   width: 15px;
   height: 15px;
   flex-basis: 15px;
@@ -12881,4 +12941,152 @@ textarea.input {
   flex: 0 0 auto;
   aspect-ratio: 1;
   border-radius: 50%;
+}
+
+/* ==========================================================================
+   The phone pass
+   --------------------------------------------------------------------------
+   Everything below is phone-only, and it is deliberately the last block in the
+   file so it can override the older 640/400 breaks without touching them. The
+   rule for this section: no redesign, no hiding content a phone user needs —
+   only the things a 390px thumb actually hits.
+
+   Five complaints, one fix each:
+     1. A row of chips with a link after them (the quiz's "Change stage or
+        subjects") had no layout at all, so the link wrapped in the middle of a
+        sentence and ended up as a two-line underlined fragment.
+     2. Tables and tab strips that scroll sideways gave no sign they scroll, so
+        the last tab looked chopped in half.
+     3. Stat cards collapsed to one per screen — four cards, four screens of
+        scrolling to read four numbers.
+     4. Checkboxes and small icon buttons were 22–30px, under a fingertip.
+     5. A full stop after an emphasised phrase could land on a line of its own.
+   ========================================================================== */
+.stage-where {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 12px 0 14px;
+}
+.stage-where .link-mini {
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+@media (max-width: 640px) {
+  /* 1 · chips, then the link on its own line rather than mid-sentence */
+  .stage-where {
+    gap: 6px;
+  }
+  .stage-where .link-mini {
+    flex: 1 0 100%;
+    margin-top: 2px;
+  }
+
+  /* 2 · a sideways strip says so: the last 24px fades instead of cutting a word */
+  .ac-tabs,
+  .ts-tabs,
+  .tabs.scroll-x,
+  .chip-row.scroll-x {
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 26px), transparent 100%);
+    mask-image: linear-gradient(to right, #000 calc(100% - 26px), transparent 100%);
+  }
+
+  /* 3 · four counts should not be four screens: a grid of stat cards is 2×2 */
+  .g4:has(> .kpi),
+  .grid.g4:has(> .kpi) {
+    grid-template-columns: 1fr 1fr;
+  }
+  .g4:has(> .kpi) > .kpi {
+    padding: 14px;
+  }
+  .g4:has(> .kpi) > .kpi .kpi-num {
+    font-size: 24px;
+  }
+
+  /* 4 · anything a thumb presses is at least 40px, and inputs stop zooming on
+         iOS by sitting at 16px */
+  input[type="checkbox"],
+  input[type="radio"] {
+    width: 24px;
+    height: 24px;
+    flex: 0 0 24px;
+  }
+  .band-go,
+  .fund-link {
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+  }
+  /* the logo is the way home, and the "change stage" link is a real control:
+     both get a thumb's height even though their text is one line */
+  .brand {
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+  }
+  .link-mini {
+    min-height: 36px;
+    display: inline-flex;
+    align-items: center;
+  }
+  .chip-btn {
+    min-height: 38px;
+  }
+  /* the console's search box: the field is the wrapper, but a 22px inner input
+     is what the thumb lands on when tapping the text itself */
+  .ac-search {
+    min-height: 44px;
+  }
+  .ac-search input {
+    min-height: 36px;
+  }
+  .sidebar b > a {
+    min-height: 40px;
+    display: inline-flex;
+    align-items: center;
+  }
+  .star-btn {
+    width: 40px;
+    height: 40px;
+  }
+  input.input,
+  select.input,
+  textarea.input {
+    font-size: 16px;
+  }
+
+  /* 5 · a two-pass line of buttons is a full-width stack when they are the page's
+         main actions, so the primary one is not a narrow pill next to a wide one */
+  .hero-cta .btn,
+  .cta-row .btn {
+    flex: 1 1 100%;
+    justify-content: center;
+  }
+
+  /* the homepage bands are `container section-sm`, which used to sit flush to
+     the glass; 24px on desktop, 16px here, the same as every other container */
+  .container.section-sm,
+  .container.section {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+
+  /* the signup role grid now holds one card; a lone half-width card looks like
+     a mistake, so it takes the row */
+  #suRoles .role-card:only-child {
+    grid-column: 1 / -1;
+  }
+
+  /* small print that was 8.5–9px: a chip on a phone is read at arm's length */
+  .chip.demo,
+  .chip.amber,
+  .brand small,
+  .pnav .brand small {
+    font-size: 10px;
+  }
+}
+.nowrap {
+  white-space: nowrap;
 }

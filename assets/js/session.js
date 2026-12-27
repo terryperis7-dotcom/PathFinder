@@ -255,6 +255,124 @@ function pfMove(id, to, o) {
 }
 
 /* ============================================================
+   Reading a session back from the database
+   ------------------------------------------------------------
+   Everything above this line moves a session *on this device*. Until v37 that
+   was the whole story: the row went to Postgres and was never read again, so two
+   real accounts on two phones never saw the same session. A learner's request
+   existed for the learner, and the tutor's Accept moved a number on the tutor's
+   own screen.
+   ============================================================ */
+let PF_BOARD_BUSY = false;
+
+/* one database row, in the shape the whole app already uses */
+function pfBoardRow(r) {
+  if (!r || !r.subject || !r.status || !r.learner_id) return null;
+  const slot = [r.slot_day, r.slot_time].filter(Boolean).join(" ");
+  return {
+    id: Number(r.id),
+    serverId: Number(r.id),
+    tutorId: r.tutor_id,
+    tutorName: r.tutor_name || "",
+    subject: r.subject,
+    slot: slot,
+    mode: r.mode || "",
+    note: r.note || "",
+    status: r.status,
+    minutes: Number(r.minutes) || 60,
+    ts: Date.parse(r.created_at) || Date.now(),
+    learner: r.learner_name || "Learner",
+    mine: !!(SESSION && r.learner_id === SESSION.id),
+    startedAt: r.started_at ? Date.parse(r.started_at) : null,
+    endedAt: r.ended_at ? Date.parse(r.ended_at) : null,
+    extraMinutes: Number(r.extra_minutes) || 0,
+    feeDue: r.fee_kes == null ? undefined : Number(r.fee_kes),
+    paidAt: r.paid_at ? Date.parse(r.paid_at) : null,
+    live: true
+  };
+}
+
+/* merge the board into the list the pages already render.
+   A local row that has a serverId *is* that row; a row with no serverId is a
+   request this device made and has not managed to send yet, so it is left
+   alone rather than duplicated. */
+function pfApplyBoard(rows) {
+  if (!SESSION || SESSION.demo) return 0;
+  S.bookings = S.bookings || [];
+  let changed = 0;
+  (rows || []).forEach((r) => {
+    const row = pfBoardRow(r);
+    if (!row) return;
+    const at = S.bookings.findIndex((b) => b && b.serverId && String(b.serverId) === String(row.serverId));
+    if (at === -1) {
+      const taken = S.bookings.some((b) => b && String(b.id) === String(row.id));
+      if (taken) row.id = Date.now() + Math.floor(Math.random() * 1000);
+      S.bookings.push(row);
+      changed++;
+      return;
+    }
+    const b = S.bookings[at];
+    ["status", "minutes", "startedAt", "endedAt", "extraMinutes", "feeDue", "paidAt", "learner", "tutorName", "slot", "note", "mode", "subject"].forEach(
+      (k) => {
+        if (row[k] !== undefined && b[k] !== row[k]) {
+          b[k] = row[k];
+          changed++;
+        }
+      }
+    );
+    b.serverId = row.serverId;
+    b.mine = row.mine;
+  });
+  return changed;
+}
+
+async function pfLiveRefresh() {
+  if (typeof sb === "undefined" || !sb.live() || !SESSION || SESSION.demo) return false;
+  if (PF_BOARD_BUSY) return false;
+  PF_BOARD_BUSY = true;
+  try {
+    const rows = await sessionBoardLoad();
+    const changed = pfApplyBoard(rows);
+    if (typeof pfChatReload === "function") await pfChatReload();
+    if (changed) {
+      save();
+      pfRepaintSessions();
+    }
+    return changed;
+  } catch (e) {
+    return false;
+  } finally {
+    PF_BOARD_BUSY = false;
+  }
+}
+
+/* repaint whichever list this page actually has, without inventing one */
+function pfRepaintSessions() {
+  if (document.querySelector(".modal-bg.on, .modal-bg.show")) return;
+  if (typeof renderMySessions === "function") renderMySessions();
+  if (typeof renderTspace === "function") renderTspace();
+  if (typeof pfSessionPageRepaint === "function") pfSessionPageRepaint();
+  if (typeof renderInbox === "function" && document.getElementById("inboxBox")) renderInbox();
+}
+
+/* A live page keeps itself in step: once when it opens, again whenever it comes
+   back to the foreground, and every half minute while it is visible. Thirty
+   seconds is a compromise — one cheap GET, and a tutor does not wait minutes to
+   see a request. */
+function pfLiveWatchStart() {
+  if (typeof sb === "undefined" || !sb.live() || !SESSION || SESSION.demo) return;
+  if (window.__pfLiveWatch) return;
+  window.__pfLiveWatch = true;
+  const tick = () => {
+    if (document.visibilityState === "hidden") return;
+    pfLiveRefresh();
+  };
+  setTimeout(tick, 800);
+  setInterval(tick, 30000);
+  document.addEventListener("visibilitychange", tick);
+}
+
+/* ============================================================
    The end of a session: sign it, or ask for the money back
    ------------------------------------------------------------
    A learner who pays and then finds the tutor was not teaching has no lever in
@@ -749,3 +867,6 @@ function acceptRequestModal(bk) {
       toast("Session confirmed — " + pick + " minutes agreed", "i-check");
     });
 }
+
+/* ---------- boot: a live page watches its own sessions ---------- */
+pfLiveWatchStart();

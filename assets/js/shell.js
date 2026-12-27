@@ -219,7 +219,7 @@ function go(view, params) {
    same notes on both sides, same sync call. */
 function pfRequestSession(o) {
   if (!SESSION || !o || !o.tutorId) return null;
-  const t = (PF_TUTORS || []).find((x) => x.id === o.tutorId);
+  const t = typeof findTutor === "function" ? findTutor(o.tutorId) : (PF_TUTORS || []).find((x) => x.id === o.tutorId);
   if (!t) return null;
   const subject = o.subject || t.subjects[0];
   const slot = o.slot || (t.slots[0] ? `${t.slots[0].d} ${t.slots[0].t}` : "Slot TBC");
@@ -320,9 +320,17 @@ function renderShell() {
   const demo =
     SESSION && SESSION.demo ? ' <span class="chip demo" style="font-size:9px;padding:1px 6px">DEMO</span>' : "";
 
+  /* "TSC tutor" is a badge, not a job title: it appears only once a reviewer has
+     recorded the TSC check on their record */
+  const tscOn = (() => {
+    const rec =
+      (typeof PF_LIVE_SELF_TUTOR !== "undefined" && PF_LIVE_SELF_TUTOR) ||
+      (SESSION && SESSION.tutorId && typeof findTutor === "function" ? findTutor(SESSION.tutorId) : null);
+    return !!(rec && rec.checks && rec.checks.tsc);
+  })();
   sideRole.innerHTML =
     role === "tutor"
-      ? `${ic("i-users")}<span><b style="font-size:12.5px">${esc(first)}</b> · TSC Tutor${demo}</span>`
+      ? `${ic("i-users")}<span><b style="font-size:12.5px">${esc(first)}</b> · ${tscOn ? "TSC tutor" : "Tutor"}${demo}</span>`
       : role === "admin"
         ? `${ic("i-shield")}<span><b style="font-size:12.5px">${esc(first)}</b> · Administrator${demo}</span>`
         : `${ic("i-cap")}<span><b style="font-size:12.5px">${esc(first)}</b> · ${esc(S.profile.stage || "KCSE Candidate")}${demo}</span>`;
@@ -336,7 +344,12 @@ function renderShell() {
   const openReports = S.reports.filter((r) => r.status === "open").length;
   let nav = "";
   if (role === "tutor") {
-    const t2 = PF_TUTORS.find((x) => x.id === SESSION.tutorId);
+    /* a real tutor's record is the row in tutor_profiles, not a sample */
+    const t2 =
+      (typeof PF_LIVE_SELF_TUTOR !== "undefined" && PF_LIVE_SELF_TUTOR) ||
+      (typeof findTutor === "function" ? findTutor(SESSION.tutorId) : null) ||
+      PF_TUTORS.find((x) => x.id === SESSION.tutorId) ||
+      null;
     const pending = t2 ? S.bookings.filter((b) => b.tutorId === t2.id && pfIs(b, "Requested")).length : 0;
     const logged = t2 ? S.bookings.filter((b) => b.tutorId === t2.id && pfIs(b, "Confirmed")).length : 0;
     const vc = t2 ? checksOf(t2).filter(Boolean).length : 0;
@@ -707,7 +720,8 @@ document.addEventListener("click", (e) => {
     }
     const mt = e.target.closest("[data-msg-tutor]");
     if (mt) {
-      const tu = PF_TUTORS.find((x) => x.id === mt.dataset.msgTutor);
+      const tu = findTutor(mt.dataset.msgTutor);
+      if (!tu) return;
       const ex = S.bookings.find((b) => b.tutorId === tu.id && b.mine);
       if (ex) openChat(ex.id, "learner");
       else {
@@ -718,7 +732,7 @@ document.addEventListener("click", (e) => {
     }
     const rep = e.target.closest("[data-report]");
     if (rep) {
-      const tu = PF_TUTORS.find((x) => x.id === rep.dataset.report);
+      const tu = findTutor(rep.dataset.report);
       if (tu) reportModal(tu.id);
     }
   }

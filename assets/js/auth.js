@@ -133,6 +133,9 @@ async function localSetPassword(email, pw) {
   return acc;
 }
 function signInDemo(role) {
+  /* a live deployment has no demo accounts, and this cannot create one */
+  if (typeof pfLiveDeploy === "function" && pfLiveDeploy())
+    return toast("The demo tours are only in the local build.", "i-info");
   const acc = ACCOUNTS.find((a) => a.demo && a.role === role);
   if (!acc) return;
   if (role === "tutor") seedDemoTutorData();

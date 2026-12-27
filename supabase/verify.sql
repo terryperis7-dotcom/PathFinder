@@ -237,6 +237,20 @@ with checks as (
     and exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
                 where n.nspname = 'public' and p.proname = 'lesson_sign' and p.prosecdef),
     'same migration'
+  union all
+  /* the role rules: signing up makes a learner, and only an admin can change that */
+  select
+    'roles · signing up can only create a learner',
+    exists (select 1 from public.v_self_serve_roles x where x.ok),
+    'run supabase/migrations/20261119110000_signup_creates_a_learner.sql'
+  union all
+  select
+    'roles · only an admin can change a role (pf_set_role)',
+    exists (
+      select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+      where n.nspname = 'public' and p.proname = 'pf_set_role' and p.prosecdef
+    ),
+    'run supabase/migrations/20261119110000_signup_creates_a_learner.sql'
 )
 select
   case when ok then 'ok' else 'MISSING' end as result,

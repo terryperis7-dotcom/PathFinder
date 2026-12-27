@@ -90,7 +90,7 @@ function inline(page) {
   );
 }
 
-function load(page, session, state) {
+function load(page, session, state, pre) {
   return new Promise((resolve) => {
     const errs = [];
     const vc = new VirtualConsole();
@@ -107,6 +107,9 @@ function load(page, session, state) {
       beforeParse(w) {
         w.localStorage.setItem("pf-session-v1", JSON.stringify(session));
         w.localStorage.setItem("pf-state-v1", JSON.stringify(state || {}));
+        /* a load can stub fetch before the scripts run, so a live page never
+           reaches the network inside a test */
+        if (typeof pre === "function") pre(w);
       }
     });
     const w = dom.window;
@@ -523,6 +526,248 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     const kept = JSON.stringify(st(w).msgs || {});
     check("safety: a phone number is refused", !/0712/.test(kept));
     check("safety: the attempt is logged", (st(w).safetyLog || []).length > 0);
+  }
+
+  /* ---------- v35: a learner cannot apply to become a tutor ---------- */
+  {
+    /* the empty directory: no "apply to teach" anywhere in it */
+    const { w } = await load("student/tutors.html", STUDENT, { tutors: [], tutTab: "find" });
+    const box = txt($("#tutorBox", w));
+    check("tutor-signup: the learner directory has no apply button", !$('[data-tut-tab="join"]', w));
+    check("tutor-signup: and no apply copy in the empty state", !/apply to teach|apply below/i.test(box), box.slice(0, 120));
+    check("tutor-signup: no application form is rendered", !$("#tjSubmit", w) && !$("#tjName", w));
+    /* an old ?tab=join link lands on the directory, it does not resurrect the form */
+    const old = await load("student/tutors.html", STUDENT, { tutors: [], tutTab: "join" });
+    check(
+      "tutor-signup: a stale tab=join falls back to the directory",
+      !$("#tjSubmit", old.w) && !!$("#tutorBox", old.w).textContent.trim(),
+      txt($("#tutorBox", old.w)).slice(0, 80)
+    );
+  }
+
+  {
+    /* the admin's half: the role is granted here, in Users & roles */
+    const { w } = await load("admin/users.html", ADMIN, SEED);
+    const makeTutor = $$('[data-adact^="role:"]', w).find((b) => /:tutor$/.test(b.dataset.adact));
+    check("tutor-role: an admin is offered Make tutor on a learner row", !!makeTutor);
+    if (makeTutor) {
+      click(w, makeTutor);
+      const body = txt($("#modalBox", w));
+      check("tutor-role: the confirm sheet names the change", /Make .* a tutor/i.test(body), body.slice(0, 120));
+      check(
+        "tutor-role: and says the role is not a badge",
+        /verif/i.test(body),
+        body.slice(0, 200)
+      );
+      const go = $$('[data-adact^="role-apply:"]', w).find((b) => /:tutor$/.test(b.dataset.adact));
+      check("tutor-role: the apply button is there", !!go);
+      if (go) {
+        click(w, go);
+        const id = makeTutor.dataset.adact.split(":")[1];
+        const acct = JSON.parse(w.localStorage.getItem("pf-accounts-v1") || "[]").find((a) => String(a.id) === String(id));
+        check("tutor-role: the account is now a tutor", acct && acct.role === "tutor", acct ? acct.role : "no account");
+        check(
+          "tutor-role: and the change is in the admin trail",
+          (st(w).adminLog || []).some((l) => /tutor/i.test((l.action || "") + (l.who || "") + (l.name || ""))),
+          JSON.stringify((st(w).adminLog || []).slice(0, 2))
+        );
+      }
+    }
+  }
+
+  /* ================= A REAL TUTOR'S OWN RECORD (v36) =================
+     The workspace used to invent a record for a signed-in tutor — subjects
+     "Mathematics", a 4.5 rating, KES 450 — and every edit stayed in this
+     browser, so a real tutor saw somebody else's numbers and a learner saw
+     nothing. These checks pin the live path: the row in tutor_profiles, an
+     honest prompt when there is no row, and writes that actually leave. */
+  const LIVE_TUT = {
+    id: "11111111-1111-4111-8111-111111111111",
+    name: "Achieng Otieno",
+    email: "achieng@real.ke",
+    role: "tutor",
+    county: "Kisumu",
+    token: "tok",
+    refresh: "ref",
+    demo: false
+  };
+  const ONB = { onboarding: { [LIVE_TUT.id]: { completed: true } } };
+  const TROW = {
+    id: "22222222-2222-4222-8222-222222222222",
+    profile_id: LIVE_TUT.id,
+    subjects: ["Chemistry", "Physics"],
+    area: "Kisumu",
+    mode: "both",
+    rate_kes: 800,
+    bio: "Chemistry and Physics, ten years in a classroom.",
+    check_tsc: true,
+    check_id: true,
+    check_conduct: false,
+    check_safe: false,
+    verified_at: null,
+    suspended: false
+  };
+  const reply =
+    (body) =>
+    () =>
+      Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(body) });
+  const tableOf = (u) => String(u).replace(/^.*\/rest\/v1\//, "").split("?")[0];
+
+  {
+    /* ---- a live tutor with no row: told so, and shown nothing invented ---- */
+    const { w } = await load("tutor/dashboard.html", LIVE_TUT, ONB, (win) => {
+      win.fetch = (u) => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve([]) });
+    });
+    const box = txt($("#tsBox", w));
+    check("live tutor: with no record the page says so", /tutor record is not created yet/i.test(box), box.slice(0, 120));
+    check("live tutor: and offers to create it", !!$("#tsMakeRecord", w));
+    check("live tutor: no invented subject is shown", !/Mathematics/.test(box), box.slice(0, 160));
+    check("live tutor: no invented rating is shown", !/4\.5|★/.test(box), box.slice(0, 160));
+    check(
+      "live tutor: the pending record carries no rating at all",
+      w.eval("JSON.stringify(currentTutor().rating)") === "null",
+      w.eval("JSON.stringify(currentTutor().rating)")
+    );
+    check("live tutor: nor any subject", w.eval("currentTutor().subjects.length") === 0);
+  }
+
+  {
+    /* ---- a live tutor with a row: their real numbers, nothing else ---- */
+    const { w } = await load("tutor/dashboard.html", LIVE_TUT, ONB, (win) => {
+      win.fetch = (u) =>
+        Promise.resolve({
+          ok: true,
+          status: 200,
+          json: () => Promise.resolve(tableOf(u) === "tutor_profiles" ? [TROW] : [])
+        });
+    });
+    const box = txt($("#tsBox", w));
+    check("live tutor: the dashboard shows the rate from the database", /800/.test(box), box.slice(0, 160));
+    check("live tutor: it does not show the old invented 450", !/KES 450/.test(box), box.slice(0, 200));
+    check("live tutor: the record in memory is the row", w.eval("PF_LIVE_SELF_TUTOR && PF_LIVE_SELF_TUTOR.id") === TROW.id);
+    check(
+      "live tutor: the session learns their tutor id",
+      w.eval("SESSION.tutorId") === TROW.id,
+      w.eval("SESSION.tutorId")
+    );
+    check("live tutor: their own subjects are used", w.eval("currentTutor().subjects.join(',')") === "Chemistry,Physics");
+    check("live tutor: two of four checks reads as pending", w.eval("currentTutor().verified") === false);
+    w.eval('S.tsTab = "me"; renderTspace()');
+    check(
+      "live tutor: My profile starts from the rate in the database",
+      ($("#meRate", w) || {}).value === "800",
+      ($("#meRate", w) || {}).value
+    );
+    check(
+      "live tutor: the bio in the row is the bio on the form",
+      ($("#meBio", w) || {}).value === TROW.bio,
+      ($("#meBio", w) || {}).value
+    );
+    check("live tutor: subjects in the row are pre-selected", $$("#meSubjects .on", w).length === 2, String($$("#meSubjects .on", w).length));
+    /* the label is a badge, not a job title: this row has the TSC check
+       recorded (check_tsc: true) and must say so, and only then */
+    check("live tutor: a recorded TSC check is named in the sidebar", /· TSC tutor/.test(txt($("#sideRole", w))), txt($("#sideRole", w)));
+  }
+
+  {
+    const noTsc = Object.assign({}, TROW, { check_tsc: false, check_id: false });
+    const { w } = await load("tutor/dashboard.html", LIVE_TUT, ONB, (win) => {
+      win.fetch = (u) =>
+        Promise.resolve({
+          ok: true,
+          status: 200,
+          json: () => Promise.resolve(tableOf(u) === "tutor_profiles" ? [noTsc] : [])
+        });
+    });
+    await wait(120);
+    check(
+      "live tutor: without the TSC check it just says Tutor",
+      /· Tutor/.test(txt($("#sideRole", w))) && !/TSC tutor/i.test(txt($("#sideRole", w))),
+      txt($("#sideRole", w))
+    );
+  }
+
+  {
+    /* ---- the mapping and the write body ---- */
+    const { w } = await load("tutor/dashboard.html", LIVE_TUT, ONB, (win) => {
+      win.fetch = () => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve([]) });
+    });
+    check(
+      "directory row: all four checks are what makes a tutor verified",
+      w.eval(
+        "pfTutorRecord({tutor_id:'x',subjects:['Art'],check_tsc:true,check_id:true,check_conduct:true,check_safe:false},{}).verified"
+      ) === false &&
+        w.eval(
+          "pfTutorRecord({tutor_id:'x',subjects:['Art'],check_tsc:true,check_id:true,check_conduct:true,check_safe:true},{}).verified"
+        ) === true
+    );
+    check(
+      "directory row: nothing is invented about a new tutor",
+      w.eval("JSON.stringify([pfTutorRecord({tutor_id:'x',subjects:[]},{name:'A'}).rating, pfTutorRecord({tutor_id:'x',subjects:[]},{name:'A'}).sessions])") ===
+        "[null,0]"
+    );
+    check(
+      "directory row: published slots become day/band pairs",
+      w.eval("JSON.stringify(pfTutorRecord({tutor_id:'x',subjects:[],slots:['Mon|4–6 PM']},{}).slots[0])") ===
+        JSON.stringify({ d: "Mon", t: "4–6 PM", key: "Mon|4–6 PM" })
+    );
+    check(
+      "the write body keeps the rate inside the interface's range",
+      w.eval("pfTutorSelfBody({rate:5000}).rate_kes") === 2500 && w.eval("pfTutorSelfBody({rate:100}).rate_kes") === 300
+    );
+    check(
+      "the write body cannot carry a verification column",
+      !("check_safe" in JSON.parse(w.eval('JSON.stringify(pfTutorSelfBody({subject:["x"],rate:800,check_safe:true,verified:true}))'))),
+      w.eval("JSON.stringify(pfTutorSelfBody({rate:800,check_safe:true,verified:true}))")
+    );
+  }
+
+  {
+    /* ---- a save reaches the row ---- */
+    const { w } = await load("tutor/dashboard.html", LIVE_TUT, ONB, (win) => {
+      win.__calls = [];
+      win.fetch = (u, o) => {
+        win.__calls.push({ u: String(u), m: (o && o.method) || "GET", b: (o && o.body) || "" });
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: () => Promise.resolve(tableOf(u) === "tutor_profiles" && (!o || o.method === "GET") ? [TROW] : [])
+        });
+      };
+    });
+    await w.eval("tutorSelfSave({rate: 1200, subjects: ['Chemistry']})");
+    const call = (w.__calls || []).find((c) => c.m === "PATCH" && /tutor_profiles/.test(c.u));
+    check("live tutor: saving writes the tutor_profiles row", !!call, JSON.stringify((w.__calls || []).map((c) => c.m + " " + tableOf(c.u))));
+    check(
+      "live tutor: the row gets the new rate",
+      !!call && JSON.parse(call.b).rate_kes === 1200,
+      call ? call.b : "no call"
+    );
+    check("live tutor: the patch is aimed at their own row", !!call && call.u.includes(TROW.id), call ? call.u : "");
+  }
+
+  {
+    /* ---- publishing a window reaches the availability table ---- */
+    const { w } = await load("tutor/schedule.html", LIVE_TUT, ONB, (win) => {
+      win.__calls = [];
+      win.fetch = (u, o) => {
+        win.__calls.push({ u: String(u), m: (o && o.method) || "GET", b: (o && o.body) || "" });
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: () => Promise.resolve(tableOf(u) === "tutor_profiles" && (!o || o.method === "GET") ? [TROW] : [])
+        });
+      };
+    });
+    await w.eval("pfAvailabilitySync(PF_LIVE_SELF_TUTOR.id, ['Mon|4–6 PM','Sat|8–10 AM'])");
+    const post = (w.__calls || []).find((c) => c.m === "POST" && /availability/.test(c.u));
+    check("live tutor: publishing a window reaches the server", !!post, JSON.stringify((w.__calls || []).map((c) => c.m + " " + tableOf(c.u))));
+    const rows = post ? JSON.parse(post.b) : [];
+    check(
+      "live tutor: the window is stored as day + band",
+      rows.length === 2 && rows[0].day === "Mon" && rows[0].band === "4–6 PM" && rows[0].open === true,
+      JSON.stringify(rows)
+    );
   }
 
   /* ---------- report ---------- */

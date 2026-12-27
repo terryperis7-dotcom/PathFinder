@@ -1,5 +1,13 @@
-/* /signup.html - account creation with role, county and DPA consent. */
-let suRole = new URLSearchParams(location.search).get("role") || "student";
+/* /signup.html - account creation with county and DPA consent.
+   ------------------------------------------------------------------
+   Sign-up creates a learner and nothing else. It used to offer three cards —
+   Student, Tutor, Admin — and pass the choice straight through to the database,
+   which meant anyone who could reach this page could make themselves an
+   administrator, and a learner could put themselves in the tutor directory with
+   one tap. Tutor is a reviewed role and admin is granted by an admin; neither is
+   something a person can pick for themselves. The `?role=` parameter is ignored
+   for the same reason: an old link is not a permission. */
+let suRole = "student";
 if ($("#suCounty"))
   $("#suCounty").innerHTML = COUNTIES.map((c) => `<option${c === "Nairobi" ? " selected" : ""}>${c}</option>`).join("");
 if ($("#suStage"))

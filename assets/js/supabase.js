@@ -157,8 +157,12 @@ const sb = {
     return rows && rows[0];
   }
 };
-function queueSync(t, rows) {
-  S.syncQueue.push({ table: t, rows, ts: Date.now() });
+function queueSync(t, rows, filter) {
+  /* `filter` turns the queued item into an update of one row. Without it every
+     move of a session was sent as an upsert with no id, which has nothing to
+     merge on — so a confirmed session was a *new row* in the database, once per
+     tap. That is fixed here and in bookingPush() below. */
+  S.syncQueue.push({ table: t, rows, filter: filter || null, ts: Date.now() });
   save();
 }
 /* Send queued rows in order. A row the server rejects for good (4xx other
@@ -172,6 +176,8 @@ async function flushSync() {
       if (it.table === "send_message") {
         const row = (it.rows && it.rows[0]) || {};
         await sb.sendMessage(row.booking_id, row.body);
+      } else if (it.filter) {
+        await sb.patch(it.table, it.filter, (it.rows && it.rows[0]) || {});
       } else {
         await sb.upsert(it.table, it.rows);
       }
@@ -183,14 +189,301 @@ async function flushSync() {
   }
 }
 
+/* ---------- the tutor directory, from the database ----------
+   `profiles` is private — a learner can read their own row and nothing else — so
+   the directory does not read it. It reads `tutor_directory`, the view in
+   schema.sql that carries exactly what a learner needs to choose somebody: a
+   name, a county, the subjects, the rate, and which of the four checks a
+   reviewer has recorded. No email, and demonstration rows are excluded inside
+   the view, so a real learner can never be shown a sample tutor.
+
+   This is also the bug it fixes: before the view existed, a tutor could be
+   created, granted the role, and still be invisible for ever, because there was
+   no readable path from a tutor row to a name. */
+const DIR_COLS =
+  "tutor_id,profile_id,name,county,area,subjects,mode,rate_kes,bio," +
+  "check_tsc,check_id,check_conduct,check_safe,verified,verified_at,slots,created_at";
+const SELF_COLS =
+  "id,profile_id,subjects,area,mode,rate_kes,bio," +
+  "check_tsc,check_id,check_conduct,check_safe,verified_at,suspended,created_at";
+
+/* one shape for a tutor record, whichever end of the wire it came from: the
+   public view (name + checks) or the tutor's own row (no name, no county —
+   those live on profiles) */
+function pfTutorRecord(x, extra) {
+  const k = Object.assign({ name: "", county: "" }, extra || {});
+  return {
+    id: x.tutor_id || x.id,
+    profileId: x.profile_id,
+    name: k.name,
+    subjects: x.subjects || [],
+    area: x.area || k.county || "",
+    county: k.county || "",
+    mode: x.mode || "both",
+    rate: x.rate_kes,
+    bio: x.bio || "",
+    /* a badge is a record a reviewer made, not a claim on a profile */
+    checks: {
+      tsc: !!x.check_tsc,
+      id: !!x.check_id,
+      conduct: !!x.check_conduct,
+      safe: !!x.check_safe
+    },
+    verified: !!(x.verified !== undefined ? x.verified : x.check_tsc && x.check_id && x.check_conduct && x.check_safe),
+    verifiedAt: x.verified_at || null,
+    suspended: !!x.suspended,
+    slots: (x.slots || []).map((s) => {
+      const [d, ...rest] = String(s).split("|");
+      return { d, t: rest.join("|"), key: s };
+    }),
+    /* nothing is invented about a new tutor: no rating, no session count */
+    rating: null,
+    sessions: 0,
+    live: true
+  };
+}
+
+async function tutorDirectoryLoad() {
+  const r = await fetch(
+    SUPABASE.url + "/rest/v1/tutor_directory?select=" + DIR_COLS + "&order=created_at.desc",
+    { headers: { apikey: SUPABASE.anonKey, Accept: "application/json" } }
+  );
+  if (!r.ok) {
+    const e = new Error("The directory could not be read (" + r.status + ")");
+    e.status = r.status;
+    throw e;
+  }
+  const rows = await r.json().catch(() => []);
+  PF_LIVE_TUTORS = (rows || []).map((x) => pfTutorRecord(x, { name: x.name, county: x.county }));
+  PF_LIVE_TUTORS.loadedAt = Date.now();
+  return PF_LIVE_TUTORS;
+}
+
+/* ---------- a session, written once and then kept in step ----------
+   The insert happens once. Every move after that is a PATCH of that row, so a
+   Confirmed session is one row with a new status — not a copy of itself. The
+   database's lifecycle trigger decides whether the move is legal, prices an
+   Ended session, stamps the timestamps and writes the trail; the browser only
+   asks. If the write fails for a reason that is not "the server is down", the
+   row is queued without the columns an older database may not have yet. */
+async function bookingPush(b) {
+  if (!b || !sb.live()) return false;
+  const row = SB_MAP.booking(b);
+  if (!row) return false;
+  const lean = () => {
+    const r = Object.assign({}, row);
+    delete r.fee_kes;
+    delete r.extra_minutes;
+    delete r.started_at;
+    delete r.ended_at;
+    return r;
+  };
+  try {
+    if (b.serverId) {
+      await sb.patch("bookings", "id=eq." + encodeURIComponent(b.serverId), row);
+      return true;
+    }
+    let out;
+    try {
+      out = await sb.call("POST", "bookings", row, "return=representation");
+    } catch (e) {
+      /* a database that has not run the lifecycle migration has no fee_kes */
+      if (e && (e.status === 400 || !e.status)) out = await sb.call("POST", "bookings", lean(), "return=representation");
+      else throw e;
+    }
+    const id = Array.isArray(out) && out[0] ? out[0].id : null;
+    if (id) {
+      /* the row's id becomes the booking's id everywhere: the lesson link, the
+         chat key and every data-attribute are that number, and the server has
+         to recognise it. Local ids were timestamps, which the server never had. */
+      const was = b.id;
+      b.serverId = id;
+      if (String(was) !== String(id)) {
+        b.id = id;
+        S.msgs = S.msgs || {};
+        if (S.msgs[was] && !S.msgs[id]) {
+          S.msgs[id] = S.msgs[was];
+          delete S.msgs[was];
+        }
+      }
+      if (typeof pfSessSync === "function" && typeof renderMySessions === "function") {
+        try {
+          renderMySessions();
+        } catch (e) {}
+      }
+    }
+    return !!id;
+  } catch (e) {
+    queueSync("bookings", [row], b.serverId ? "id=eq." + encodeURIComponent(b.serverId) : null);
+    return false;
+  }
+}
+
+/* ---------- reading a session back ----------
+   bookings is a table of ids and `profiles` is private, so neither side could
+   put a name on the other. session_board carries both names and is filtered to
+   the two participants (and an admin) inside the view. */
+const BOARD_COLS =
+  "id,learner_id,tutor_id,tutor_profile_id,subject,slot_day,slot_time,mode,note," +
+  "status,minutes,extra_minutes,started_at,ended_at,created_at,fee_kes,paid_at," +
+  "learner_name,tutor_name";
+
+async function sessionBoardLoad() {
+  try {
+    return (await sb.select("session_board?select=" + BOARD_COLS + "&order=created_at.desc")) || [];
+  } catch (e) {
+    /* an older database without the money columns still has the sessions */
+    const lean = BOARD_COLS.replace(",fee_kes,paid_at", "");
+    return (await sb.select("session_board?select=" + lean + "&order=created_at.desc")) || [];
+  }
+}
+
+async function sessionMessagesLoad(bookingId) {
+  if (!bookingId) return [];
+  const rows = await sb.select(
+    "session_messages?booking_id=eq." +
+      encodeURIComponent(bookingId) +
+      "&select=id,booking_id,sender_id,sender_name,from_learner,body,created_at&order=created_at.asc"
+  );
+  return rows || [];
+}
+
+/* ---------- a tutor's own record ----------
+   The other direction of the same bug. The workspace used to invent a record
+   for a signed-in tutor — subjects "Mathematics", rating 4.5, rate 450 — and
+   every edit went into localStorage, so a real tutor on a real deployment saw
+   somebody else's numbers and nothing they typed reached a learner. This reads
+   their actual row (RLS allows the owner to) and keeps a copy in memory. */
+let PF_LIVE_SELF_TUTOR = null;
+
+async function tutorSelfLoad() {
+  if (!SESSION || !SESSION.id) return null;
+  let rows = [];
+  try {
+    rows = await sb.select(
+      "tutor_profiles?profile_id=eq." + encodeURIComponent(SESSION.id) + "&select=" + SELF_COLS
+    );
+  } catch (e) {
+    return PF_LIVE_SELF_TUTOR;
+  }
+  const row = (rows || [])[0];
+  if (!row) {
+    PF_LIVE_SELF_TUTOR = null;
+    return null;
+  }
+  PF_LIVE_SELF_TUTOR = pfTutorRecord(row, { name: SESSION.name || "", county: SESSION.county || "" });
+  /* the sidebar's badge counts and the "TSC tutor" label are painted from this
+     record, so they are repainted the moment it lands */
+  if (typeof renderShell === "function") {
+    try {
+      renderShell();
+    } catch (e) {}
+  }
+  /* the rest of the app keys bookings, chat and evidence by tutor id */
+  if (SESSION.tutorId !== row.id) {
+    SESSION.tutorId = row.id;
+    try {
+      store.set("pf-session-v1", SESSION);
+    } catch (e) {}
+  }
+  return PF_LIVE_SELF_TUTOR;
+}
+
+/* what a tutor may write about themselves: never a check, never verified_at —
+   the guard trigger on tutor_profiles drops those columns anyway */
+function pfTutorSelfBody(patch) {
+  const b = {};
+  const p = patch || {};
+  if (Array.isArray(p.subjects)) b.subjects = p.subjects.slice(0, 12);
+  if (typeof p.area === "string") b.area = p.area.slice(0, 80) || null;
+  if (typeof p.bio === "string") b.bio = p.bio.slice(0, 400);
+  if (p.mode === "online" || p.mode === "inperson" || p.mode === "both") b.mode = p.mode;
+  const r = Math.round(Number(p.rate));
+  if (Number.isFinite(r) && r > 0) b.rate_kes = Math.min(2500, Math.max(300, r));
+  return b;
+}
+
+/* create-or-update the tutor's own row; returns the record, or null when the
+   account is not a tutor yet (the caller then shows the honest state) */
+async function tutorSelfSave(patch) {
+  if (!SESSION || !SESSION.id) return null;
+  const body = pfTutorSelfBody(patch);
+  const have = PF_LIVE_SELF_TUTOR;
+  try {
+    if (have) {
+      await sb.patch("tutor_profiles", "id=eq." + encodeURIComponent(have.id), body);
+    } else {
+      await sb.insert("tutor_profiles", Object.assign({ profile_id: SESSION.id }, body));
+    }
+  } catch (e) {
+    return { ok: false, error: e };
+  }
+  const rec = await tutorSelfLoad();
+  return { ok: true, tutor: rec };
+}
+
+/* the availability grid writes one row per published window */
+async function pfAvailabilitySync(tutorId, keys) {
+  if (!tutorId || !SESSION || !SESSION.token) return false;
+  const want = (keys || []).map((k) => {
+    const [day, ...rest] = String(k).split("|");
+    return { tutor_id: tutorId, day, band: rest.join("|"), open: true };
+  });
+  try {
+    const have = await sb.select(
+      "availability?tutor_id=eq." + encodeURIComponent(tutorId) + "&select=day,band,open"
+    );
+    const keep = new Set(want.map((w) => w.day + "|" + w.band));
+    for (const row of have || []) {
+      if (!keep.has(row.day + "|" + row.band) || !row.open)
+        await sb.call(
+          "DELETE",
+          "availability?tutor_id=eq." +
+            encodeURIComponent(tutorId) +
+            "&day=eq." +
+            encodeURIComponent(row.day) +
+            "&band=eq." +
+            encodeURIComponent(row.band)
+        );
+    }
+    const had = new Set((have || []).filter((r) => r.open).map((r) => r.day + "|" + r.band));
+    const add = want.filter((w) => !had.has(w.day + "|" + w.band));
+    if (add.length) await sb.upsert("availability", add);
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
 /* ---------- admin console: live data ----------
    Reads every profile (RLS lets only role = admin do that) and swaps the
    device-local account list for it. Nothing here is written to localStorage. */
 async function adminHydrate() {
   const rows = await sb.select(
-    "profiles?select=id,name,email,role,county,demo,suspended,created_at&order=created_at.desc"
+    "profiles?select=id,name,email,role,county,demo,suspended,created_at,stage&order=created_at.desc"
   );
-  ACCOUNTS = (rows || []).map((r) => ({ ...r, live: true }));
+  /* the tutor half: which of these people has a directory row, and how many of
+     the four checks a reviewer has recorded. Without this the console showed
+     "—" against every real tutor, because it was looking them up in the sample
+     list by name. */
+  const tutors = await sb
+    .select(
+      "tutor_profiles?select=id,profile_id,subjects,area,mode,rate_kes," +
+        "check_tsc,check_id,check_conduct,check_safe,suspended,verified_at"
+    )
+    .catch(() => []);
+  const byProfile = {};
+  (tutors || []).forEach((t) => (byProfile[t.profile_id] = t));
+  ACCOUNTS = (rows || []).map((r) => {
+    const t = byProfile[r.id];
+    return {
+      ...r,
+      live: true,
+      tutorId: t ? t.id : null,
+      tutorRow: t || null
+    };
+  });
+  PF_LIVE_ACCOUNTS = ACCOUNTS;
   return ACCOUNTS;
 }
 
@@ -281,6 +574,11 @@ const SB_MAP = {
 /* push(kind, payload) — queues one row for sync; silently no-ops in demo mode. */
 function push(kind, ...args) {
   if (!sb.live() || typeof SB_MAP[kind] !== "function") return false;
+  if (kind === "booking") {
+    /* one session, one row: insert once, then always patch that row */
+    bookingPush(args[0]);
+    return true;
+  }
   const row = SB_MAP[kind](...args);
   if (!row) return false;
   const table =

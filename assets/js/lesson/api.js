@@ -322,8 +322,16 @@ function apiErrorText(err) {
   if (code === "not_configured" && /supabase url/i.test(msg)) {
     return "This build has no Supabase project configured, so the lesson room cannot start. Set the URL and the publishable key.";
   }
+  if (code === "not_configured") {
+    /* the client names the situation, never the secret: the certificate lives
+       in the edge function's environment and nowhere else */
+    return "The room is not switched on yet: this Supabase project is missing the Agora App ID and App Certificate secrets. Add both under Project settings → Edge functions → Secrets, then open the lesson again.";
+  }
   if (err && err.status === 401) {
     return "You are not signed in on this device. Sign in, then open the lesson link again.";
+  }
+  if (err && (err.status === 404 || String(code) === "NOT_FOUND")) {
+    return "The video function has not been deployed on this project yet. Run: supabase functions deploy agora-token — then open the lesson link again.";
   }
   if (code === "not_member") {
     return "This lesson is not yours. Ask the person who sent the link to check the lesson, or sign in with the account that booked it.";

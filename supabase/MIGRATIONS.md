@@ -25,6 +25,62 @@ line per feature, `ok` or `MISSING`, with the file that fixes it:
 It is safe to run on any version, including one that has never been updated — it
 reports rather than fails.
 
+## 1b. The newest file, and why it matters
+
+`20261119110000_signup_creates_a_learner.sql` is the one that stops a person
+handing themselves a role. Sign-up now always creates a **learner**; `tutor` and
+`admin` are granted by an admin, in `admin/users.html` → **Make tutor** / **Make
+admin**. Without this file an old database still trusts whatever role a browser
+puts in the sign-up metadata, so run it (or Option A, which includes it).
+
+It changes one function — `handle_new_user()` — and re-creates `pf_set_role()`. No
+existing tutor or admin is demoted and no row is deleted.
+
+## 1c. The two files that make a tutor visible (v36)
+
+This is the fix for "I made a tutor account and my learner account cannot see it".
+**Neither works without these two files**, so an existing database needs them even
+if you change nothing else:
+
+| File | Why it matters |
+| --- | --- |
+| `20261119120000_tutor_directory.sql` | `profiles` is private (RLS: you may read your own row and nothing else), so the app had no readable path to a tutor's **name**. It creates the `tutor_directory` view — name, county, subjects, rate, the four checks, published slots — granted to `anon` and `authenticated`, with suspended and demo tutors excluded. The learner directory now reads this and nothing else. |
+| `20261119121000_tutor_rates_and_profile_writes.sql` | `rate_kes` was constrained to 350–600 while the interface offers 300–2500, so a tutor who saved 800/hr was rejected by the database and their details silently stayed behind. Widens the constraint to match the interface. |
+
+After running the first one, the check is one line:
+
+```sql
+select name, county, subjects, rate_kes, verified from public.tutor_directory;
+```
+
+Everyone who should be findable appears there. If someone is missing, the file ends
+with the four reasons and the query that tells you which one applies (role not
+`tutor`, `demo` true, `suspended` true, or no `tutor_profiles` row).
+
+## 1d. The file that makes a session a round trip (v37)
+
+`20261119121500_session_board.sql` adds two read-only views:
+
+| View | What it answers |
+| --- | --- |
+| `session_board` | every session you are in, with **both names** on it, plus the phase, the agreed minutes, the price the trigger derived and the timestamps |
+| `session_messages` | the chat on one booking, with the sender's name and side; blocked messages excluded |
+
+Both are filtered to the two participants (and an admin) **inside the view**, for
+the same reason the tutor directory exists: `profiles` is private, so a booking row
+carries two ids and neither side can put a name on the other.
+
+Before this file, a learner's request reached Postgres and was never read again —
+two real accounts on two phones never saw the same lesson. After it, the page
+reads the board on open, when the tab regains focus, and every 30 seconds.
+
+Check it with one query:
+
+```sql
+select id, subject, status, learner_name, tutor_name, created_at
+  from public.session_board order by created_at desc;
+```
+
 ## 2. Apply it — pick one
 
 ### Option A — re-run the schema (simplest, recommended)
@@ -50,6 +106,10 @@ supabase/migrations/20261119090400_lesson_room.sql
 supabase/migrations/20261119090500_lesson_settlement.sql
 supabase/migrations/20261119090700_admin_roles.sql
 supabase/migrations/20261119090800_session_refunds.sql
+supabase/migrations/20261119110000_signup_creates_a_learner.sql
+supabase/migrations/20261119120000_tutor_directory.sql            ← v36, needed for tutors to be visible
+supabase/migrations/20261119121000_tutor_rates_and_profile_writes.sql  ← v36, needed for tutor saves to stick
+supabase/migrations/20261119121500_session_board.sql              ← v37, sessions and chat read back
 ```
 
 `20261119090250_booking_status_values.sql` adds values to an enum. Postgres will

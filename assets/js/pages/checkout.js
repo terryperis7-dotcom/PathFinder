@@ -16,6 +16,24 @@ function renderCheckout() {
   const params = new URLSearchParams(location.search);
   const wantTutor = params.get("tutor") || params.get("t") || "";
   const list = activeTutors();
+  /* same rule as the directory: on a build with a backend, the list is read once
+     and the page waits for it rather than pretending nobody teaches here */
+  if (!list.length && typeof pfLiveDeploy === "function" && pfLiveDeploy() && !PF_LIVE_TUTORS.loadedAt) {
+    box.innerHTML = `<div class="empty"><b style="display:block;color:var(--pine3);font-family:var(--font-d)">Loading tutors…</b><p class="small">Reading the verified tutors from PathFinder.</p></div>`;
+    if (!PF_LIVE_TUTORS.loading) {
+      PF_LIVE_TUTORS.loading = true;
+      tutorDirectoryLoad()
+        .catch(() => {
+          PF_LIVE_TUTORS.error = true;
+        })
+        .then(() => {
+          PF_LIVE_TUTORS.loading = false;
+          PF_LIVE_TUTORS.loadedAt = PF_LIVE_TUTORS.loadedAt || Date.now();
+          renderCheckout();
+        });
+    }
+    return;
+  }
   if (!list.length) {
     box.innerHTML = `<div class="page-head"><div><span class="eyebrow">Booking · step 2 of 2</span>
         <h2 class="page-title">Safeguarded checkout</h2>

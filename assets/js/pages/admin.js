@@ -51,7 +51,14 @@ const adOpenReports = () => adReports().filter((r) => r.status === "open");
 const adResolved = () => adReports().filter((r) => r.status !== "open");
 const adSuspendedIds = () => Object.keys(S.suspended || {}).filter((k) => S.suspended[k]);
 const adSuspended = () => PF_TUTORS.filter((t) => (S.suspended || {})[t.id]);
-const adUnverified = () => PF_TUTORS.filter((t) => checksOf(t).filter(Boolean).length < 4);
+/* the tutors a reviewer has not finished with — from the database when the
+   console is live, from the samples when it is not */
+const adLiveTutorRows = () => (PF_LIVE_ACCOUNTS || []).filter((a) => a.tutorRow).map((a) => a.tutorRow);
+const adUnverified = () => {
+  const live = adLiveTutorRows();
+  if (live.length) return live.filter((t) => !(t.check_tsc && t.check_id && t.check_conduct && t.check_safe));
+  return PF_TUTORS.filter((t) => checksOf(t).filter(Boolean).length < 4);
+};
 const adHref = (pageKey) => PF_ROOT + (URLS[pageKey] || "admin/dashboard.html");
 const adTabCount = (k) => {
   if (k === "requests") return adPending().length;
@@ -415,8 +422,8 @@ function adDash() {
         <div class="ac-li"><span class="ac-dot amber">${ic("i-shield")}</span><div class="ac-mid"><b>Live verification</b><span>not built · ${thin} pending checks</span></div><a class="btn btn-ghost btn-sm" href="${adHref("admin-deployment")}">Inspect</a></div>
       </div>
       <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px">
-        <button class="btn btn-ghost btn-sm" data-adact="seed-request">${ic("i-spark", "sm")} Seed request</button>
-        <button class="btn btn-ghost btn-sm" data-adact="seed-report">${ic("i-flag", "sm")} Seed report</button>
+        ${adSeedBtn("seed-request", "Seed request")}
+        ${adSeedBtn("seed-report", "Seed report", "i-flag")}
         <a class="btn btn-ghost btn-sm" href="${adHref("admin-payments")}">${ic("i-coins", "sm")} Payments</a>
       </div>
     </div>
@@ -469,7 +476,7 @@ function adDash() {
 
 /* ---------- requests ---------- */
 function adRequestCard(b) {
-  const tutor = PF_TUTORS.find((t) => t.id === b.tutorId);
+  const tutor = (typeof findTutor === "function" ? findTutor(b.tutorId) : null) || PF_TUTORS.find((t) => t.id === b.tutorId);
   const shown = S.adReveal && S.adReveal[b.id];
   const contact = adContact(b);
   const phase = pfPhase(b);
@@ -511,7 +518,7 @@ function adRequests() {
   const sorted = all
     .filter((b) => f === "all" || pfPhase(b) === f)
     .filter((b) =>
-      adMatch([b.learner, b.subject, b.slot, b.mode, (PF_TUTORS.find((t) => t.id === b.tutorId) || {}).name].join(" "))
+      adMatch([b.learner, b.subject, b.slot, b.mode, pfTutorName(b.tutorId)].join(" "))
     )
     .sort((a, b) => (b.ts || 0) - (a.ts || 0));
   return `${adSection("requests")}
@@ -523,12 +530,22 @@ function adRequests() {
   </div>
   <div class="alert-violet" style="margin-bottom:12px">${ic("i-lock", "sm")} <b>Contact details are admin-only.</b> Approving a match confirms a time; it does not hand the learner's number to the tutor. Reveal logs the action for you, and nothing is copied into a tutor view.</div>
   ${adFilterBar("requests")}
-  ${sorted.length ? sorted.map(adRequestCard).join("") : adEmpty(adQ() || f !== "all" ? "Nothing matches that filter" : "No learning requests yet", adQ() || f !== "all" ? "Clear the search or pick another status to see the rest of the queue." : "When a learner requests a session it lands here first. You can seed a labelled sample to test the flow.", `<button class="btn btn-ghost btn-sm" style="margin-top:10px" data-adact="seed-request">${ic("i-spark", "sm")} Add DEMO request</button>`)}
+  ${sorted.length ? sorted.map(adRequestCard).join("") : adEmpty(adQ() || f !== "all" ? "Nothing matches that filter" : "No learning requests yet", adQ() || f !== "all" ? "Clear the search or pick another status to see the rest of the queue." : "When a learner requests a session it lands here first.")}
   <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px">
-    <button class="btn btn-ghost btn-sm" data-adact="seed-request">${ic("i-spark", "sm")} Add DEMO request</button>
+    ${adSeedBtn("seed-request", "Add DEMO request")}
     <button class="btn btn-ghost btn-sm" data-adact="export-requests">${ic("i-download", "sm")} Export PDF</button>
   </div>`;
 }
+
+/* ---------- sample rows are a local-build tool ----------
+   "Add DEMO request" writes a fake booking into this browser. On a real
+   deployment that is a fake row in a real queue, and an admin who clicks it has
+   polluted their own console. So the buttons only exist where the samples do. */
+const adCanSeed = () => !(typeof pfLiveDeploy === "function" && pfLiveDeploy());
+const adSeedBtn = (verb, label, icon) =>
+  adCanSeed()
+    ? `<button class="btn btn-ghost btn-sm" data-adact="${verb}">${ic(icon || "i-spark", "sm")} ${label}</button>`
+    : "";
 
 /* ---------- users ---------- */
 function adminsLeft() {
@@ -547,8 +564,13 @@ function adUsers() {
     list
       .map((a) => {
         const self = SESSION && SESSION.id === a.id;
-        const tutor = PF_TUTORS.find((t) => t.id === a.tutorId) || PF_TUTORS.find((t) => t.name === a.name);
-        const checks = tutor ? checksOf(tutor).filter(Boolean).length : 0;
+        /* live: the tutor row came from tutor_profiles with the account, so the
+           check count is the database's. Local demo: the sample by id or name. */
+        const tp = a.tutorRow || null;
+        const tutor = a.live ? null : PF_TUTORS.find((t) => t.id === a.tutorId) || PF_TUTORS.find((t) => t.name === a.name);
+        const liveChecks = tp ? [tp.check_tsc, tp.check_id, tp.check_conduct, tp.check_safe].filter(Boolean).length : 0;
+        const checks = tp ? liveChecks : tutor ? checksOf(tutor).filter(Boolean).length : 0;
+        const tutorRef = tp ? tp.id : tutor ? tutor.id : null;
         return `<tr>
       <td><div style="display:flex;gap:10px;align-items:center;min-width:0">
         <div class="avatar" style="width:36px;height:36px;flex-basis:36px;font-size:12px">${esc(initials(a.name))}</div>
@@ -557,13 +579,15 @@ function adUsers() {
       <td><span class="chip role-chip role-${esc(a.role)}" title="An admin can change this. Every change is logged with who made it.">${ic(a.role === "tutor" ? "i-shield" : a.role === "admin" ? "i-lock" : "i-users", "sm")} ${esc(a.role)}</span></td>
       <td class="small">${esc(a.county || "—")}</td>
       <td>${a.demo ? '<span class="chip demo">DEMO</span>' : a.suspended ? `<span class="chip red" title="Banned${adSuspensionLine(a.id) ? " " + adSuspensionLine(a.id) : ""}">suspended${adSuspensionLine(a.id) ? " · " + adSuspensionLine(a.id) : ""}</span>` : `<span class="chip green">${a.live ? "live" : "real"}</span>`}</td>
-      <td>${tutor ? `<span class="chip ${checks === 4 ? "green" : "amber"}" style="font-size:10.5px">${checks}/4 checks</span>` : '<span class="chip" style="font-size:10.5px">—</span>'}</td>
+      <td>${tp || tutor ? `<span class="chip ${checks === 4 ? "green" : "amber"}" style="font-size:10.5px">${checks}/4 checks</span>` : a.role === "tutor" && a.live ? '<span class="chip amber" style="font-size:10.5px" title="This account has the tutor role but no tutor record yet. Use Make tutor to create one.">no record</span>' : '<span class="chip" style="font-size:10.5px">—</span>'}</td>
       <td><div class="ac-acts">${
         self ? "" : `<button class="btn btn-ghost btn-sm" data-adact="reach:${esc(a.id)}" title="WhatsApp, email or an in-app thread">${ic("i-send", "sm")} Message</button>`
       }${
-        tutor
-          ? `<button class="btn btn-ghost btn-sm" data-adact="verify:${esc(tutor.id)}">${ic("i-shield", "sm")} Verify</button>`
-          : ""
+        tp
+          ? `<button class="btn btn-ghost btn-sm" data-adact="verify:${esc(tp.id)}">${ic("i-shield", "sm")} Verify</button>`
+          : tutor
+            ? `<button class="btn btn-ghost btn-sm" data-adact="verify:${esc(tutor.id)}">${ic("i-shield", "sm")} Verify</button>`
+            : ""
       }${
         /* one admin can make another; nobody can touch their own row, and the
            last admin cannot be removed — see adRoleConfirm below */
@@ -572,6 +596,14 @@ function adUsers() {
           : a.role === "admin"
             ? `<button class="btn btn-ghost btn-sm" data-adact="role:${esc(a.id)}:student" title="Take admin access away">${ic("i-unlock", "sm")} Remove admin</button>`
             : `<button class="btn btn-dark btn-sm" data-adact="role:${esc(a.id)}:admin" title="Give this account admin access">${ic("i-lock", "sm")} Make admin</button>`
+      }${
+        /* the tutor role is granted here and nowhere else: sign-up only ever
+           creates a learner, and there is no apply-to-teach form to abuse */
+        self || a.role === "admin"
+          ? ""
+          : a.role === "tutor"
+            ? `<button class="btn btn-ghost btn-sm" data-adact="role:${esc(a.id)}:student" title="Take the tutor role away">${ic("i-unlock", "sm")} Remove tutor</button>`
+            : `<button class="btn btn-ghost btn-sm" data-adact="role:${esc(a.id)}:tutor" title="Grant the tutor role, after the four checks">${ic("i-users", "sm")} Make tutor</button>`
       }${
         self
           ? '<span class="tiny muted">This is you</span>'
@@ -596,10 +628,11 @@ function adUsers() {
     <span class="chip" style="font-size:10.5px">${list.length} of ${ACCOUNTS.length} shown</span>
   </div>
   <div class="card" style="padding:8px 6px"><div class="table-scroll"><table class="tbl" style="min-width:760px"><thead><tr><th>User</th><th>Role</th><th>County</th><th>Status</th><th>Checks</th><th style="text-align:right">Actions</th></tr></thead><tbody>${rows}</tbody></table></div></div>
-  <div class="ac-note" style="margin-top:10px">${ic("i-lock", "sm")}<span><b>Admins can add admins.</b> <b>Make admin</b> on any row gives that person the whole console — every learner's data, tutor documents, payments and payouts. Three limits, so an account cannot be handed power by mistake: you cannot change your <b>own</b> role, the <b>last</b> admin cannot be removed, and every change is written into the trail with your name on it. A learner who wants to tutor still registers again in that role; this page only decides who runs the console.</span></div>
+  <div class="ac-note" style="margin-top:10px">${ic("i-lock", "sm")}<span><b>Admins can add admins.</b> <b>Make admin</b> on any row gives that person the whole console — every learner's data, tutor documents, payments and payouts. Three limits, so an account cannot be handed power by mistake: you cannot change your <b>own</b> role, the <b>last</b> admin cannot be removed, and every change is written into the trail with your name on it. A learner who should be tutoring is given the role here with <b>Make tutor</b>; this page decides who runs the console and who teaches, and it is the only place either can be granted.</span></div>
   ${
     S.tutorApp
-      ? `<div class="card" style="margin-top:14px"><h3 style="font-size:16px;margin-bottom:6px">Tutor application queue</h3>
+      ? `<div class="card" style="margin-top:14px"><h3 style="font-size:16px;margin-bottom:6px">Tutor application · recorded off-site</h3>
+    <p class="tiny muted" style="margin:0 0 4px">Applications reach the team by phone or email — there is no apply form on the site, and a learner cannot put themselves in the directory. Approving here records the decision; the role itself is granted in <b>Users &amp; roles → Make tutor</b>, and the four checks are recorded on Verification.</p>
     <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:10px 0">
       <div class="avatar" style="background:linear-gradient(135deg,#ff7a59,#ffb020)">${esc(initials(S.tutorApp.name))}</div>
       <div style="flex:1;min-width:180px"><b style="color:var(--pine3)">${esc(S.tutorApp.name)}</b><span class="tiny muted" style="display:block">${esc(S.tutorApp.subject)} · KES ${esc(S.tutorApp.rate)}/hr · ${esc(S.tutorApp.phone)}</span></div>
@@ -685,7 +718,7 @@ const targetOf = (r) =>
   adReportKind(r) === "learner" ? r.learner || r.targetName || "Learner" : r.tutor || r.targetName || "Tutor";
 function adReportCard(r) {
   const kind = adReportKind(r);
-  const tutor = PF_TUTORS.find((t) => t.id === r.tutorId);
+  const tutor = (typeof findTutor === "function" ? findTutor(r.tutorId) : null) || PF_TUTORS.find((t) => t.id === r.tutorId);
   const urgent = /phone|handle|instagram|whatsapp|money|deposit|photo|meet/i.test(
     (r.reason || "") + " " + (r.details || "")
   );
@@ -746,7 +779,7 @@ function adSafety() {
   ${adFilterBar("safety")}
   <div class="ac-grid two">
     <div>
-      ${open.length ? open.map(adReportCard).join("") : adEmpty(adQ() ? "Nothing matches that search" : "No open reports", "The learner directory is clean right now. Reports arrive here with reason, reference and risk flag.", `<button class="btn btn-ghost btn-sm" style="margin-top:10px" data-adact="seed-report">${ic("i-spark", "sm")} Add DEMO report</button>`)}
+      ${open.length ? open.map(adReportCard).join("") : adEmpty(adQ() ? "Nothing matches that search" : "No open reports", "The learner directory is clean right now. Reports arrive here with reason, reference and risk flag.", adSeedBtn("seed-report", "Add DEMO report"))}
       <h3 style="font-size:15px;margin:16px 0 8px">Resolved (${resolved.length})</h3>
       ${resolved.length ? resolved.map(adReportCard).join("") : `<div class="ac-empty"><b>Nothing resolved yet</b><p>Dismissed and suspended reports are kept for the audit trail.</p></div>`}
     </div>
@@ -2005,7 +2038,7 @@ function adSessions() {
   const rows = all
     .filter((b) => f === "all" || pfPhase(b) === f)
     .filter((b) =>
-      adMatch([b.learner, b.subject, b.slot, b.mode, (PF_TUTORS.find((t) => t.id === b.tutorId) || {}).name].join(" "))
+      adMatch([b.learner, b.subject, b.slot, b.mode, pfTutorName(b.tutorId)].join(" "))
     )
     .sort((a, b) => (b.ts || 0) - (a.ts || 0));
 
@@ -2018,7 +2051,7 @@ function adSessions() {
           ? list
               .map(
                 (b) => `<div class="diary-slot"><b>${esc((b.slot || "").split("·")[1] || "Time TBC")}</b>
-                <span>${esc(b.learner || "Learner")} · ${esc((PF_TUTORS.find((t) => t.id === b.tutorId) || {}).name || "Tutor")}</span>
+                <span>${esc(b.learner || "Learner")} · ${esc(pfTutorName(b.tutorId) || "Tutor")}</span>
                 <span class="tiny muted">${esc(b.subject || "")} · ${esc(b.mode || "Online")}</span></div>`
               )
               .join("")
@@ -2052,7 +2085,7 @@ function adSessions() {
               return `<tr>
                 <td class="tiny muted">${esc(adWhen(b.ts))}</td>
                 <td><b style="color:var(--pine3)">${esc(b.learner || "—")}</b>${b.demo ? ' <span class="chip demo">DEMO</span>' : ""}</td>
-                <td class="small">${esc((PF_TUTORS.find((t) => t.id === b.tutorId) || {}).name || "—")}</td>
+                <td class="small">${esc(pfTutorName(b.tutorId) || "—")}</td>
                 <td class="small">${esc(b.subject || "—")}</td>
                 <td class="small">${esc(b.slot || "—")}<br><span class="tiny muted">${esc(b.mode || "")}</span></td>
                 <td><span class="chip ${tone}" style="font-size:10.5px">${esc(st)}</span>${b.feeDue ? `<br><span class="tiny muted">KES ${esc(String(b.feeDue))}</span>` : ""}</td>
@@ -2077,7 +2110,7 @@ function adSessions() {
     }
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
       <button class="btn btn-ghost btn-sm" data-adact="export-sessions">${ic("i-download", "sm")} Export diary (PDF)</button>
-      <button class="btn btn-ghost btn-sm" data-adact="seed-request">${ic("i-spark", "sm")} Add DEMO request</button>
+      ${adSeedBtn("seed-request", "Add DEMO request")}
     </div>
   </div>`;
 }
@@ -2106,7 +2139,7 @@ function adRefundPanel() {
             .map((b) => {
               const left = b.refundDueAt ? Math.round((b.refundDueAt - Date.now()) / 3600000) : null;
               const ok = left !== null && left > 0;
-              const tutor = (PF_TUTORS.find((t) => t.id === b.tutorId) || {}).name || "Tutor";
+              const tutor = pfTutorName(b.tutorId) || "Tutor";
               const fee = b.feeDue || adFee(b);
               return `<div class="refund-row">
                 <div class="refund-main">
@@ -2586,6 +2619,50 @@ function openVerifyPanel(tid) {
     });
 }
 
+/* ---------- loading every account ----------
+   adminHydrate() reads profiles and tutor_profiles. It is retryable, and the
+   failure is kept in memory so a render never has to guess. */
+let AD_ATTEMPT = 0;
+function adHydrate() {
+  /* two reads can overlap (a reload pressed while the first is in flight). Only
+     the newest one may paint, or a stale failure would replace a good list. */
+  const mine = ++AD_ATTEMPT;
+  adLoading(true);
+  return adminHydrate()
+    .then(() => {
+      if (mine !== AD_ATTEMPT) return;
+      adLoading(false);
+      window.__adLiveError = null;
+      renderAdmin();
+    })
+    .catch((e) => {
+      if (mine !== AD_ATTEMPT) return;
+      adLoading(false);
+      window.__adLiveError = e || new Error("unknown");
+      renderAdmin();
+    });
+}
+let AD_LOADING = false;
+function adLoading(v) {
+  AD_LOADING = !!v;
+}
+function adLoadError() {
+  const e = window.__adLiveError || {};
+  const code = e.status ? "HTTP " + e.status : "network";
+  return `<div class="ac-sec"><div><h2>The account list could not be read</h2>
+    <p>Supabase refused the request (${esc(code)}). Nothing is being shown in place of the real list — three sample rows here would look like your users.</p></div></div>
+    <div class="card" style="padding:18px">
+      <p class="small" style="margin:0 0 10px"><b>What to check, in order:</b></p>
+      <ol class="small muted" style="margin:0 0 14px;padding-left:18px;line-height:1.8">
+        <li>Your account's <b>role</b> in <code>profiles</code> is <code>admin</code>. The console is the only reader, and the policy says admin.</li>
+        <li>The database has been brought up to date — run <code>supabase/verify.sql</code>, then <code>supabase/schema.sql</code>.</li>
+        <li>You are still signed in: a session older than an hour is refreshed once, then it fails.</li>
+      </ol>
+      <button class="btn btn-lime btn-sm" data-adact="reload-accounts">${ic("i-refresh", "sm")} Try again</button>
+      <a class="btn btn-ghost btn-sm" href="../signin.html" data-nav="signin" style="margin-left:6px">Sign in again</a>
+    </div>`;
+}
+
 /* ---------- render ---------- */
 function renderAdmin() {
   const box = $("#adBox");
@@ -2594,16 +2671,21 @@ function renderAdmin() {
     box.innerHTML = lockedHTML("admin");
     return;
   }
-  /* live: the list of accounts is the database's, fetched once per session */
+  /* ---------- the account list is the database's ----------
+     A signed-in admin on a real deployment must see every account in the
+     project, not the three this browser happens to know about. So: while the
+     read is in flight the console says it is loading; if the read fails it says
+     so, with the status code and a retry, and it does NOT quietly fall back to
+     this device's list — a console showing three rows without saying why is
+     worse than one showing an error. */
   if (sb.live() && !window.__adLive) {
     window.__adLive = true;
-    box.innerHTML = '<div class="ac-empty"><b>Loading live accounts…</b></div>';
-    adminHydrate()
-      .then(renderAdmin)
-      .catch(() => {
-        toast("Could not load accounts from Supabase — showing this device only.", "i-info");
-        renderAdmin();
-      });
+    adHydrate();
+    box.innerHTML = `<div class="ac-empty"><b>Loading every account from Supabase…</b><p>Reading profiles and tutor records.</p></div>`;
+    return;
+  }
+  if (window.__adLiveError) {
+    box.innerHTML = adHead() + adTabsHTML() + adLoadError();
     return;
   }
   const k = adTab();
@@ -2725,7 +2807,7 @@ function adSetBooking(id, status) {
     status === "Declined" ? "rose" : status === "Requested" ? "amber" : "green"
   );
   if (typeof addNote === "function") {
-    const tutor = PF_TUTORS.find((t) => t.id === b.tutorId);
+    const tutor = (typeof findTutor === "function" ? findTutor(b.tutorId) : null) || PF_TUTORS.find((t) => t.id === b.tutorId);
     const who = tutor ? tutor.name : "your tutor";
     addNote({
       to: "student",
@@ -2861,7 +2943,7 @@ function adExportSessions() {
   const rows = list.map((b) => [
     new Date(b.ts || Date.now()).toISOString().slice(0, 10),
     b.learner || "",
-    (PF_TUTORS.find((t) => t.id === b.tutorId) || {}).name || "",
+    pfTutorName(b.tutorId) || "",
     b.subject || "",
     b.slot || "",
     b.mode || "",
@@ -3005,6 +3087,7 @@ function adClick(e) {
   if (verb === "thread-new") return newThread();
   if (verb === "export-sessions") return adExportSessions();
   if (verb === "seed-request") return adSeedRequest();
+  if (verb === "seed-report" && !adCanSeed()) return toast("Sample data is only in the local build.", "i-info");
   if (verb === "seed-report") return adSeedReport();
   if (verb === "approve") return adSetBooking(a, "Confirmed");
   if (verb === "decline") return adSetBooking(a, "Declined");
@@ -3026,7 +3109,7 @@ function adClick(e) {
     delete S.suspended[a];
     save();
     renderAdmin();
-    adLog("Reinstated tutor", (PF_TUTORS.find((x) => x.id === a) || {}).name || a, "green");
+    adLog("Reinstated tutor", pfTutorName(a, String(a)), "green");
     if (typeof addNote === "function") {
       const t = PF_TUTORS.find((x) => x.id === a);
       addNote({
@@ -3092,6 +3175,12 @@ function adClick(e) {
       ],
       "pathfinder-accounts.csv"
     );
+  if (verb === "reload-accounts") {
+    window.__adLive = true;
+    window.__adLiveError = null;
+    adHydrate();
+    return;
+  }
   if (verb === "review-app") {
     if (S.tutorApp) {
       S.tutorApp.reviewed = true;
@@ -3109,7 +3198,7 @@ function adClick(e) {
   if (verb === "role") {
     const acct = ACCOUNTS.find((x) => String(x.id) === String(a));
     if (!acct) return;
-    const next = b === "admin" ? "admin" : "student";
+    const next = b === "admin" ? "admin" : b === "tutor" ? "tutor" : "student";
     const me = String((SESSION && SESSION.id) || "");
     if (String(acct.id) === me) {
       return toast("You cannot change your own role. Ask another admin.", "i-lock");
@@ -3118,38 +3207,62 @@ function adClick(e) {
       return toast("That is the only admin left — promote someone else first.", "i-lock");
     }
     const up = next === "admin";
+    const toTutor = next === "tutor";
+    const fromTutor = acct.role === "tutor";
+    const title = up
+      ? "Make " + esc(acct.name) + " an admin"
+      : toTutor
+        ? "Make " + esc(acct.name) + " a tutor"
+        : fromTutor
+          ? "Take the tutor role away from " + esc(acct.name)
+          : "Remove admin from " + esc(acct.name);
+    const blurb = up
+      ? "Full access to every learner's data, tutor documents, payments and payouts"
+      : toTutor
+        ? "They can be listed in the tutor directory. The four checks are recorded separately on the Verification page — a role is not a badge"
+        : fromTutor
+          ? "They keep their account; the tutor listing and the tutor workspace close"
+          : "They keep their account and their lessons; the console closes";
+    const note = toTutor
+      ? "Granting the role does not verify anybody: identity, TSC, conduct and safeguarding are recorded on the Verification page before a badge appears."
+      : up
+        ? "Recorded in the admin trail as you, now. Nobody can undo this but another admin — including you."
+        : "Recorded in the admin trail as you, now. You cannot remove the last admin.";
+    const btn = up ? "Make admin" : toTutor ? "Make tutor" : fromTutor ? "Remove tutor" : "Remove admin";
+    const ic2 = up ? "i-lock" : toTutor ? "i-users" : "i-unlock";
     openModal(`<div style="display:flex;align-items:center;gap:10px;margin-bottom:10px">
-        <span class="ac-dot ${up ? "green" : "rose"}">${ic(up ? "i-lock" : "i-unlock")}</span>
-        <div class="ac-mid"><b>${up ? "Make " + esc(acct.name) + " an admin" : "Remove admin from " + esc(acct.name)}</b><span style="display:block;font-size:12px;color:var(--muted)">${up ? "Full access to every learner's data, tutor documents, payments and payouts" : "They keep their account and their lessons; the console closes"}</span></div>
+        <span class="ac-dot ${up || toTutor ? "green" : "rose"}">${ic(ic2)}</span>
+        <div class="ac-mid"><b>${title}</b><span style="display:block;font-size:12px;color:var(--muted)">${blurb}</span></div>
       </div>
       <div class="pay-total" style="margin-top:10px">
         <div><span>Account</span><b>${esc(acct.email)}</b></div>
         <div><span>Role now</span><b>${esc(acct.role)}</b></div>
         <div class="strong"><span>Role after</span><b>${next}</b></div>
       </div>
-      <p class="tiny muted" style="margin:10px 0 4px">Recorded in the admin trail as you, now. ${up ? "Nobody can undo this but another admin — including you." : "You cannot remove the last admin."}</p>
+      <p class="tiny muted" style="margin:10px 0 4px">${note}</p>
       <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px">
         <button class="btn btn-ghost btn-sm" data-act="modal-close" type="button">Cancel</button>
-        <button class="btn ${up ? "btn-dark" : "btn-danger"} btn-sm" data-adact="role-apply:${esc(acct.id)}:${next}" type="button">${ic(up ? "i-lock" : "i-unlock", "sm")} ${up ? "Make admin" : "Remove admin"}</button>
+        <button class="btn ${up || toTutor ? "btn-dark" : "btn-danger"} btn-sm" data-adact="role-apply:${esc(acct.id)}:${next}" type="button">${ic(ic2, "sm")} ${btn}</button>
       </div>`);
     return;
   }
   if (verb === "role-apply") {
     const acct = ACCOUNTS.find((x) => String(x.id) === String(a));
     if (!acct) return;
-    const next = b === "admin" ? "admin" : "student";
+    const next = b === "admin" ? "admin" : b === "tutor" ? "tutor" : "student";
     const was = acct.role;
     const apply = () => {
       acct.role = next;
       if (!acct.live) saveAccounts();
       closeModal();
       renderAdmin();
-      adLog(
-        next === "admin" ? "Made an admin" : "Removed admin",
-        acct.name + " · " + was + " → " + next,
-        next === "admin" ? "green" : "rose"
+      const label = { admin: "Made an admin", tutor: "Made a tutor", student: was === "tutor" ? "Took the tutor role away" : "Removed admin" };
+      adLog(label[next] || "Changed a role", acct.name + " · " + was + " → " + next, next === "student" ? "rose" : "green");
+      toast(
+        acct.name +
+          (next === "admin" ? " is now an admin." : next === "tutor" ? " can now be listed as a tutor." : was === "tutor" ? " is a learner again." : " is no longer an admin."),
+        next === "tutor" ? "i-users" : "i-lock"
       );
-      toast(acct.name + (next === "admin" ? " is now an admin." : " is no longer an admin."), "i-lock");
     };
     if (!acct.live) return apply();
     /* live accounts go through the database: the same two guards, plus the
@@ -3160,7 +3273,18 @@ function adClick(e) {
       typeof sb.rpc === "function"
         ? sb.rpc("pf_set_role", { p_profile: acct.id, p_role: next })
         : sb.patch("profiles", "id=eq." + encodeURIComponent(acct.id), { role: next });
-    call.then(apply).catch(() => toast("The database refused that change.", "i-info"));
+    call
+      .then(() => {
+        apply();
+        /* the row pf_set_role() just created (or removed) carries the checks the
+           console shows, so re-read the accounts instead of leaving "no record"
+           on screen until the next page load */
+        if (typeof adminHydrate === "function")
+          return adminHydrate()
+            .then(() => renderAdmin())
+            .catch(() => null);
+      })
+      .catch(() => toast("The database refused that change.", "i-info"));
     return;
   }
   /* Ban and unban: the row stays, the door closes. A live account is suspended
@@ -3232,7 +3356,7 @@ function adClick(e) {
         ["Learner", "Tutor", "Focus", "Slot", "Mode", "Status", "Raised"],
         ...adBookings().map((x) => [
           x.learner || "",
-          PF_TUTORS.find((t) => t.id === x.tutorId)?.name || "",
+          pfTutorName(x.tutorId),
           x.subject || "",
           x.slot || "",
           x.mode || "",
@@ -3337,7 +3461,7 @@ function adFilterType(e) {
 function adResolveReport(id) {
   const r = adReports().find((x) => String(x.id) === String(id));
   if (!r) return;
-  const tutor = PF_TUTORS.find((t) => t.id === r.tutorId);
+  const tutor = (typeof findTutor === "function" ? findTutor(r.tutorId) : null) || PF_TUTORS.find((t) => t.id === r.tutorId);
   openModal(`<div style="display:flex;gap:12px;align-items:center;margin-bottom:8px"><span class="ac-dot ${"rose"}">${ic("i-flag")}</span>
       <div style="flex:1;min-width:0"><h3 style="font-size:18px">Resolve this report</h3><p class="tiny muted">${esc(r.tutor || (tutor ? tutor.name : "Tutor"))} · ${esc(r.reason || "Reported")}</p></div>
       <button class="modal-x" data-close>${ic("i-x")}</button></div><div class="divider"></div>
@@ -3469,7 +3593,7 @@ function adSuspensionLine(id) {
 }
 
 function adSuspendSheet(tutorId, reportId) {
-  const t = PF_TUTORS.find((x) => x.id === tutorId) || { name: tutorId, email: "", phone: "" };
+  const t = (typeof findTutor === "function" ? findTutor(tutorId) : null) || PF_TUTORS.find((x) => x.id === tutorId) || { name: tutorId, email: "", phone: "" };
   const acc = (ACCOUNTS || []).find((a) => a.tutorId === tutorId || a.id === tutorId);
   const email = (acc && acc.email) || t.email || "";
   let length = "7d";
@@ -3541,7 +3665,7 @@ function adSuspendApply(tutorId, reportId, opt, reason, sendEmail, email) {
   };
   const rep = adReports().find((r) => String(r.id) === String(reportId));
   if (rep) rep.status = "suspended";
-  const t = PF_TUTORS.find((x) => x.id === tutorId);
+  const t = (typeof findTutor === "function" ? findTutor(tutorId) : null) || PF_TUTORS.find((x) => x.id === tutorId);
   adLog("Suspended tutor · " + opt.label, (t ? t.name : tutorId) + (sendEmail && email ? " · email queued" : ""), "rose");
   if (typeof addNote === "function") {
     addNote({
@@ -3590,7 +3714,7 @@ function adSuspendApply(tutorId, reportId, opt, reason, sendEmail, email) {
    ============================================================ */
 function adReach(kind, id) {
   const acc = (ACCOUNTS || []).find((a) => String(a.id) === String(id));
-  const tutor = PF_TUTORS.find((x) => String(x.id) === String(id));
+  const tutor = (typeof findTutor === "function" ? findTutor(id) : null) || PF_TUTORS.find((x) => String(x.id) === String(id));
   const person = acc || (tutor ? { id: tutor.id, name: tutor.name, role: "tutor", email: tutor.email } : null);
   if (!person) return toast("That person has no contact record on this device.", "i-info", true);
   const phone = String(person.phone || (acc && acc.phone) || "").replace(/[^\d+]/g, "");

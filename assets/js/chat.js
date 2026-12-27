@@ -291,8 +291,53 @@ function pfChatPush(extra) {
   pfChatPaint();
   return entry;
 }
+/* The other half of the chat: the messages the other person actually sent.
+   Until v37 the thread only ever held what this device typed, so a real learner
+   and a real tutor could not have a conversation at all. session_messages
+   carries the body and the sender's side, filtered to the two participants. */
+async function pfChatReload() {
+  if (!PF_CHAT || PF_CHAT.kind !== "booking") return false;
+  if (typeof sb === "undefined" || !sb.live() || !SESSION || SESSION.demo) return false;
+  if (typeof sessionMessagesLoad !== "function") return false;
+  const ids = PF_CHAT.bids && PF_CHAT.bids.length ? PF_CHAT.bids : [PF_CHAT.bid];
+  let changed = false;
+  for (const bid of ids) {
+    let rows = [];
+    try {
+      rows = await sessionMessagesLoad(bid);
+    } catch (e) {
+      continue;
+    }
+    if (!rows.length) continue;
+    S.msgs = S.msgs || {};
+    const list = (S.msgs[bid] = S.msgs[bid] || []);
+    rows.forEach((r) => {
+      if (list.some((m) => m.sid === r.id)) return;
+      const from = r.from_learner ? (PF_CHAT.side === "tutor" ? "learner" : "me") : "tutor";
+      const ts = Date.parse(r.created_at) || Date.now();
+      const twin = list.find((m) => !m.sid && m.text === r.body && Math.abs((m.ts || 0) - ts) < 12e4);
+      if (twin) {
+        /* the row this device already drew is the same row the server kept */
+        twin.sid = r.id;
+        return;
+      }
+      list.push({ sid: r.id, from, text: r.body, ts, read: true });
+      changed = true;
+    });
+    list.sort((a, b) => (a.ts || 0) - (b.ts || 0));
+  }
+  if (changed) {
+    save();
+    if (typeof pfChatPaint === "function") pfChatPaint();
+  }
+  return changed;
+}
+
 function pfChatAutoReply() {
   if (!PF_CHAT || PF_CHAT.kind !== "booking") return;
+  /* A real deployment never answers on somebody's behalf. The canned reply is
+     demonstration behaviour and stays behind the demo account. */
+  if (typeof pfLiveDeploy === "function" && pfLiveDeploy() && !(SESSION && SESSION.demo)) return;
   const bid = PF_CHAT.bid;
   setTimeout(() => {
     if (!PF_CHAT || PF_CHAT.bid !== bid) return;
@@ -483,7 +528,14 @@ function pfChatHistoryHTML(bookings, current, side) {
 
 function openChat(bid, side, host) {
   const b = (S.bookings || []).find((x) => String(x.id) === String(bid));
-  const t = b && (PF_TUTORS || []).find((x) => x.id === b.tutorId);
+  /* a real tutor is not in the sample list: the directory is the only source of
+     tutor records, and the board carries the name, so a live thread opens even
+     before the directory has loaded */
+  const t =
+    b &&
+    ((typeof findTutor === "function" ? findTutor(b.tutorId) : null) ||
+      (PF_TUTORS || []).find((x) => x.id === b.tutorId) ||
+      (b.tutorName ? { id: b.tutorId, name: b.tutorName, subjects: [b.subject] } : null));
   if (!b || !t) return;
   const tutorSide = side === "tutor";
   /* every session with this one person, so the thread reads as one conversation
@@ -548,6 +600,8 @@ function openChat(bid, side, host) {
   }
   pfChatWire();
   pfChatPaint();
+  /* what the other person has said, from the database, once the thread is up */
+  if (typeof pfChatReload === "function") pfChatReload();
   const rep = $("[data-chat-report]");
   if (rep)
     rep.addEventListener("click", () => {
@@ -604,7 +658,7 @@ function openTeamThread(threadId, host) {
 /* Kept for the pages that already call reportModal(tutorId): the real work is
    in reportPersonModal(), which handles learner → tutor and tutor → learner. */
 function reportModal(tid) {
-  const t = PF_TUTORS.find((x) => x.id === tid);
+  const t = (typeof findTutor === "function" ? findTutor(tid) : null) || PF_TUTORS.find((x) => x.id === tid);
   if (!t) return;
   if (typeof reportPersonModal === "function") return reportPersonModal({ kind: "tutor", id: t.id, name: t.name });
   openModal(

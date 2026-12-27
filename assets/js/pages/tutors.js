@@ -3,9 +3,12 @@
 function renderTutors() {
   $$("#tutorTabs [data-tt]").forEach((b) => b.classList.toggle("on", b.dataset.tt === S.tutTab));
   const box = $("#tutorBox");
-  if (S.tutTab === "find") renderFind(box);
-  else if (S.tutTab === "sessions") renderSessions(box);
-  else renderJoin(box);
+  /* two views, both about finding a tutor: the directory and your own sessions.
+     There is no third tab, because a learner cannot apply to teach — that is a
+     reviewed role an admin grants (admin/users.html → Make tutor). */
+  if (S.tutTab !== "sessions") S.tutTab = "find";
+  if (S.tutTab === "sessions") renderSessions(box);
+  else renderFind(box);
   const n = S.bookings.filter((b) => b.mine).length;
   const sc = $("#sessCount");
   sc.style.display = n ? "inline-flex" : "none";
@@ -18,38 +21,73 @@ $("#tutorTabs").addEventListener("click", (e) => {
   save();
   renderTutors();
 });
+/* ---------- where the list comes from ----------
+   A build with a backend reads the real directory from `tutor_directory` (see
+   supabase.js). Until that fetch lands there is nothing honest to show, so the
+   page says it is loading rather than painting eight samples and swapping them
+   out a moment later. When it lands empty, the page says so and offers nothing
+   fake: no sample directory button, no "example tutor".
+   A local build with no backend keeps the samples, for the demo accounts only. */
+function pfDirectoryState() {
+  if (pfDemoDirectoryOn()) return "ready";
+  if (!pfLiveDeploy()) return "ready";
+  return PF_LIVE_TUTORS.loadedAt ? "ready" : "loading";
+}
+function pfDirectoryLoadThen() {
+  if (PF_LIVE_TUTORS.loading) return;
+  PF_LIVE_TUTORS.loading = true;
+  tutorDirectoryLoad()
+    .catch(() => {
+      PF_LIVE_TUTORS.error = true;
+      PF_LIVE_TUTORS.loadedAt = Date.now();
+    })
+    .then(() => {
+      PF_LIVE_TUTORS.loading = false;
+      renderTutors();
+    });
+}
 function renderFind(box) {
   const subj = S._tutorSubject || "";
-  const list0 = activeTutors();
-  if (!list0.length) {
-    /* a real account on a build with no real tutors yet: say so, rather than
-       dressing eight samples up as colleagues */
-    box.innerHTML = `<div class="alert-mock" style="margin-bottom:14px">${ic("i-shield", "sm")} <b>No verified tutors are listed yet.</b> PathFinder is in pilot: tutors appear here only after a reviewer has recorded their identity and teaching checks.</div>
-      <div class="empty">
-        ${ic("i-users")}
-        <b style="display:block;color:var(--pine3);font-family:var(--font-d);margin:6px 0">The directory is empty</b>
-        <p class="small" style="max-width:440px;margin:0 auto 16px">Nothing fake is going to appear here to fill the space. While the pilot fills up you can still use the career check, the tracker and the funding guide — and if you teach, you can apply below.</p>
-        <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap">
-          <button class="btn btn-lime" data-tut-tab="join">${ic("i-send", "sm")} Apply to teach</button>
-          <button class="btn btn-ghost" id="tutShowDemo">${ic("i-eye", "sm")} Show the sample directory (DEMO)</button>
-        </div>
-      </div>`;
-    const demoBtn = $("#tutShowDemo", box);
-    if (demoBtn)
-      demoBtn.addEventListener("click", () => {
-        pfSetDemoDirectory(true);
-        renderTutors();
-      });
-    $$("[data-tut-tab]", box).forEach((b) =>
-      b.addEventListener("click", () => {
-        S.tutTab = b.dataset.tutTab;
-        save();
-        renderTutors();
-      })
-    );
+  if (pfDirectoryState() === "loading") {
+    pfDirectoryLoadThen();
+    box.innerHTML = `<div class="empty"><span class="spin">${ic("i-refresh")}</span><b style="display:block;color:var(--pine3);font-family:var(--font-d);margin:6px 0">Loading the tutor directory…</b><p class="small">Reading the verified tutors from PathFinder.</p></div>`;
     return;
   }
-  box.innerHTML = `${pfDemoAccount() || !SESSION ? "" : `<div class="alert-violet" style="margin-bottom:12px">${ic("i-info", "sm")} <b>These are samples.</b> This directory is demonstration data, not real tutors — nothing here can take a real booking or a payment. <button class="link-mini" id="tutHideDemo">Hide</button></div>`}<div class="inst-tools" style="margin-top:0"><select class="input" id="tutSubj" style="width:auto;flex:0 1 230px"><option value="">All subjects</option>${[...new Set(list0.flatMap((t) => t.subjects))].map((s) => `<option${s === subj ? " selected" : ""}>${s}</option>`).join("")}</select><select class="input" id="tutMode" style="width:auto;flex:0 1 190px"><option value="">Online & in-person</option><option value="online">Online only</option><option value="inperson">In-person only</option></select><span class="chip" style="margin-left:auto">${ic("i-shield", "sm")} ${list0.length} verified pilot tutors</span></div>${subj ? `<div class="alert-violet" style="margin-bottom:14px">Showing tutors for <b>${esc(subj)}</b>. <button style="background:none;border:0;color:var(--pine);font-weight:700" id="clearSubj">Clear</button></div>` : ""}<div class="alert-green" style="margin-bottom:16px">${ic("i-shield", "sm")} <b>Learner-safe:</b> chat blocks phone numbers, socials and abuse; every tutor can be reported; admins can suspend instantly.</div><div class="grid g2" id="tutorList"></div>
+  const list0 = activeTutors();
+  if (!list0.length) {
+    /* nothing real to show, and nothing invented to fill the space */
+    const failed = PF_LIVE_TUTORS.error && !pfDemoDirectoryOn();
+    box.innerHTML = `<div class="alert-mock" style="margin-bottom:14px">${ic("i-shield", "sm")} <b>${
+      failed ? "The directory could not be reached." : "No tutors are listed yet."
+    }</b> ${
+      failed
+        ? "This is a connection problem on our side, not an empty directory. Try again in a moment."
+        : "Tutors appear here as soon as an account is granted the tutor role, and their name and checks are published."
+    }</div>
+      <div class="empty">
+        ${ic("i-users")}
+        <b style="display:block;color:var(--pine3);font-family:var(--font-d);margin:6px 0">${
+          failed ? "Directory unavailable" : "The directory is empty"
+        }</b>
+        <p class="small" style="max-width:440px;margin:0 auto 16px">Nothing fake is going to appear here to fill the space. While the list fills up you can still use the career check, the tracker and the funding guide.</p>
+        <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap">
+          ${
+            failed
+              ? `<button class="btn btn-lime" id="tutReload">${ic("i-refresh", "sm")} Try again</button>`
+              : ""
+          }
+        </div>
+      </div>`;
+    const again = $("#tutReload", box);
+    if (again)
+      again.addEventListener("click", () => {
+        PF_LIVE_TUTORS.loadedAt = 0;
+        PF_LIVE_TUTORS.error = false;
+        renderTutors();
+      });
+    return;
+  }
+  box.innerHTML = `${!pfDemoAccount() ? "" : `<div class="alert-violet" style="margin-bottom:12px">${ic("i-info", "sm")} <b>These are samples.</b> This directory is demonstration data, not real tutors — nothing here can take a real booking or a payment. <button class="link-mini" id="tutHideDemo">Hide</button></div>`}<div class="inst-tools" style="margin-top:0"><select class="input" id="tutSubj" style="width:auto;flex:0 1 230px"><option value="">All subjects</option>${[...new Set(list0.flatMap((t) => t.subjects))].map((s) => `<option${s === subj ? " selected" : ""}>${s}</option>`).join("")}</select><select class="input" id="tutMode" style="width:auto;flex:0 1 190px"><option value="">Online & in-person</option><option value="online">Online only</option><option value="inperson">In-person only</option></select><span class="chip" style="margin-left:auto">${ic("i-shield", "sm")} ${(() => { const v = list0.filter((t) => t.verified !== false).length; return v === list0.length ? `${v} verified tutor${v === 1 ? "" : "s"}` : `${v} verified · ${list0.length} listed`; })()}</span></div>${subj ? `<div class="alert-violet" style="margin-bottom:14px">Showing tutors for <b>${esc(subj)}</b>. <button style="background:none;border:0;color:var(--pine);font-weight:700" id="clearSubj">Clear</button></div>` : ""}<div class="alert-green" style="margin-bottom:16px">${ic("i-shield", "sm")} <b>Learner-safe:</b> chat blocks phone numbers, socials and abuse; every tutor can be reported; admins can suspend instantly.</div><div class="grid g2" id="tutorList"></div>
     <div class="grid g3" style="margin-top:18px" id="tutorSteps">
       ${[
         [
@@ -120,7 +158,19 @@ function renderFind(box) {
       ? list
           .map(
             (t) =>
-              `<div class="card tutor-card">${tutorAvatar(t)}<div class="tutor-head"><h3>${esc(t.name)} <span class="rate-tag">KES ${t.rate}/hr</span></h3><div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:7px">${vBadges(t)}</div><div class="prog-chips">${t.subjects.map((x) => `<span class="chip lime">${esc(x)}</span>`).join("")}</div><p class="small muted" style="margin-top:8px">${esc(t.bio)}</p><div class="tutor-stats"><span><span class="star">★</span> <b>${t.rating}</b></span><span><b>${t.sessions}</b> sessions</span><span>${ic("i-pin", "sm")} ${esc(t.area)}</span></div><div class="tutor-actions"><button class="btn btn-dark btn-sm" data-req="${t.id}">${ic("i-cal", "sm")} Request session</button><a class="btn btn-ghost btn-sm" href="${urlFor("checkout", { tutor: t.id })}">${ic("i-shield", "sm")} Safeguarded checkout</a><button class="btn btn-ghost btn-sm" data-msg-tutor="${t.id}">${ic("i-chat", "sm")} Message</button><button class="btn btn-ghost btn-sm" data-report="${t.id}" title="Report this tutor">${ic("i-flag", "sm")} Report</button></div></div></div>`
+              `<div class="card tutor-card">${tutorAvatar(t)}<div class="tutor-head"><h3>${esc(t.name)} <span class="rate-tag">KES ${t.rate}/hr</span></h3><div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:7px">${vBadges(t)}</div><div class="prog-chips">${(t.subjects || []).map((x) => `<span class="chip lime">${esc(x)}</span>`).join("")}</div><p class="small muted" style="margin-top:8px">${esc(t.bio || (t.live ? "This tutor has not written a description yet." : ""))}</p><div class="tutor-stats">${
+                t.rating == null
+                  ? `<span>${ic("i-spark", "sm")} New tutor</span>`
+                  : `<span><span class="star">★</span> <b>${t.rating}</b></span>`
+              }<span><b>${t.sessions || 0}</b> session${t.sessions === 1 ? "" : "s"}</span><span>${ic("i-pin", "sm")} ${esc(t.area || t.county || "—")}</span></div>${
+                t.verified === false
+                  ? `<div class="alert-mock" style="margin-top:10px;font-size:12.5px">${ic("i-clock", "sm")} <b>Waiting on verification.</b> Their ${checksOf(t).filter(Boolean).length} of 4 checks are recorded; they can be booked once a reviewer has completed all four.</div>`
+                  : ""
+              }<div class="tutor-actions">${
+                t.verified === false
+                  ? `<button class="btn btn-ghost btn-sm" disabled title="A reviewer has not finished the four checks">${ic("i-lock", "sm")} Awaiting verification</button>`
+                  : `<button class="btn btn-dark btn-sm" data-req="${t.id}">${ic("i-cal", "sm")} Request session</button><a class="btn btn-ghost btn-sm" href="${urlFor("checkout", { tutor: t.id })}">${ic("i-shield", "sm")} Safeguarded checkout</a>`
+              }<button class="btn btn-ghost btn-sm" data-msg-tutor="${t.id}">${ic("i-chat", "sm")} Message</button><button class="btn btn-ghost btn-sm" data-report="${t.id}" title="Report this tutor">${ic("i-flag", "sm")} Report</button></div></div></div>`
           )
           .join("")
       : `<div class="empty" style="grid-column:1/-1">${ic("i-users")}<b style="display:block;color:var(--pine3);font-family:var(--font-d)">No tutors match yet</b>Try all subjects.</div>`;
@@ -130,7 +180,7 @@ function renderFind(box) {
   apply();
 }
 function requestModal(tid) {
-  const t = PF_TUTORS.find((x) => x.id === tid);
+  const t = findTutor(tid);
   if (!t) return;
   const pref = S._tutorSubject && t.subjects.includes(S._tutorSubject) ? S._tutorSubject : t.subjects[0];
   openModal(
@@ -215,33 +265,13 @@ function renderSessions(box) {
      same buttons work on this page and on My sessions */
   if (typeof wireSessionBox === "function") wireSessionBox(box);
 }
-function renderJoin(box) {
-  const app = S.tutorApp;
-  const cl = [
-    ["i-shield", "TSC registration", "Verified against the TSC register"],
-    ["i-file", "National ID check", "Identity confirmed before learner contact"],
-    ["i-check", "Certificate of good conduct", "DCI-issued, under 12 months"],
-    ["i-users", "Safeguarding training", "Child-protection training completed"]
-  ];
-  box.innerHTML = `<div class="grid g2" style="align-items:start"><div class="card"><span class="eyebrow">Earn by teaching</span><h3 style="font-size:21px;margin:8px 0 6px">Join as a tutor</h3><p class="small muted" style="margin-bottom:16px">Fixed pilot rate, session logging — no payment in-app. Applications join a human review queue.</p>${app ? `<div class="alert-green" style="margin-bottom:14px"><b>Application received, ${esc(app.name.split(" ")[0])}.</b> An admin records every check before a badge shows.</div>` : ""}<label class="flab" for="tjName">Full name</label><input class="input" id="tjName" value="${app ? esc(app.name) : ""}" ${app ? "disabled" : ""}><label class="flab" for="tjPhone" style="margin-top:12px">Phone (WhatsApp)</label><input class="input" id="tjPhone" type="tel" value="${app ? esc(app.phone) : ""}" ${app ? "disabled" : ""}><label class="flab" for="tjSubj" style="margin-top:12px">Subject</label><select class="input" id="tjSubj" ${app ? "disabled" : ""}>${[...new Set(PF_TUTORS.flatMap((t) => t.subjects))].map((s) => `<option${app && app.subject === s ? " selected" : ""}>${s}</option>`).join("")}</select><label class="flab" for="tjRate" style="margin-top:12px">Rate (KES 350–600)</label><input class="input" id="tjRate" type="number" min="350" max="600" value="${app ? esc(app.rate) : "450"}" ${app ? "disabled" : ""}>${app ? "" : `<button class="btn btn-lime btn-block" id="tjSubmit" style="margin-top:18px">${ic("i-send", "sm")} Submit application</button>`}</div><div class="card"><span class="eyebrow">Verification checklist</span><h3 style="font-size:18px;margin:8px 0 4px">What reviewers check</h3>${cl.map(([i2, ttl, d], i) => `<div class="checkrow"><span class="ck ${app ? (i < 1 ? "done" : "wait") : ""}">${app && i < 1 ? "✓" : "…"}</span><div style="min-width:0;flex:1"><b style="font-size:14.5px;color:var(--pine3)">${ttl}</b><p class="tiny muted">${d}</p></div><span class="chip ${app ? (i < 1 ? "green" : "amber") : ""}">${app ? (i < 1 ? "Received" : "In review") : "Required"}</span></div>`).join("")}<div class="alert-mock" style="margin-top:14px">Review ~5 working days. Tutors appear once identity + TSC clear.</div></div></div>`;
-  if (!app)
-    $("#tjSubmit").addEventListener("click", () => {
-      const name = $("#tjName").value.trim(),
-        phone = $("#tjPhone").value.trim();
-      if (!name || !phone) {
-        toast("Add name and phone", "i-info");
-        return;
-      }
-      S.tutorApp = { name, phone, subject: $("#tjSubj").value, rate: $("#tjRate").value || 450, ts: Date.now() };
-      save();
-      renderTutors();
-      toast("Application submitted", "i-check");
-    });
-}
+/* There is no apply-to-teach page on the learner side. A learner who wants to
+   tutor is pointed at the team, and an admin grants the role after the same
+   verification every tutor goes through: identity, TSC, conduct, safeguarding. */
 
 /* ---------- page boot ---------- */
 const qp = new URLSearchParams(location.search);
 if (qp.get("subject")) S._tutorSubject = qp.get("subject");
-if (qp.get("tab")) S.tutTab = qp.get("tab");
+if (qp.get("tab") === "sessions") S.tutTab = "sessions";
 renderTutors();
 reveal();

@@ -30,6 +30,34 @@ Deno.test("secrets: whitespace is not a secret", () => {
   assertEquals(s.missing, ["AGORA_APP_CERTIFICATE"]);
 });
 
+Deno.test("secrets: a certificate saved under another name still counts", () => {
+  /* the dashboard, the CLI and the Agora console each label it differently, and
+     a function that insists on one label tells somebody who has just typed the
+     secret in that it is missing */
+  const s = agoraSecrets((k) =>
+    k === "AGORA_APPID" ? "abcdef0123" : k === "AGORA_PRIMARY_CERTIFICATE" ? "cert-value" : undefined
+  );
+  assertEquals(s.ok, true);
+  assertEquals(s.appId, "abcdef0123");
+  assertEquals(s.certificate, "cert-value");
+});
+
+Deno.test("secrets: the canonical names still win when both are set", () => {
+  const s = agoraSecrets((k) =>
+    k === "AGORA_APP_ID"
+      ? "canonical-id"
+      : k === "AGORA_APPID"
+        ? "other-id"
+        : k === "AGORA_APP_CERTIFICATE"
+          ? "canonical-cert"
+          : k === "AGORA_CERT"
+            ? "other-cert"
+            : undefined
+  );
+  assertEquals(s.appId, "canonical-id");
+  assertEquals(s.certificate, "canonical-cert");
+});
+
 Deno.test("uid: stable for the same person, different between people", () => {
   const a = "4d1c0a52-6a1f-4a9b-9c1e-3f0a2b7d8e11";
   const b = "9a7b3f10-2c4d-4e88-8a11-77c0de5a1b22";
