@@ -286,6 +286,15 @@ function open(options) {
 
 const settle = (w, ms) => new Promise((r) => setTimeout(r, ms || 200));
 const $ = (w, sel) => w.document.querySelector(sel);
+/* A device with no account now gets the sign-in card first; the demo room is a
+   button on it. Blocks that want the demo press that, the way a person would. */
+async function enterDemo(w, ms) {
+  const b = $(w, "#demoRoomBtn");
+  click(w, b);
+  await settle(w, ms || 300);
+  return !!b;
+}
+
 const click = (w, el) => el && el.dispatchEvent(new w.MouseEvent("click", { bubbles: true }));
 /* on this page a control can sit inside a screen that is currently hidden, so
    "visible" here means the control itself is not hidden */
@@ -350,11 +359,45 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
         tutorApp: { rate: 450 }
       }
     });
+    /* v39: a real lesson link on a device with no account does NOT open a room.
+       It used to open the demo room, which is what "the session is fake" looks
+       like from a phone: same screens, same camera, nobody else in it. */
     check(
-      "demo: no sign-in lands on the pre-join card, not a wall",
-      visible(w, "#lobbyScreen") && !visible(w, "#stateScreen"),
+      "no sign-in: a lesson link asks for an account instead of opening a room",
+      visible(w, "#stateScreen") && !visible(w, "#lobbyScreen") && /sign in/i.test(text(w, "#stateTitle")),
       text(w, "#stateTitle")
     );
+    check(
+      "no sign-in: it names the cause a phone actually has",
+      /whatsapp|messenger|never been signed in/i.test(text(w, "#stateText")),
+      text(w, "#stateText")
+    );
+    const retryFn = String(($(w, "#stateRetry") || {}).onclick || "");
+    check(
+      "no sign-in: the way forward is a sign-in that comes back to this link",
+      /signin\.html\?next=/.test(retryFn) && /lesson\/index\.html/.test(w.location.pathname + w.location.search),
+      retryFn + " · " + w.location.pathname + w.location.search
+    );
+    check("no sign-in: and the button says so", /sign in and come back/i.test(text(w, "#stateRetry")), text(w, "#stateRetry"));
+    check("no sign-in: no token is asked for", fetches(w, "agora-token").length === 0);
+    check("no sign-in: no camera is opened behind the card", w.__tracks.length === 0, String(w.__tracks.length));
+
+    /* the demo is still there — as a choice that says what it is */
+    check(
+      "no sign-in: the demo is offered, by name",
+      /demo room/i.test(text(w, "#stateExtra")),
+      text(w, "#stateExtra")
+    );
+    check(
+      "no sign-in: and it says nobody else is in it",
+      /nobody else is in it/i.test(text(w, "#stateExtra")),
+      text(w, "#stateExtra")
+    );
+    const demoBtn = $(w, "#demoRoomBtn");
+    check("no sign-in: the demo has its own button", Boolean(demoBtn));
+    click(w, demoBtn);
+    await settle(w, 300);
+    check("demo: the choice opens the pre-join card", visible(w, "#lobbyScreen") && !visible(w, "#stateScreen"));
     check(
       "demo: there is no role chooser to get wrong",
       !$(w, "[data-demo-role]") && !/join this lesson without signing in/i.test(w.document.body.textContent || "")
@@ -784,9 +827,10 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
       if (
         /AGORA_APP_CERTIFICATE/.test(text) &&
         !rel.startsWith("supabase/") &&
-        rel !== "docs/LESSON.md" &&
-        rel !== "docs/SECURITY.md" &&
-        rel !== "docs/GO-LIVE.md" &&
+        /* the name of a secret is not the secret: the docs have to be able to
+           say which variable to set. What must never appear is a value — the
+           two checks below are the ones that catch that. */
+        !rel.startsWith("docs/") &&
         rel !== "tests/lesson.test.js"
       )
         leaks.push(rel + " reads AGORA_APP_CERTIFICATE");
@@ -1011,6 +1055,7 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
       },
       url: "http://localhost/lesson/index.html?b=" + BOOKING + "&as=tutor"
     });
+    await enterDemo(w);
     check(
       "group: the tutor's link opens as the tutor",
       /you are the tutor/i.test(text(w, "#lobbyRole")),
@@ -1090,6 +1135,7 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
       }
     });
 
+    await enterDemo(w);
     /* the lobby's own buttons: they were on screen and did nothing */
     const micBtn = $(w, "#selfMicBtn");
     const camBtn = $(w, "#selfCamBtn");
@@ -1206,6 +1252,19 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
       toastText
     );
     check("invite: no request went anywhere", fetches(w, "invite").length === 0 && fetches(w, "lesson_").length === 0);
+    /* a browser that refuses the clipboard must still leave the person with the
+       link in their hand — this one writes it into the chat panel */
+    const chatText = text(w, "#chatList");
+    check(
+      "invite: when copying is blocked, the link itself is on screen",
+      /lesson\/index\.html\?b=/.test(chatText),
+      chatText.slice(-160)
+    );
+    check(
+      "invite: and the room was not left to say so",
+      !visible(w, "#stateScreen"),
+      text(w, "#stateTitle")
+    );
 
     /* the chat panel: a drawer that opens and closes */
     const panelBtn = $(w, "#ctlPanel");

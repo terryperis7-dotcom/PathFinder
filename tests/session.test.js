@@ -145,6 +145,39 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     );
   }
 
+  /* ---------- v39: the call link carries the row's id, not the device's ----
+     A booking made on this phone has a local id and, once written, a `serverId`.
+     The room only knows the second one. The learner's own "Join the call" used
+     the first, so it opened a lesson that did not exist and the tutor waited in
+     a room on their own — the reason two people "could not see each other". */
+  {
+    const b = booking({ serverId: 7 });
+    const { w, errs } = await load("student/sessions.html", STUDENT, { bookings: [b], msgs: {} });
+    const door = $(w, `[data-session="${b.id}"] a[href*="lesson/index.html"]`);
+    check("call link: the door is on the card", Boolean(door), door ? door.getAttribute("href") : "no link");
+    check(
+      "call link: it points at the database row, not the local id",
+      door && /[?&]b=7(&|$)/.test(door.getAttribute("href")),
+      door ? door.getAttribute("href") : "no link"
+    );
+    check(
+      "call link: the local id is not in it anywhere",
+      door && !new RegExp("b=" + b.id).test(door.getAttribute("href")),
+      door ? door.getAttribute("href") : "no link"
+    );
+    check("call link: no page error", errs.length === 0, errs.slice(0, 2).join(" | "));
+
+    /* a booking that was never written still opens its own room rather than none */
+    const local = booking({});
+    const { w: w2 } = await load("student/sessions.html", STUDENT, { bookings: [local], msgs: {} });
+    const door2 = $(w2, `[data-session="${local.id}"] a[href*="lesson/index.html"]`);
+    check(
+      "call link: an unsynced booking falls back to its own id",
+      door2 && new RegExp("b=" + local.id).test(door2.getAttribute("href")),
+      door2 ? door2.getAttribute("href") : "no link"
+    );
+  }
+
   /* ---------- My sessions: one door, and it is the call ---------- */
   {
     const b = booking();

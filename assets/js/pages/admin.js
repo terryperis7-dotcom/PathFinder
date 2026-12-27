@@ -589,26 +589,21 @@ function adUsers() {
             ? `<button class="btn btn-ghost btn-sm" data-adact="verify:${esc(tutor.id)}">${ic("i-shield", "sm")} Verify</button>`
             : ""
       }${
-        /* one admin can make another; nobody can touch their own row, and the
-           last admin cannot be removed — see adRoleConfirm below */
+        /* one admin can make another an admin, and take it back; nobody can
+           touch their own row and the last admin cannot be removed. That is the
+           only role this console still changes. */
         self
           ? ""
           : a.role === "admin"
             ? `<button class="btn btn-ghost btn-sm" data-adact="role:${esc(a.id)}:student" title="Take admin access away">${ic("i-unlock", "sm")} Remove admin</button>`
             : `<button class="btn btn-dark btn-sm" data-adact="role:${esc(a.id)}:admin" title="Give this account admin access">${ic("i-lock", "sm")} Make admin</button>`
       }${
-        /* the tutor role is granted here and nowhere else: sign-up only ever
-           creates a learner, and there is no apply-to-teach form to abuse */
-        self || a.role === "admin"
-          ? ""
-          : a.role === "tutor"
-            ? `<button class="btn btn-ghost btn-sm" data-adact="role:${esc(a.id)}:student" title="Take the tutor role away">${ic("i-unlock", "sm")} Remove tutor</button>`
-            : `<button class="btn btn-ghost btn-sm" data-adact="role:${esc(a.id)}:tutor" title="Grant the tutor role, after the four checks">${ic("i-users", "sm")} Make tutor</button>`
-      }${
+        /* No tutor button, on purpose. An account is a tutor because its owner
+           signed up to teach — the console does not hand that role out and
+           cannot take it back. What it can do is close the door: Delete. */
         self
           ? '<span class="tiny muted">This is you</span>'
-          : `<button class="btn btn-sm ${a.suspended ? "btn-ghost" : "act-ban"}" data-adact="ban:${esc(a.id)}" aria-pressed="${a.suspended ? "true" : "false"}">${ic(a.suspended ? "i-check" : "i-x", "sm")} ${a.suspended ? "Unban" : "Ban"}</button>` +
-            (a.live ? "" : `<button class="btn btn-ghost btn-sm" data-adact="del:${esc(a.id)}">Remove</button>`)
+          : `<button class="btn btn-sm act-ban" data-adact="ban:${esc(a.id)}" title="Delete this account — it cannot be undone">${ic("i-x", "sm")} Delete</button>`
       }</div></td>
     </tr>`;
       })
@@ -3196,9 +3191,17 @@ function adClick(e) {
      never your own account, never the last admin, and every change is written
      down with the name of whoever did it. */
   if (verb === "role") {
+    /* Admin access is the one thing this screen still changes. Tutor and learner
+       are not roles an administrator assigns: a tutor account exists because its
+       owner signed up to teach, and a learner account because its owner signed
+       up to learn. pf_set_role() refuses anything else, so this is a mirror of
+       the database, not a rule of its own. */
     const acct = ACCOUNTS.find((x) => String(x.id) === String(a));
     if (!acct) return;
-    const next = b === "admin" ? "admin" : b === "tutor" ? "tutor" : "student";
+    if (acct.role === "tutor") {
+      return toast("A tutor account stays a tutor account — delete it if it must stop working.", "i-lock");
+    }
+    const next = b === "admin" ? "admin" : "student";
     const me = String((SESSION && SESSION.id) || "");
     if (String(acct.id) === me) {
       return toast("You cannot change your own role. Ask another admin.", "i-lock");
@@ -3207,31 +3210,17 @@ function adClick(e) {
       return toast("That is the only admin left — promote someone else first.", "i-lock");
     }
     const up = next === "admin";
-    const toTutor = next === "tutor";
-    const fromTutor = acct.role === "tutor";
-    const title = up
-      ? "Make " + esc(acct.name) + " an admin"
-      : toTutor
-        ? "Make " + esc(acct.name) + " a tutor"
-        : fromTutor
-          ? "Take the tutor role away from " + esc(acct.name)
-          : "Remove admin from " + esc(acct.name);
+    const title = up ? "Give " + esc(acct.name) + " admin access" : "Take admin access away from " + esc(acct.name);
     const blurb = up
       ? "Full access to every learner's data, tutor documents, payments and payouts"
-      : toTutor
-        ? "They can be listed in the tutor directory. The four checks are recorded separately on the Verification page — a role is not a badge"
-        : fromTutor
-          ? "They keep their account; the tutor listing and the tutor workspace close"
-          : "They keep their account and their lessons; the console closes";
-    const note = toTutor
-      ? "Granting the role does not verify anybody: identity, TSC, conduct and safeguarding are recorded on the Verification page before a badge appears."
-      : up
-        ? "Recorded in the admin trail as you, now. Nobody can undo this but another admin — including you."
-        : "Recorded in the admin trail as you, now. You cannot remove the last admin.";
-    const btn = up ? "Make admin" : toTutor ? "Make tutor" : fromTutor ? "Remove tutor" : "Remove admin";
-    const ic2 = up ? "i-lock" : toTutor ? "i-users" : "i-unlock";
+      : "They keep their account and their lessons; only the console closes";
+    const note = up
+      ? "Recorded in the admin trail as you, now. Nobody can undo this but another admin — including you."
+      : "Recorded in the admin trail as you, now. You cannot remove the last admin.";
+    const btn = up ? "Make admin" : "Remove admin";
+    const ic2 = up ? "i-lock" : "i-unlock";
     openModal(`<div style="display:flex;align-items:center;gap:10px;margin-bottom:10px">
-        <span class="ac-dot ${up || toTutor ? "green" : "rose"}">${ic(ic2)}</span>
+        <span class="ac-dot ${up ? "green" : "rose"}">${ic(ic2)}</span>
         <div class="ac-mid"><b>${title}</b><span style="display:block;font-size:12px;color:var(--muted)">${blurb}</span></div>
       </div>
       <div class="pay-total" style="margin-top:10px">
@@ -3242,33 +3231,28 @@ function adClick(e) {
       <p class="tiny muted" style="margin:10px 0 4px">${note}</p>
       <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px">
         <button class="btn btn-ghost btn-sm" data-act="modal-close" type="button">Cancel</button>
-        <button class="btn ${up || toTutor ? "btn-dark" : "btn-danger"} btn-sm" data-adact="role-apply:${esc(acct.id)}:${next}" type="button">${ic(ic2, "sm")} ${btn}</button>
+        <button class="btn ${up ? "btn-dark" : "btn-danger"} btn-sm" data-adact="role-apply:${esc(acct.id)}:${next}" type="button">${ic(ic2, "sm")} ${btn}</button>
       </div>`);
     return;
   }
   if (verb === "role-apply") {
     const acct = ACCOUNTS.find((x) => String(x.id) === String(a));
     if (!acct) return;
-    const next = b === "admin" ? "admin" : b === "tutor" ? "tutor" : "student";
+    if (acct.role === "tutor")
+      return toast("A tutor account stays a tutor account — delete it if it must stop working.", "i-lock");
+    const next = b === "admin" ? "admin" : "student";
     const was = acct.role;
     const apply = () => {
       acct.role = next;
       if (!acct.live) saveAccounts();
       closeModal();
       renderAdmin();
-      const label = { admin: "Made an admin", tutor: "Made a tutor", student: was === "tutor" ? "Took the tutor role away" : "Removed admin" };
-      adLog(label[next] || "Changed a role", acct.name + " · " + was + " → " + next, next === "student" ? "rose" : "green");
-      toast(
-        acct.name +
-          (next === "admin" ? " is now an admin." : next === "tutor" ? " can now be listed as a tutor." : was === "tutor" ? " is a learner again." : " is no longer an admin."),
-        next === "tutor" ? "i-users" : "i-lock"
-      );
+      adLog(was === "admin" ? "Removed admin" : "Made an admin", acct.name + " · " + was + " → " + next, next === "student" ? "rose" : "green");
+      toast(acct.name + (next === "admin" ? " is now an admin." : " is no longer an admin."), "i-lock");
     };
     if (!acct.live) return apply();
-    /* live accounts go through the database: the same two guards, plus the
-       trail, are enforced there as well as here */
-    /* pf_set_role() re-checks the same three limits on the server and writes
-       the trail there; the browser only asks */
+    /* the database re-checks both limits and writes the trail there; this
+       browser only asks */
     const call =
       typeof sb.rpc === "function"
         ? sb.rpc("pf_set_role", { p_profile: acct.id, p_role: next })
@@ -3276,62 +3260,81 @@ function adClick(e) {
     call
       .then(() => {
         apply();
-        /* the row pf_set_role() just created (or removed) carries the checks the
-           console shows, so re-read the accounts instead of leaving "no record"
-           on screen until the next page load */
         if (typeof adminHydrate === "function")
           return adminHydrate()
             .then(() => renderAdmin())
             .catch(() => null);
       })
-      .catch(() => toast("The database refused that change.", "i-info"));
+      .catch((e) =>
+        toast(
+          e && e.status === 400
+            ? "The database refused that change."
+            : "The database could not be reached — nothing was changed.",
+          "i-info"
+        )
+      );
     return;
   }
-  /* Ban and unban: the row stays, the door closes. A live account is suspended
-     in the database rather than deleted from the browser, because the row is
-     the record of who was here and what they did. */
+  /* Delete: the account goes.
+     An admin's "ban" used to leave the row behind, suspended — so a person who
+     had been removed still occupied their email, still appeared in reports and
+     still counted in the numbers. Now the console asks once, in a dialog that
+     says it cannot be undone, and calls pf_ban_user() with the reason. The
+     function writes the audit row first (name, email, role, reason, who did it)
+     and then deletes the auth user; the trail survives because `events` does
+     not depend on the account. Deleting yourself, and deleting the last admin,
+     are refused on both sides. */
   if (verb === "ban") {
     const acct = ACCOUNTS.find((x) => String(x.id) === String(a));
     if (!acct) return;
-    const next = !acct.suspended;
-    const apply = () => {
-      acct.suspended = next;
-      if (!acct.live) saveAccounts();
-      renderAdmin();
-      adLog(next ? "Banned account" : "Lifted a ban", acct.name + " · " + acct.role, next ? "rose" : "green");
-      toast(
-        next ? acct.name + " is banned — they cannot sign in or send." : acct.name + " can sign in again.",
-        "i-shield"
-      );
-    };
-    if (!acct.live) return apply();
-    sb.patch("profiles", "id=eq." + encodeURIComponent(acct.id), { suspended: next })
-      .then(apply)
-      .catch(() => toast("The database refused that change.", "i-info"));
+    if (String(acct.id) === String((SESSION && SESSION.id) || ""))
+      return toast("You cannot delete your own account.", "i-lock");
+    if (acct.role === "admin" && adminsLeft() <= 1)
+      return toast("That is the only admin left — make another admin first.", "i-lock");
+    openModal(`<div style="display:flex;align-items:center;gap:10px;margin-bottom:10px">
+        <span class="ac-dot rose">${ic("i-x")}</span>
+        <div class="ac-mid"><b>Delete ${esc(acct.name)}'s account</b>
+        <span style="display:block;font-size:12px;color:var(--muted)">This is not a suspension. It cannot be undone.</span></div>
+      </div>
+      <div class="pay-total" style="margin-top:10px">
+        <div><span>Account</span><b>${esc(acct.email)}</b></div>
+        <div><span>Role</span><b>${esc(acct.role)}</b></div>
+      </div>
+      <p class="tiny" style="margin:10px 0 4px">The account, its sign-in and its access are removed. The name, email, role and the reason below stay in the audit trail, so there is a record of what happened and why.</p>
+      <label class="flab" for="adDelWhy" style="margin-top:10px">Reason (kept in the trail)</label>
+      <input class="input" id="adDelWhy" placeholder="e.g. Repeated abuse in chat, reported by two learners" />
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px">
+        <button class="btn btn-ghost btn-sm" data-act="modal-close" type="button">Cancel</button>
+        <button class="btn btn-danger btn-sm" data-adact="ban-apply:${esc(acct.id)}" type="button">${ic("i-x", "sm")} Delete the account</button>
+      </div>`);
     return;
   }
-  if (verb === "del") {
-    /* only an account that exists on this device can be removed; a live one is
-       banned instead, so the audit trail keeps its name */
-    const gone = ACCOUNTS.find((x) => String(x.id) === String(a));
-    if (gone && gone.live) return;
-    if (!el.dataset.arm) {
-      el.dataset.arm = "1";
-      el.dataset.was = el.innerHTML;
-      el.innerHTML = ic("i-x", "sm") + " Tap again to remove";
-      setTimeout(() => {
-        if (el.isConnected) {
-          delete el.dataset.arm;
-          el.innerHTML = el.dataset.was || "Remove";
-        }
-      }, 2500);
-      return;
-    }
-    ACCOUNTS = ACCOUNTS.filter((x) => String(x.id) !== String(a));
-    saveAccounts();
-    renderAdmin();
-    adLog("Removed account", gone ? gone.name + " · " + gone.role : String(a), "rose");
-    toast("Account removed from this device.", "i-info");
+  if (verb === "ban-apply") {
+    const acct = ACCOUNTS.find((x) => String(x.id) === String(a));
+    if (!acct) return;
+    const why = (($("#adDelWhy") && $("#adDelWhy").value) || "").trim() || "Removed from the admin console";
+    const apply = () => {
+      ACCOUNTS = ACCOUNTS.filter((x) => String(x.id) !== String(acct.id));
+      if (!acct.live) saveAccounts();
+      closeModal();
+      renderAdmin();
+      adLog("Deleted account", acct.name + " · " + acct.role + " · " + why, "rose");
+      toast(acct.name + "'s account is deleted. The reason was kept in the trail.", "i-shield");
+    };
+    if (!acct.live) return apply();
+    (typeof sb.rpc === "function"
+      ? sb.rpc("pf_ban_user", { p_profile: acct.id, p_reason: why })
+      : Promise.reject(new Error("this build cannot delete a live account"))
+    )
+      .then(apply)
+      .catch((e) =>
+        toast(
+          e && e.status === 400
+            ? "The database refused that: it will not delete you, or the last admin."
+            : "The account could not be deleted — nothing was changed.",
+          "i-info"
+        )
+      );
     return;
   }
   if (verb === "rerun-audit" || verb === "rerun-deploy") return renderAdmin();

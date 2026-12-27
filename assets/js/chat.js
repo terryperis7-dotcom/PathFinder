@@ -565,7 +565,8 @@ function openChat(bid, side, host) {
   });
   save();
   const pane = typeof host === "string" && !!host;
-  const call = typeof urlFor === "function" ? urlFor("lesson", { b: b.id }) : "";
+  const call =
+    typeof urlFor === "function" ? urlFor("lesson", { b: typeof pfCallId === "function" ? pfCallId(b) : b.id }) : "";
   const st = typeof pfSessState === "function" ? pfSessState(b) : "idle";
   const callLabel =
     st === "running" || st === "overtime" ? "Return to the call" : st === "ended" ? "Agree the fee" : "Join the call";

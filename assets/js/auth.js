@@ -15,6 +15,10 @@ function setSession(acc, token, refresh) {
     stage: acc.stage || "",
     demo: !!acc.demo,
     tutorId: acc.tutorId || null,
+    subjects: Array.isArray(acc.subjects) ? acc.subjects : [],
+    /* the safety check is a fact about the account, not about this phone: the
+       profiles row holds the date it was signed (see pf_onboarded) */
+    onboardedAt: acc.onboarded_at || null,
     token: token || null,
     refresh: refresh || null
   };
@@ -72,11 +76,15 @@ async function doSignUp(o) {
     liveReset();
     /* the profile row is created by the handle_new_user trigger, and a sign-up
        that asks for "admin" is stored as "student" */
+    /* The two doors. "tutor" is honoured by handle_new_user(), which also writes
+       the unverified tutor_profiles row the directory reads; anything else —
+       including a hand-crafted "admin" — is stored as a learner. */
     let r = await sb.signUp(o.email, o.pw, {
       name: o.name,
       role: o.role === "tutor" ? "tutor" : "student",
       county: o.county,
-      stage: o.stage || ""
+      stage: o.stage || "",
+      subjects: o.role === "tutor" ? (o.subjects || []).slice(0, 12) : []
     });
     /* A project with email confirmation switched off returns a session straight
        away and this is the end of it. When Supabase answers with a user but no
@@ -106,6 +114,10 @@ async function doSignUp(o) {
     county: o.county,
     /* what they told us at sign-up; the profile copies it and owns it after */
     stage: o.stage || "",
+    /* a tutor's subjects are part of the account: the workspace and the
+       directory read them, so a fresh local tutor is not a blank card */
+    subjects: Array.isArray(o.subjects) ? o.subjects.slice(0, 12) : [],
+    rate: Number(o.rate) || undefined,
     salt: "s" + Math.random().toString(36).slice(2, 12),
     created: Date.now(),
     demo: false,
@@ -133,11 +145,13 @@ async function localSetPassword(email, pw) {
   return acc;
 }
 function signInDemo(role) {
-  /* a live deployment has no demo accounts, and this cannot create one */
-  if (typeof pfLiveDeploy === "function" && pfLiveDeploy())
-    return toast("The demo tours are only in the local build.", "i-info");
+  /* One labelled entry, in any build. The demo accounts are written to this
+     device the first time the button is pressed (see pfEnsureDemoAccounts), and
+     the session they start carries no token and no profile, so the tour can only
+     ever show the tour's own data. */
+  if (typeof pfEnsureDemoAccounts === "function") pfEnsureDemoAccounts();
   const acc = ACCOUNTS.find((a) => a.demo && a.role === role);
-  if (!acc) return;
+  if (!acc) return toast("That demo account is not on this device.", "i-info");
   if (role === "tutor") seedDemoTutorData();
   if (role === "student") seedDemoLearnerData();
   setSession(acc);

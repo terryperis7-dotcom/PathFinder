@@ -475,7 +475,7 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
       const sheet = $(w, "#modalBox");
       check(
         "users: the confirm sheet names the power being handed over",
-        /an admin/.test(sheet.textContent) && /payments/i.test(sheet.textContent)
+        /admin access/.test(sheet.textContent) && /payments/i.test(sheet.textContent)
       );
       const apply = sheet.querySelector('[data-adact^="role-apply:"]');
       check("users: nothing changes until the sheet is confirmed", Boolean(apply));
@@ -1262,48 +1262,73 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     const bodyText = () => (($(w, "#adBox") || {}).textContent || "").replace(/\s+/g, " ");
     await new Promise((r) => setTimeout(r, 320));
     const row = $(w, '[data-adact="ban:live-1"]');
-    check(
-      "live: a live account is bannable, not removable",
-      row && /Ban/.test(row.textContent),
-      row ? row.textContent : "no button"
-    );
-    check("live: and there is no Remove to confuse it with", !$(w, '[data-adact="del:live-1"]'));
+    check("live: the account row offers Delete, not Remove", row && /Delete/.test(row.textContent), row ? row.textContent : "no button");
+    check("live: and there is no second Remove button", !$(w, '[data-adact="del:live-1"]'));
     check("live: it is labelled as live", /live/.test(bodyText()), bodyText().slice(0, 60));
     check("live: the KPI says the accounts are live", /Live · Supabase/.test(bodyText()));
 
-    /* a ban is one press: it is reversible, and it is logged */
+    /* Delete is a dialog, and the dialog says what it does. Nothing is written
+       until the second press. */
     row.dispatchEvent(new w.MouseEvent("click", { bubbles: true }));
     await new Promise((r) => setTimeout(r, 40));
-    const patch = w.__calls.find((c) => c.kind === "patch" && /profiles/.test(c.table));
+    const modalText = (($(w, "#modalBox") || {}).textContent || "").replace(/\s+/g, " ");
+    check("live: Delete asks first", /cannot be undone/i.test(modalText), modalText.slice(0, 120));
+    check("live: the confirm asks for a reason", Boolean($(w, "#adDelWhy")));
+    check("live: and nothing has been written yet", w.__calls.length === 0, JSON.stringify(w.__calls));
+
+    /* pf_ban_user() is the only path: it writes the audit row and deletes the
+       auth user in one transaction, so the browser never sends a bare DELETE */
+    w.__sb.rpc = (fn, args) => {
+      w.__calls.push({ kind: "rpc", fn, args });
+      return Promise.resolve("deleted");
+    };
+    $(w, "#adDelWhy").value = "Abuse in chat, reported twice";
+    $(w, '[data-adact="ban-apply:live-1"]').dispatchEvent(new w.MouseEvent("click", { bubbles: true }));
+    await new Promise((r) => setTimeout(r, 80));
+    const rpc = w.__calls.find((c) => c.kind === "rpc");
     check(
-      "live: suspending writes to profiles",
-      patch && /id=eq\.live-1/.test(patch.filter) && patch.row.suspended === true,
+      "live: deleting goes through pf_ban_user with the reason",
+      rpc && rpc.fn === "pf_ban_user" && rpc.args.p_profile === "live-1" && /Abuse in chat/.test(rpc.args.p_reason),
       JSON.stringify(w.__calls)
     );
+    check("live: the row is gone from the table", !$(w, '[data-adact="ban:live-1"]'));
     check(
-      "live: the audit row is written too",
-      w.__calls.some((c) => c.kind === "insert" && /admin_actions/.test(c.table))
-    );
-    check(
-      "live: the button becomes Unban",
-      /Unban/.test(($(w, '[data-adact="ban:live-1"]') || {}).textContent || ""),
-      ($(w, '[data-adact="ban:live-1"]') || {}).textContent
+      "live: the console says the reason was kept",
+      /kept the|trail/i.test((($(w, "#toastWrap") || {}).textContent || "")),
+      ($(w, "#toastWrap") || {}).textContent || ""
     );
 
-    /* the role is not a control at all any more, so there is nothing to roll
-       back; a refused ban has to say so instead */
+    /* the role is not a control at all any more */
     check("live: there is no role control on a live account", !$(w, '[data-role-for="live-1"]'));
-    w.__sb.patch = () => Promise.reject(new Error("nope"));
-    const unban = $(w, '[data-adact="ban:live-1"]');
-    if (unban) {
-      unban.dispatchEvent(new w.MouseEvent("click", { bubbles: true }));
-      await new Promise((r) => setTimeout(r, 60));
-      check(
-        "live: a refused ban is said out loud",
-        /refused/i.test(($(w, "#toastWrap") || {}).textContent || ""),
-        ($(w, "#toastWrap") || {}).textContent || ""
-      );
-    }
+
+    /* a refused delete has to say so, and must not pretend the account is gone */
+    const dom2 = new JSDOM(inline("admin/users.html") + probe, {
+      runScripts: "dangerously",
+      pretendToBeVisual: true,
+      url: "http://localhost/admin/users.html",
+      beforeParse(x) {
+        x.localStorage.setItem("pf-session-v1", JSON.stringify(Object.assign({}, ADMIN, { token: "tkn" })));
+        x.localStorage.setItem("pf-state-v1", JSON.stringify(Object.assign({ tutorSeeded: true }, SEED)));
+      }
+    });
+    await new Promise((r) => setTimeout(r, 320));
+    const w2 = dom2.window;
+    w2.__sb.rpc = () => {
+      const e = new Error("refused");
+      e.status = 400;
+      return Promise.reject(e);
+    };
+    $(w2, '[data-adact="ban:live-1"]').dispatchEvent(new w2.MouseEvent("click", { bubbles: true }));
+    await new Promise((r) => setTimeout(r, 40));
+    $(w2, '[data-adact="ban-apply:live-1"]').dispatchEvent(new w2.MouseEvent("click", { bubbles: true }));
+    await new Promise((r) => setTimeout(r, 80));
+    check(
+      "live: a refused delete is said out loud",
+      /refused/i.test((($(w2, "#toastWrap") || {}).textContent || "")),
+      ($(w2, "#toastWrap") || {}).textContent || ""
+    );
+    check("live: and the account is still listed", Boolean($(w2, '[data-adact="ban:live-1"]')));
+    dom2.window.close();
 
     /* a live console with no network must say so, and must NOT paint this
        device's three rows as if they were the platform's users */

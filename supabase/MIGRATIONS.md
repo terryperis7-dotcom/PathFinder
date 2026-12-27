@@ -81,6 +81,40 @@ select id, subject, status, learner_name, tutor_name, created_at
   from public.session_board order by created_at desc;
 ```
 
+## 1e. The file that lets a tutor join, and an admin delete (v38)
+
+`20261119122000_tutor_signup_and_ban.sql` is the one that fixes "I signed up as a
+tutor but no learner can see me", and it is the file that makes Delete mean
+deleted. It changes no table and deletes no row of its own.
+
+| What it does | Why |
+| --- | --- |
+| `handle_new_user()` reads the sign-up metadata `role` and accepts **`student` or `tutor` only** | The v35 file made every sign-up a learner, which is why a tutor account had no `tutor_profiles` row and never appeared in the directory. `admin` is still stored as `student`: a browser cannot grant admin. |
+| a tutor sign-up also writes `tutor_profiles` (subjects, county, `rate_kes` 450, all four checks false, `verified_at` null) | The directory view reads `tutor_profiles`, so without this row the tutor is invisible. With it, they are listed the same day, marked **awaiting verification**. |
+| `pf_set_role(uuid, text)` accepts **`admin` only** (as a grant or a removal) | An administrator must not be able to turn a learner into a tutor or a tutor back into a learner. It still refuses yourself and the last admin, and still logs `events.role_change`. |
+| new `pf_ban_user(uuid, text)` | Writes an `events` row `account_deleted` (name, email, role, reason, who) and then `delete from auth.users`. The audit trail survives because `events` does not reference the account. Refuses yourself and the last admin. |
+| new `pf_onboarded()` + `profiles.onboarded_at` | The safety check becomes a fact about the account rather than about the phone it was signed on, so a tutor who signs in on a second device is not asked to sign again. Idempotent: a second call keeps the first date. |
+
+`pf_ban_user` deletes from `auth.users`, so it runs with the definer's rights
+(`security definer`, owner `postgres`). Do not run it as `anon`.
+
+Check it with two queries, as a fresh tutor and then as an admin:
+
+```sql
+-- the tutor's own row, and their place in the directory
+select role from public.profiles where id = auth.uid();
+select name, subjects, verified from public.tutor_directory where name = 'your name';
+
+-- as an admin, the trail a delete leaves behind
+select created_at, kind, payload from public.events where kind = 'account_deleted';
+```
+
+**The console changed with it:** `admin/users.html` no longer has Make tutor,
+Remove tutor, or a Ban/Unban toggle. Admin access is the only role it changes,
+and **Delete** opens a dialog that says it cannot be undone and asks for a
+reason, then calls `pf_ban_user`. Without the migration, Delete answers "the
+database refused that" and nothing is removed — which is the honest failure.
+
 ## 2. Apply it — pick one
 
 ### Option A — re-run the schema (simplest, recommended)
@@ -110,6 +144,7 @@ supabase/migrations/20261119110000_signup_creates_a_learner.sql
 supabase/migrations/20261119120000_tutor_directory.sql            ← v36, needed for tutors to be visible
 supabase/migrations/20261119121000_tutor_rates_and_profile_writes.sql  ← v36, needed for tutor saves to stick
 supabase/migrations/20261119121500_session_board.sql              ← v37, sessions and chat read back
+supabase/migrations/20261119122000_tutor_signup_and_ban.sql       ← v38, tutor sign-up + delete
 ```
 
 `20261119090250_booking_status_values.sql` adds values to an enum. Postgres will

@@ -657,6 +657,17 @@ function pfSessChipHTML(b) {
    no Start button anywhere: the clock begins when the first of the two people
    joins the call (assets/js/lesson/), so joining and settling are the only
    verbs a list page may offer. */
+/* Which id goes in a lesson link.
+   The room is a database booking, and a booking has two ids on the device that
+   created it: the local one it was born with, and `serverId`, the row Postgres
+   made. The room only knows the second one. A learner's own link used to carry
+   the first, so their "Join the call" opened a lesson that did not exist and the
+   tutor sat in a room alone — while the tutor's link, built from the row, worked.
+   One function decides, and every page asks it. */
+function pfCallId(b) {
+  if (!b) return "";
+  return b.serverId ? String(b.serverId) : String(b.id || "");
+}
 function pfSessStripHTML(b, opts) {
   if (!b) return "";
   /* in a conversation the header already carries the door, so the strip there
@@ -667,7 +678,9 @@ function pfSessStripHTML(b, opts) {
   const who = role === "tutor" ? "learner" : "tutor";
   const fee = pfSessFee(b);
   const call =
-    typeof urlFor === "function" ? urlFor("lesson", { b: b.id }) : "../lesson/index.html?b=" + encodeURIComponent(b.id);
+    typeof urlFor === "function"
+      ? urlFor("lesson", { b: pfCallId(b) })
+      : "../lesson/index.html?b=" + encodeURIComponent(pfCallId(b));
   const slot = b.slot ? ` · ${esc(b.slot)}` : "";
 
   if (pfIsClosed(b))

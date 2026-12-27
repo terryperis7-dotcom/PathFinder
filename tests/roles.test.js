@@ -137,6 +137,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const results = [];
 const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra || "" });
+const fire = (w, el) => el && el.dispatchEvent(new w.MouseEvent("click", { bubbles: true }));
 
 (async () => {
   /* ================= ADMIN ================= */
@@ -264,34 +265,44 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
       /admin can change/i.test((chips[0] && chips[0].getAttribute("title")) || "")
     );
 
-    /* banning is the reversible power the page does have */
+    /* v38: the console's one destructive power is Delete, and it deletes.
+       It asks first, in a dialog that says it cannot be undone and records why;
+       then the account is gone from the list and from this device. */
     const banBtn = $('[data-adact^="ban:"]', w);
-    check("users: a live account can be banned", Boolean(banBtn));
+    check("users: an account can be deleted from the console", Boolean(banBtn));
     check(
-      "users: the button is a ban, not a red slab",
-      banBtn && /ban/i.test(banBtn.textContent) && !/btn-danger/.test(banBtn.className),
-      banBtn && banBtn.className
+      "users: the button names what it does",
+      banBtn && /Delete/.test(banBtn.textContent),
+      banBtn && banBtn.textContent.trim()
     );
-    const beforeBan = (st(w).adminLog || []).length;
     click(w, banBtn);
+    await new Promise((r) => setTimeout(r, 40));
+    const sheet = txt($("#modalBox", w));
+    check("users: Delete asks before it acts", /cannot be undone/i.test(sheet), sheet.slice(0, 90));
+    check("users: the dialog asks for a reason", Boolean($("#adDelWhy", w)));
+    const beforeDel = (st(w).adminLog || []).length;
+    $("#adDelWhy", w).value = "Abuse in chat";
+    click(w, $('[data-adact^="ban-apply:"]', w));
     await new Promise((r) => setTimeout(r, 60));
-    const afterBan = st(w);
+    const afterDel = st(w);
     check(
-      "users: banning is logged",
-      (afterBan.adminLog || []).length > beforeBan && /Banned account/.test((afterBan.adminLog || [])[0].action),
-      JSON.stringify((afterBan.adminLog || []).slice(0, 2).map((x) => x.action))
+      "users: the delete is logged with its reason",
+      (afterDel.adminLog || []).length === beforeDel + 1 &&
+        /Deleted account/.test((afterDel.adminLog || [])[0].action) &&
+        /Abuse in chat/.test(JSON.stringify((afterDel.adminLog || [])[0])),
+      JSON.stringify((afterDel.adminLog || []).slice(0, 2))
     );
-    const saved = JSON.parse(w.localStorage.getItem("pf-accounts-v1") || "[]");
+    const saved2 = JSON.parse(w.localStorage.getItem("pf-accounts-v1") || "[]");
     check(
-      "users: the banned account is marked and kept",
-      (saved || []).some((a) => a.suspended),
-      JSON.stringify((saved || []).slice(0, 1))
+      "users: and the account is gone, not suspended",
+      !(saved2 || []).some((a) => a.id === "demo-stu") && !(saved2 || []).some((a) => a.suspended),
+      JSON.stringify((saved2 || []).map((a) => a.id))
     );
-    const unban = $('[data-adact^="ban:"]', w);
+    const rowsNow = $$("#adBox tbody tr", w).map(txt).join(" ");
     check(
-      "users: and the same row offers Unban",
-      unban && /unban/i.test(unban.textContent),
-      unban && unban.textContent.trim()
+      "users: nothing in the table offers to un-delete it",
+      !/Unban/.test(rowsNow) && !/Wanjiku/.test(rowsNow),
+      rowsNow.slice(0, 120)
     );
   }
 
@@ -546,29 +557,48 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
   }
 
   {
-    /* the admin's half: the role is granted here, in Users & roles */
+    /* v38: the admin's half is gone. A tutor account exists because its owner
+       signed up to teach (see the tutor door below); the console neither hands
+       the role out nor takes it back. It can only grant or remove admin, and
+       Delete closes an account. */
     const { w } = await load("admin/users.html", ADMIN, SEED);
-    const makeTutor = $$('[data-adact^="role:"]', w).find((b) => /:tutor$/.test(b.dataset.adact));
-    check("tutor-role: an admin is offered Make tutor on a learner row", !!makeTutor);
-    if (makeTutor) {
-      click(w, makeTutor);
+    const roles = $$('[data-adact^="role:"]', w).map((b) => b.dataset.adact);
+    check(
+      "tutor-role: the console offers no tutor button",
+      roles.every((v) => /:(admin|student)$/.test(v)),
+      roles.join(" ")
+    );
+    const shopRows = $$("#adBox tbody tr", w).map(txt).join(" ");
+    check(
+      "tutor-role: and no wording about making somebody a tutor",
+      !/Make tutor|Remove tutor/i.test(shopRows),
+      shopRows.slice(0, 120)
+    );
+    /* a learner row can still be made an admin, and back again */
+    const stuRow = $$("#adBox tbody tr", w).find(
+      (tr) => /student/i.test(txt(tr)) && tr.querySelector('[data-adact^="role:"]')
+    );
+    const promote = stuRow && stuRow.querySelector('[data-adact^="role:"]');
+    check("tutor-role: a learner row still offers admin access, not a role change", Boolean(promote));
+    if (promote) {
+      click(w, promote);
       const body = txt($("#modalBox", w));
-      check("tutor-role: the confirm sheet names the change", /Make .* a tutor/i.test(body), body.slice(0, 120));
+      check("tutor-role: the sheet is about admin access only", /admin access/i.test(body), body.slice(0, 120));
       check(
-        "tutor-role: and says the role is not a badge",
-        /verif/i.test(body),
-        body.slice(0, 200)
+        "tutor-role: the only role it can hand over is admin",
+        /Make admin/.test(txt($('[data-adact^="role-apply:"]', w))) &&
+          !/Make tutor/.test(txt($('[data-adact^="role-apply:"]', w))),
+        txt($('[data-adact^="role-apply:"]', w))
       );
-      const go = $$('[data-adact^="role-apply:"]', w).find((b) => /:tutor$/.test(b.dataset.adact));
-      check("tutor-role: the apply button is there", !!go);
+      const go = $('[data-adact^="role-apply:"]', w);
       if (go) {
         click(w, go);
-        const id = makeTutor.dataset.adact.split(":")[1];
+        const id = promote.dataset.adact.split(":")[1];
         const acct = JSON.parse(w.localStorage.getItem("pf-accounts-v1") || "[]").find((a) => String(a.id) === String(id));
-        check("tutor-role: the account is now a tutor", acct && acct.role === "tutor", acct ? acct.role : "no account");
+        check("tutor-role: confirming makes that account an admin", acct && acct.role === "admin", acct ? acct.role : "no account");
         check(
           "tutor-role: and the change is in the admin trail",
-          (st(w).adminLog || []).some((l) => /tutor/i.test((l.action || "") + (l.who || "") + (l.name || ""))),
+          (st(w).adminLog || []).some((l) => /admin/i.test(l.action || "")),
           JSON.stringify((st(w).adminLog || []).slice(0, 2))
         );
       }
@@ -768,6 +798,83 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
       rows.length === 2 && rows[0].day === "Mon" && rows[0].band === "4–6 PM" && rows[0].open === true,
       JSON.stringify(rows)
     );
+  }
+
+  /* ---------- v38: the tutor door ----------
+     A tutor exists because its owner signed up to teach. The page asks for the
+     two facts the directory needs — subjects and county — and the account layer
+     sends role:"tutor" with them. No card, no field and no URL parameter can
+     make this page create an admin, and it cannot create a learner either. */
+  {
+    const { w, errs } = await load("tutor/signup.html", null, {});
+    check("tutor door: the page exists and is the tutor door", w.eval("PF_PAGE") === "tutor-signup");
+    const chips = $$("#tsSubjects [data-sub]", w);
+    check("tutor door: it offers the subjects a tutor can teach", chips.length >= 8, String(chips.length));
+    check("tutor door: nothing here offers a student or admin role", $$("#suRoles .role-card", w).length === 0);
+    check("tutor door: the county and the rate are asked", Boolean($("#suCounty", w)) && Boolean($("#tsRate", w)));
+
+    w.eval(`
+      window.__sent = null;
+      window.__realSignUp = doSignUp;
+      doSignUp = async (o) => { window.__sent = o; };
+    `);
+    $("#suName", w).value = "Mercy Achieng";
+    $("#suEmail", w).value = "mercy@example.co.ke";
+    $("#suPw", w).value = "secret123";
+    $("#suConsent", w).checked = true;
+    $("#tsRate", w).value = "700";
+    const btn = $("#tsBtn", w);
+    btn.click();
+    await new Promise((r) => setTimeout(r, 60));
+    check(
+      "tutor door: the first press refuses an empty subject list",
+      w.__sent === null && /at least one subject/i.test(($("#suErr", w) || {}).textContent || ""),
+      ($("#suErr", w) || {}).textContent || "no message"
+    );
+    fire(w, chips.find((c) => c.dataset.sub === "Mathematics"));
+    fire(w, chips.find((c) => c.dataset.sub === "Physics"));
+    fire(w, btn);
+    await new Promise((r) => setTimeout(r, 60));
+    check(
+      "tutor door: it sends role tutor with the subjects and the rate",
+      w.__sent &&
+        w.__sent.role === "tutor" &&
+        Array.isArray(w.__sent.subjects) &&
+        w.__sent.subjects.length === 2 &&
+        w.__sent.subjects.indexOf("Mathematics") === 0 &&
+        w.__sent.rate === 700,
+      JSON.stringify(w.__sent)
+    );
+    /* the account layer turns those into what the database reads */
+    const meta = w.eval(`(function(){
+      const saved = sb.signUp;
+      sb.enabled = () => true;
+      let got = null;
+      sb.signUp = async (e, p, m) => { got = m; return { access_token: "t", refresh_token: "r", user: { id: "u1" } }; };
+      sb.myProfile = async () => ({ id: "u1", name: "Mercy Achieng", role: "tutor", county: "Nairobi" });
+      doSignUp = window.__realSignUp;
+      return doSignUp({ name: "Mercy Achieng", email: "m@x.ke", pw: "secret123", role: "tutor", county: "Nairobi", subjects: ["Mathematics", "Physics"], rate: 700 })
+        .then(() => got);
+    })()`);
+    const metaP = await meta;
+    check("tutor door: the sign-up metadata says tutor", (metaP && metaP.role) === "tutor", JSON.stringify(metaP));
+    check(
+      "tutor door: the subjects travel with it, so the directory row is not blank",
+      metaP && Array.isArray(metaP.subjects) && metaP.subjects.join(",") === "Mathematics,Physics",
+      JSON.stringify(metaP)
+    );
+    /* and a hand-written role cannot get in through the same door */
+    const esc2 = await w.eval(`(function(){
+      sb.enabled = () => true;
+      let got = null;
+      sb.signUp = async (e, p, m) => { got = m; return { access_token: "t" }; };
+      sb.myProfile = async () => ({ id: "u1", name: "X", role: "student", county: "Nairobi" });
+      doSignUp = window.__realSignUp;
+      return doSignUp({ name: "X", email: "x@x.ke", pw: "secret123", role: "admin", county: "Nairobi" })
+        .then(() => got);
+    })()`);
+    check("tutor door: a hand-written admin role is sent as a learner", esc2 && esc2.role === "student", JSON.stringify(esc2));
+    check("tutor door: no page errors", errs.length === 0, errs.slice(0, 2).join(" | "));
   }
 
   /* ---------- report ---------- */

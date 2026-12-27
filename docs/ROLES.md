@@ -64,7 +64,8 @@ reason.
 | Approve / decline / hold / reopen a learning request                    | Requests                  | `bookings`                            |
 | Masked contact, reveal per row (logged)                                 | Requests                  | `admin_actions`                       |
 | Search + status filters (survive navigation)                            | Requests · Users · Safety | `S.adQ` / `S.adFilter`                |
-| **Ban / unban** an account (one tap, logged), remove a device-only account (two taps), CSV export | Users & roles | `profiles.suspended`, `admin_actions` |
+| **Delete** an account (a dialog that says it cannot be undone, a reason, `pf_ban_user`), CSV export | Users & roles | `events.account_deleted`, `auth.users` |
+| **Grant or remove admin access** — and nothing else: no Make tutor, no Remove tutor | Users & roles | `profiles.role`, `events.role_change` |
 | Record / revoke each verification check, with submitted evidence inline | Users & roles → Verify    | `verify_checks`                       |
 | Approve / reject a tutor application with a stored decision             | Users & roles             | `tutor_applications`                  |
 | **Resolve a report with a written outcome** the learner receives        | Safety                    | `reports.resolution`, `notifications` |
@@ -117,7 +118,7 @@ still `Requested` — review is a flag, not a phase.
 | File uploads for certificates     | Evidence is a **reference** the reviewer checks; uploading ID documents without a storage bucket, retention policy and consent flow would be worse than not collecting them.                                                                                                         |
 | Impersonation / "view as learner" | An admin must never read learner marks; the console head says so and no route exists.                                                                                                                                                                                                |
 | Automatic bans                    | Suspension is a decision a named admin records, and it is logged.                                                                                                                                                                                                                    |
-| Changing a role at all            | A role is set at registration and is permanent. The console shows it as a chip and says why: a role is what unlocks the data behind it, so promotion is not a button an admin can press by mistake — a tutor registers again as a tutor.                                                   |
+| Changing a tutor or learner role  | A tutor account exists because its owner signed up to teach (`tutor/signup.html`), and a learner account because its owner signed up to learn. Neither is a switch: the console grants and removes **admin** access only, and `pf_set_role()` refuses anything else. A suspended tutor is not demoted — their listing is suspended. |
 | Bulk role changes                 | A one-tap bulk promote is how a pilot leaks admin rights.                                                                                                                                                                                                                            |
 
 ## Where the capabilities live in code

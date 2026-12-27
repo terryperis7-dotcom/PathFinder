@@ -152,7 +152,7 @@ const sb = {
   /* The role always comes from the database, never from the browser. */
   async myProfile(id) {
     const rows = await this.select(
-      "profiles?id=eq." + encodeURIComponent(id) + "&select=id,name,email,role,county,suspended"
+      "profiles?id=eq." + encodeURIComponent(id) + "&select=id,name,email,role,county,suspended,onboarded_at"
     );
     return rows && rows[0];
   }

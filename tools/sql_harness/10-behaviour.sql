@@ -52,10 +52,12 @@ begin
     ('signing up as admin creates a learner', 'student',
      (select role::text from public.profiles where email = 'sneaky-admin@harness.test'),
      (select role from public.profiles where email = 'sneaky-admin@harness.test') = 'student');
+  /* v38: the tutor door is real now — the role is theirs to choose at sign-up,
+     and it stays unverified until a reviewer records the four checks */
   insert into results (step, want, got, ok) values
-    ('signing up as tutor creates a learner', 'student',
+    ('signing up as a tutor creates a tutor', 'tutor',
      (select role::text from public.profiles where email = 'sneaky-tutor@harness.test'),
-     (select role from public.profiles where email = 'sneaky-tutor@harness.test') = 'student');
+     (select role from public.profiles where email = 'sneaky-tutor@harness.test') = 'tutor');
 
   /* handle_new_user() already made a profile per auth user — that is the signup
      trigger doing its job, so this only fills in the rest */
@@ -189,22 +191,74 @@ begin
       where name = 'role_change' and props->>'profile' = stranger::text) = 1
   );
 
-  /* granting the tutor role also gives the directory row it reads — unverified */
-  insert into auth.users (id, email) values
-    ('77777777-7777-4777-8777-777777777777', 'promoted@harness.test');
-  perform public.pf_set_role('77777777-7777-4777-8777-777777777777', 'tutor');
+  /* ---------- a tutor signs up, and the console cannot make one ----------
+     v38: the two doors. A person who teaches signs up as a tutor and the
+     unverified row the directory reads is created with them — that is what makes
+     them findable on the day they join. The console may grant administrator
+     access and nothing else. */
+  insert into auth.users (id, email, raw_user_meta_data) values
+    ('77777777-7777-4777-8777-777777777777', 'joins-to-teach@harness.test',
+     '{"name":"Joins To Teach","role":"tutor","county":"Nairobi","subjects":["Chemistry","Physics"]}'::jsonb);
+
   insert into results (step, want, got, ok) values
-    ('making a learner a tutor creates an unverified tutor profile', 'y',
+    ('signing up as a tutor creates a tutor account', 'tutor',
+     (select role::text from public.profiles where id = '77777777-7777-4777-8777-777777777777'),
+     (select role from public.profiles where id = '77777777-7777-4777-8777-777777777777') = 'tutor');
+  insert into results (step, want, got, ok) values
+    ('and the tutor record the directory reads', 'y',
      case when exists (select 1 from public.tutor_profiles
                         where profile_id = '77777777-7777-4777-8777-777777777777') then 'y' else 'n' end,
-     exists (select 1 from public.tutor_profiles
-              where profile_id = '77777777-7777-4777-8777-777777777777'));
+     exists (select 1 from public.tutor_profiles where profile_id = '77777777-7777-4777-8777-777777777777'));
   insert into results (step, want, got, ok) values
-    ('and the role alone verifies nothing', 'f',
+    ('with the subjects they said they teach', 'Chemistry,Physics',
+     (select array_to_string(subjects, ',') from public.tutor_profiles
+       where profile_id = '77777777-7777-4777-8777-777777777777'),
+     (select subjects from public.tutor_profiles
+       where profile_id = '77777777-7777-4777-8777-777777777777') = array['Chemistry','Physics']);
+  insert into results (step, want, got, ok) values
+    ('the role alone verifies nothing', 'f',
      (select (check_tsc or check_id or check_conduct or check_safe)::text
         from public.tutor_profiles where profile_id = '77777777-7777-4777-8777-777777777777'),
      not (select check_tsc or check_id or check_conduct or check_safe
             from public.tutor_profiles where profile_id = '77777777-7777-4777-8777-777777777777'));
+  insert into results (step, want, got, ok) values
+    ('and a tutor who signs up is visible to learners at once', 'y',
+     case when exists (select 1 from public.tutor_directory
+                        where profile_id = '77777777-7777-4777-8777-777777777777') then 'y' else 'n' end,
+     exists (select 1 from public.tutor_directory where profile_id = '77777777-7777-4777-8777-777777777777'));
+
+  /* a browser asking for admin still gets a learner */
+  insert into auth.users (id, email, raw_user_meta_data) values
+    ('abababab-abab-4bab-8bab-abababababab', 'wants-admin@harness.test', '{"role":"admin"}'::jsonb);
+  insert into results (step, want, got, ok) values
+    ('a sign-up asking for admin is stored as a learner', 'student',
+     (select role::text from public.profiles where id = 'abababab-abab-4bab-8bab-abababababab'),
+     (select role from public.profiles where id = 'abababab-abab-4bab-8bab-abababababab') = 'student');
+
+  /* the console cannot hand out the tutor role */
+  perform set_config('request.jwt.claim.sub', admin::text, true);
+  begin
+    perform public.pf_set_role(learner, 'tutor');
+    insert into results (step, want, got, ok) values ('the console cannot make somebody a tutor', 'refused', 'allowed', false);
+  exception when others then
+    insert into results (step, want, got, ok) values ('the console cannot make somebody a tutor', 'refused', 'refused', true);
+  end;
+  begin
+    perform public.pf_set_role('77777777-7777-4777-8777-777777777777', 'student');
+    insert into results (step, want, got, ok) values ('and cannot take the role back off a tutor', 'refused', 'allowed', false);
+  exception when others then
+    insert into results (step, want, got, ok) values ('and cannot take the role back off a tutor', 'refused', 'refused', true);
+  end;
+  /* it can still hand out administrator access, which is the one it needs */
+  insert into auth.users (id, email) values
+    ('cdcdcdcd-cdcd-4cdc-8cdc-cdcdcdcdcdcd', 'second-admin@harness.test');
+  perform public.pf_set_role('cdcdcdcd-cdcd-4cdc-8cdc-cdcdcdcdcdcd', 'admin');
+  insert into results (step, want, got, ok) values
+    ('the console can still make somebody an admin', 'admin',
+     (select role::text from public.profiles where id = 'cdcdcdcd-cdcd-4cdc-8cdc-cdcdcdcdcdcd'),
+     (select role from public.profiles where id = 'cdcdcdcd-cdcd-4cdc-8cdc-cdcdcdcdcdcd') = 'admin');
+  /* put the count back: the last-admin checks further down depend on it */
+  perform public.pf_set_role('cdcdcdcd-cdcd-4cdc-8cdc-cdcdcdcdcdcd', 'student');
 
   /* ---------- the public tutor directory ----------
      profiles is private, so this view is the only way a learner can read a
@@ -447,6 +501,66 @@ begin
     ('a refunded session is not reopened by ordering', 'Refunded',
      (select status::text from public.bookings where id = bid),
      (select status::text from public.bookings where id = bid) = 'Refunded');
+
+  -- ---------- v38: a ban deletes the account, and says so in the trail ----------
+  insert into auth.users (id, email) values
+    ('dededede-dede-4ded-8ded-dededededede', 'banned@harness.test');
+  update public.profiles set name = 'Banned Person' where id = 'dededede-dede-4ded-8ded-dededededede';
+  perform set_config('request.jwt.claim.sub', admin::text, true);
+  r := public.pf_ban_user('dededede-dede-4ded-8ded-dededededede', 'shared contact details after a warning');
+  insert into results (step, want, got, ok) values
+    ('a ban removes the profile', '0',
+     (select count(*)::text from public.profiles where id = 'dededede-dede-4ded-8ded-dededededede'),
+     (select count(*) from public.profiles where id = 'dededede-dede-4ded-8ded-dededededede') = 0);
+  insert into results (step, want, got, ok) values
+    ('and the sign-in itself, so they cannot come back', '0',
+     (select count(*)::text from auth.users where id = 'dededede-dede-4ded-8ded-dededededede'),
+     (select count(*) from auth.users where id = 'dededede-dede-4ded-8ded-dededededede') = 0);
+  insert into results (step, want, got, ok) values
+    ('the trail keeps who it was and why', 'y',
+     case when exists (select 1 from public.events
+                        where name = 'account_deleted'
+                          and props->>'email' = 'banned@harness.test'
+                          and props->>'reason' like '%contact details%') then 'y' else 'n' end,
+     exists (select 1 from public.events where name = 'account_deleted'
+              and props->>'email' = 'banned@harness.test'));
+
+  begin
+    perform public.pf_ban_user(admin, 'trying it on');
+    insert into results (step, want, got, ok) values ('an admin cannot delete their own account', 'refused', 'allowed', false);
+  exception when others then
+    insert into results (step, want, got, ok) values ('an admin cannot delete their own account', 'refused', 'refused', true);
+  end;
+
+  /* the last admin who can still sign in cannot be deleted by somebody else */
+  perform set_config('request.jwt.claim.sub', admin::text, true);
+  perform public.pf_set_role('cdcdcdcd-cdcd-4cdc-8cdc-cdcdcdcdcdcd', 'admin');
+  perform set_config('request.jwt.claim.sub', '', true);
+  update public.profiles set suspended = true where id = 'cdcdcdcd-cdcd-4cdc-8cdc-cdcdcdcdcdcd';
+  perform set_config('request.jwt.claim.sub', admin::text, true);
+  begin
+    perform public.pf_ban_user('cdcdcdcd-cdcd-4cdc-8cdc-cdcdcdcdcdcd', 'no reason at all');
+    insert into results (step, want, got, ok) values ('the last admin cannot be deleted', 'refused', 'allowed', false);
+  exception when others then
+    insert into results (step, want, got, ok) values ('the last admin cannot be deleted', 'refused', 'refused', true);
+  end;
+
+  /* ---------- v38: the safety onboarding belongs to the account ---------- */
+  perform set_config('request.jwt.claim.sub', learner::text, true);
+  perform public.pf_onboarded();
+  declare
+    first_at timestamptz;
+  begin
+    select onboarded_at into first_at from public.profiles where id = learner;
+    perform public.pf_onboarded();
+    insert into results (step, want, got, ok) values
+      ('finishing the safety check is recorded on the account', 'y',
+       case when first_at is not null then 'y' else 'n' end, first_at is not null);
+    insert into results (step, want, got, ok) values
+      ('and a second visit keeps the first date', 'same',
+       case when (select onboarded_at from public.profiles where id = learner) = first_at then 'same' else 'moved' end,
+       (select onboarded_at from public.profiles where id = learner) = first_at);
+  end;
 
   -- ---------- the room is closed to a bystander ----------
   perform set_config('request.jwt.claim.sub', stranger::text, true);

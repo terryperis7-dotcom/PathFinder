@@ -514,7 +514,9 @@ function sessCardHTML(b) {
   const thread =
     typeof urlFor === "function" ? urlFor(role === "tutor" ? "tutor-messages" : "messages", { b: b.id }) : "";
   const call =
-    typeof urlFor === "function" ? urlFor("lesson", { b: b.id }) : "../lesson/index.html?b=" + encodeURIComponent(b.id);
+    typeof urlFor === "function"
+      ? urlFor("lesson", { b: typeof pfCallId === "function" ? pfCallId(b) : b.id })
+      : "../lesson/index.html?b=" + encodeURIComponent(typeof pfCallId === "function" ? pfCallId(b) : b.id);
   const closed = pfIsClosed(b);
 
   /* the one door */

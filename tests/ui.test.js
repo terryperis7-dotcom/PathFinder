@@ -1236,6 +1236,28 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     );
   }
 
+  /* ---------- v39: signing in can return you to where you were going ----------
+     A lesson link opened on a phone with no sign-in sends the person to
+     signin.html?next=/lesson/index.html?b=7. It has to come back there — and a
+     `next` that points off this site has to be ignored, or it is an open
+     redirect with a friendly name. */
+  {
+    const { w } = await load("signin.html?next=%2Flesson%2Findex.html%3Fb%3D7", null, {});
+    check("next: a path on this site is kept", w.eval("siNext()") === "/lesson/index.html?b=7", w.eval("siNext()"));
+  }
+  {
+    const evil = await load("signin.html?next=" + encodeURIComponent("//evil.example.com/x"), null, {});
+    check("next: a protocol-relative URL is refused", evil.w.eval("siNext()") === "", evil.w.eval("siNext()"));
+  }
+  {
+    const evil2 = await load("signin.html?next=" + encodeURIComponent("https://evil.example.com"), null, {});
+    check("next: an absolute URL is refused", evil2.w.eval("siNext()") === "", evil2.w.eval("siNext()"));
+  }
+  {
+    const plain = await load("signin.html", null, {});
+    check("next: no parameter means no redirect", plain.w.eval("siNext()") === "", plain.w.eval("siNext()"));
+  }
+
   /* ---------- v12: sign-up never dead-ends on a confirmation email ---------- */
   {
     const { w } = await load("signup.html", null, {});
@@ -1288,10 +1310,13 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
        and the page says so — tutor and admin are granted after review. */
     const roles = Array.from($$("#suRoles .role-card", w)).map((c) => c.dataset.role);
     check("signup: only a learner can be created here", roles.length === 1 && roles[0] === "student", roles.join(","));
+    /* v38: a tutor account is chosen by the tutor — on its own page, not by
+       adding a card to this one. This form stays a learner door and says where
+       the other door is. */
     check(
-      "signup: and the page says a tutor is granted, not chosen",
-      /review/i.test(($("#suRoleNote", w) || {}).textContent || ""),
-      (($("#suRoleNote", w) || {}).textContent || "no note").slice(0, 80)
+      "signup: and it points at the tutor door instead of offering the role here",
+      Boolean(($("#suRoleNote", w) || {}).querySelector('a[href="tutor/signup.html"]')),
+      (($("#suRoleNote", w) || {}).textContent || "no note").slice(0, 90)
     );
     check(
       "signup: a ?role= in the URL cannot change that",

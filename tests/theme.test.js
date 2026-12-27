@@ -51,7 +51,7 @@ const sw = read(path.join(ROOT, "sw.js"));
 /* ---------- 1. every page ---------- */
 {
   const all = pages();
-  check("pages: the site still has all 41", all.length === 41, String(all.length));
+  check("pages: the site still has all 42", all.length === 42, String(all.length));
 
   const missingLink = all.filter((p) => !/assets\/css\/theme\.css/.test(read(p)));
   check("pages: every page loads the theme stylesheet", missingLink.length === 0, missingLink.join(", "));

@@ -627,46 +627,69 @@ let PF_LIVE_TUTORS = [];
 let PF_LIVE_ACCOUNTS = null;
 const pfHasLiveTutors = () => PF_LIVE_TUTORS.length > 0;
 
-(function () {
-  if (pfLiveDeploy()) return;
-  const demos = [
-    {
-      id: "demo-stu",
-      name: "Wanjiku Muthoni",
-      email: "student@demo.pathfinder.ke",
-      role: "student",
-      county: "Nakuru",
-      demo: true,
-      created: Date.now() - 864e5 * 12
-    },
-    {
-      id: "demo-tut",
-      name: "Brian Otieno",
-      email: "tutor@demo.pathfinder.ke",
-      role: "tutor",
-      county: "Nairobi",
-      tutorId: "t1",
-      demo: true,
-      created: Date.now() - 864e5 * 40
-    },
-    {
-      id: "demo-adm",
-      name: "Terry P.",
-      email: "admin@demo.pathfinder.ke",
-      role: "admin",
-      county: "Nairobi",
-      demo: true,
-      created: Date.now() - 864e5 * 90
-    }
-  ];
+/* The three demonstration accounts, kept out of the way.
+   On a build with no backend they are seeded as before. On a real deployment
+   they exist only after somebody presses "Explore the demo" on the sign-in page
+   — so a real learner never finds an imaginary classmate in their list, and the
+   demo can still be shown to a teacher, a reviewer or a buyer without a second
+   build. A demo session carries no token, so it cannot read or write anything
+   belonging to a real account. */
+const PF_DEMO_ACCOUNTS = [
+  {
+    id: "demo-stu",
+    name: "Wanjiku Muthoni",
+    email: "student@demo.pathfinder.ke",
+    role: "student",
+    county: "Nakuru",
+    demo: true,
+    created: Date.now() - 864e5 * 12
+  },
+  {
+    id: "demo-tut",
+    name: "Brian Otieno",
+    email: "tutor@demo.pathfinder.ke",
+    role: "tutor",
+    county: "Nairobi",
+    tutorId: "t1",
+    demo: true,
+    created: Date.now() - 864e5 * 40
+  },
+  {
+    id: "demo-adm",
+    name: "Terry P.",
+    email: "admin@demo.pathfinder.ke",
+    role: "admin",
+    county: "Nairobi",
+    demo: true,
+    created: Date.now() - 864e5 * 90
+  }
+];
+
+/* write the demo accounts into this device, once, and only on request */
+function pfEnsureDemoAccounts() {
   let c = false;
-  demos.forEach((d) => {
+  PF_DEMO_ACCOUNTS.forEach((d) => {
     if (!ACCOUNTS.find((a) => a.id === d.id)) {
       ACCOUNTS.push(d);
       c = true;
     }
   });
-  if (c) saveAccounts();
+  if (c) {
+    saveAccounts();
+    /* they have already "signed" the safety documents — see the note below */
+    S.onboarding = S.onboarding || {};
+    PF_DEMO_ACCOUNTS.forEach((d) => {
+      if (!S.onboarding[d.id]) S.onboarding[d.id] = { completed: true, legacy: true, ts: d.created };
+    });
+    save();
+  }
+  return true;
+}
+
+/* a local build seeds them at once: they are the whole product there */
+(function () {
+  if (pfLiveDeploy()) return;
+  pfEnsureDemoAccounts();
 })();
 
 /* Accounts that existed before the safety check shipped are not forced through

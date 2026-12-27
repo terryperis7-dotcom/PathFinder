@@ -88,9 +88,15 @@ function lessonBoot() {
   }
 
   if (!API.jwt) {
-    /* No account on this device. In the demo build that is not a dead end: the
-       call runs here, on this phone, and the page opens for it (see api.js). */
-    lessonDemoOffer();
+    /* No account on this device.
+       This used to open the demo room, and that is exactly what "the session is
+       fake" looks like from a phone: a WhatsApp link opens in a browser with its
+       own storage, signed in as nobody, so the real lesson silently became a
+       one-person demonstration — the same screens, the same camera, nobody else
+       in the room. A real link now says what is missing and comes back to
+       itself after signing in. The demo stays available, as a separate, named
+       choice that says out loud that nobody else is in it. */
+    lessonSignInCard();
     return;
   }
 
@@ -183,25 +189,84 @@ function lessonTogglePanel(force) {
   if (btn) btn.setAttribute("aria-pressed", String(on));
 }
 
+/* Share the room. Copying is the quick way; when the browser will not copy —
+   which is most phones opened over http, and some Android browsers that only
+   allow the clipboard from a real selection — the link is written into the chat
+   panel instead, where it can be long-pressed and copied by hand. It never
+   leaves the room to say so, and it never claims anybody was invited. */
 function lessonCopyInvite() {
-  const link = location.origin === "null" ? location.href : location.href;
-  const done = () => toast("Invite link copied — send it to the other person and they join the same lesson.");
-  const fail = () => toast("Copy the address from the bar to share this lesson link.", "warn");
+  const link = location.href;
+  let said = false;
+  const done = () => {
+    if (said) return;
+    said = true;
+    toast("Invite link copied — send it to the other person and they join the same lesson.");
+  };
+  const showInChat = () => {
+    if (said) return;
+    said = true;
+    try {
+      uiChatAdd({
+        id: "invite-" + Date.now(),
+        name: "Invite link",
+        body: link,
+        from_id: (LSN.brief && LSN.brief.my_id) || ""
+      });
+      uiPane("chat");
+      lessonTogglePanel(true);
+    } catch (e) {
+      /* nothing to draw into: the bar is still the link */
+    }
+    toast("This browser will not copy for me — the link is in the chat panel, long-press it.", "warn");
+  };
+  const manualCopy = () => {
+    try {
+      const area = document.createElement("textarea");
+      area.value = link;
+      area.setAttribute("readonly", "");
+      area.style.position = "fixed";
+      area.style.opacity = "0";
+      document.body.appendChild(area);
+      area.select();
+      area.setSelectionRange(0, link.length);
+      const ok = document.execCommand && document.execCommand("copy");
+      area.remove();
+      if (ok) done();
+      else showInChat();
+    } catch (e) {
+      showInChat();
+    }
+  };
+
   if (navigator.clipboard && navigator.clipboard.writeText) {
-    navigator.clipboard.writeText(link).then(done, fail);
+    navigator.clipboard.writeText(link).then(done, manualCopy);
     return;
   }
-  try {
-    const box = document.createElement("input");
-    box.value = link;
-    document.body.appendChild(box);
-    box.select();
-    document.execCommand("copy");
-    box.remove();
-    done();
-  } catch (e) {
-    fail();
-  }
+  manualCopy();
+}
+
+/* The card a lesson link gets on a device with no account. It names the two
+   facts that make a room work — an account, and the same account the lesson
+   belongs to — and it returns to this exact link afterwards. */
+function lessonSignInCard() {
+  const here = location.pathname + location.search;
+  const next = encodeURIComponent(here);
+  showState(
+    "Sign in to join this lesson",
+    "A lesson room belongs to the two people in the lesson, so this link needs your account. Sign in and you come straight back to it. (A link opened from WhatsApp or Messenger often lands in a browser that has never been signed in — that is the usual reason a room looks empty.)",
+    {
+      retry: () => location.assign("../signin.html?next=" + next),
+      retryLabel: "Sign in and come back",
+      backHref: "../student/sessions.html",
+      extra:
+        '<button class="lsn-btn is-quiet" id="demoRoomBtn" type="button">Open the demo room instead</button>' +
+        '<small>New here? <a href="../signup.html">Create a free account</a>, finish the safety check, then open this link again. The demo room is one phone on its own: nobody else is in it, nothing is recorded, sent or charged.</small>',
+      wire: (box) => {
+        const b = box && box.querySelector("#demoRoomBtn");
+        if (b) b.onclick = () => lessonDemoOffer();
+      }
+    }
+  );
 }
 
 /* ---------- the demo call: no sign-in ----------

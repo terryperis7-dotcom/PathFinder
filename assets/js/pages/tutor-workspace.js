@@ -26,10 +26,11 @@ function pfPendingTutorRecord(key) {
   return {
     id: key,
     name: SESSION.name || "",
-    subjects: [],
+    /* what they told us when they signed up to teach, never an invention */
+    subjects: Array.isArray(SESSION.subjects) ? SESSION.subjects.slice() : [],
     area: SESSION.county || "",
     mode: "both",
-    rate: Math.round(Number((S.rates || {})[key]) || 450),
+    rate: Math.round(Number((S.rates || {})[key]) || Number(SESSION.rate) || 450),
     rating: null,
     sessions: 0,
     bio: "",
@@ -120,7 +121,8 @@ function ledgerFee(b, t) {
    (the call does that) — it says where to go next, in the same words the learner
    reads. */
 function tutorDoorHTML(b) {
-  const call = urlFor("lesson", { b: b.id });
+  /* the row's id, not the device's: the room only knows the row */
+  const call = urlFor("lesson", { b: typeof pfCallId === "function" ? pfCallId(b) : b.id });
   const day = (ts) => esc(new Date(ts || Date.now()).toLocaleDateString("en-KE", { day: "numeric", month: "short" }));
   if (typeof pfIsClosed === "function" && pfIsClosed(b)) return "";
   if (typeof pfSessRunning === "function" && pfSessRunning(b))

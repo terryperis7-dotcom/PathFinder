@@ -120,7 +120,33 @@ function onbNeedsGuardian(dob) {
   const a = onbAge(dob);
   return a != null && a < SAFETY_AGE;
 }
+/* A signed-in account on a real deployment keeps its safety record on the
+   server (profiles.onboarded_at), so a tutor who signs in on a second phone is
+   not asked to sign again — and a learner cannot clear the gate by clearing
+   this device's storage. The local record stays the source in a build with no
+   backend, and as a fallback if the migration that adds pf_onboarded has not
+   been run yet (the boolean below is set once we know it is missing). */
+function onbLive() {
+  return typeof SESSION !== "undefined" && !!(SESSION && SESSION.token && !SESSION.demo);
+}
+async function onbStamp() {
+  if (!onbLive() || typeof sb === "undefined" || !sb.rpc) return;
+  try {
+    const ts = await sb.rpc("pf_onboarded");
+    SESSION.onboardedAt = typeof ts === "string" && ts ? ts : new Date().toISOString();
+    delete SESSION.onbStampFailed;
+  } catch (e) {
+    /* the function is not in this database yet — the local record still holds,
+       and this device will not re-ask on the next reload */
+    SESSION.onbStampFailed = true;
+  }
+  store.set("pf-session-v1", SESSION);
+}
 function onbDone(uid) {
+  if (onbLive()) {
+    if (SESSION.onboardedAt) return true;
+    if (!SESSION.onbStampFailed) return false;
+  }
   const r = S.onboarding && S.onboarding[uid || onbUid()];
   return !!(r && r.completed);
 }
@@ -158,6 +184,8 @@ function onbSign(fullName) {
   if (!r.completed) r.completedAt = Date.now();
   r.completed = true;
   r.step = 99;
+  /* write the date to the account, not just to this device */
+  onbStamp();
   if (SESSION) {
     const acc = ACCOUNTS.find((a) => a.id === SESSION.id);
     if (acc) {
@@ -195,10 +223,20 @@ function onbWelcomeURL() {
 function safetySignatureHTML() {
   const r = (S.onboarding && S.onboarding[onbUid()]) || null;
   const url = onbWelcomeURL();
-  if (!r || !r.completed) {
+  if (!onbDone()) {
     return `<div class="sign-row todo">${ic("i-shield")}<div><b>Safety check not finished</b>
       <span>Read the rules, add your details and sign before booking a session.</span></div>
       <a class="btn btn-dark btn-sm" href="${url}">Start</a></div>`;
+  }
+  if (!r) {
+    /* signed on another device: the server holds the date, this browser holds
+       none of the details — say what is true and no more */
+    const when = SESSION && SESSION.onboardedAt
+      ? new Date(SESSION.onboardedAt).toLocaleDateString("en-KE", { day: "numeric", month: "short", year: "numeric" })
+      : "—";
+    return `<div class="sign-row">${ic("i-check")}<div><b>Safety check signed</b>
+      <span>${esc(when)} · version ${esc(SAFETY_VERSION)}</span></div>
+      <a class="btn btn-ghost btn-sm" href="${url}">Review</a></div>`;
   }
   if (r.legacy) {
     return `<div class="sign-row">${ic("i-check")}<div><b>Safety check signed</b>

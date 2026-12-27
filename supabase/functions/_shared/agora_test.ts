@@ -25,7 +25,7 @@ Deno.test("secrets: only the certificate missing names only that one", () => {
 });
 
 Deno.test("secrets: whitespace is not a secret", () => {
-  const s = agoraSecrets((k) => (k === "AGORA_APP_CERTIFICATE" ? "   " : k === "AGORA_APP_ID" ? "abc" : undefined));
+  const s = agoraSecrets((k) => (k === "AGORA_APP_CERTIFICATE" ? "   " : "abc"));
   assertEquals(s.ok, false);
   assertEquals(s.missing, ["AGORA_APP_CERTIFICATE"]);
 });

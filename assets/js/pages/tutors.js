@@ -50,7 +50,7 @@ function renderFind(box) {
   const subj = S._tutorSubject || "";
   if (pfDirectoryState() === "loading") {
     pfDirectoryLoadThen();
-    box.innerHTML = `<div class="empty"><span class="spin">${ic("i-refresh")}</span><b style="display:block;color:var(--pine3);font-family:var(--font-d);margin:6px 0">Loading the tutor directory…</b><p class="small">Reading the verified tutors from PathFinder.</p></div>`;
+    box.innerHTML = `<div class="empty"><span class="spin">${ic("i-refresh")}</span><b style="display:block;color:var(--pine3);font-family:var(--font-d);margin:6px 0">Loading the tutor directory…</b><p class="small">Reading the tutor directory from PathFinder.</p></div>`;
     return;
   }
   const list0 = activeTutors();
@@ -62,7 +62,7 @@ function renderFind(box) {
     }</b> ${
       failed
         ? "This is a connection problem on our side, not an empty directory. Try again in a moment."
-        : "Tutors appear here as soon as an account is granted the tutor role, and their name and checks are published."
+        : "Anybody who signs up to teach appears here the same day, marked as still being checked. The four safety checks are what earn the verified badge."
     }</div>
       <div class="empty">
         ${ic("i-users")}
