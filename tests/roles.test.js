@@ -994,6 +994,86 @@ const fire = (w, el) => el && el.dispatchEvent(new w.MouseEvent("click", { bubbl
     check("sheet: and that option is to ask", /ask/i.test(txt(slots[0])) && /time/i.test(txt(slots[0])), txt(slots[0]));
   }
 
+  /* ---- v43: the tutor's own Messages page, with real sessions ----
+     A live session carries the uuid of the tutor's row in tutor_profiles, which
+     is not in the sample list. The inbox looked the tutor up in `PF_TUTORS`,
+     found nothing, and dropped every booking — so a tutor with sessions was told
+     "No conversations yet" and had no thread to open. */
+  {
+    const TID = "22222222-2222-4222-8222-222222222222";
+    const BOOK = {
+      id: 501,
+      serverId: 501,
+      tutorId: TID,
+      tutorName: "Achieng Otieno",
+      learner: "Grace W.",
+      subject: "Chemistry",
+      slot: "Mon · 8–10 AM",
+      mode: "Online",
+      status: "Confirmed",
+      ts: Date.now() - 3600e3,
+      mine: false,
+      live: true
+    };
+    const { w } = await load(
+      "tutor/messages.html",
+      Object.assign({}, LIVE_TUT, { tutorId: TID }),
+      { bookings: [BOOK], msgs: { 501: [] }, threads: [] },
+      (win) => {
+        /* the live watch must not reach the network, and must not wipe the row */
+        win.fetch = () => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve([]) });
+      }
+    );
+    const page = txt($("#inboxBox", w));
+    check("tutor inbox: a session with a uuid tutor id still becomes a conversation", /Grace/.test(page), page.slice(0, 140));
+    check("tutor inbox: it is not the empty state", /No conversations yet/i.test(page) === false, page.slice(0, 140));
+
+    const row = $("[data-thread-open]", w);
+    check("tutor inbox: the row can be opened", Boolean(row));
+    click(w, row);
+    await new Promise((r) => setTimeout(r, 320));
+    check("tutor inbox: opening it builds the thread", String(w.eval("PF_CHAT && PF_CHAT.bid")) === "501", String(w.eval("PF_CHAT && PF_CHAT.bid")));
+
+    const box = $("#chatText", w);
+    const send = $("#chatSend", w);
+    if (box && send) {
+      box.value = "I can take Monday, see you then.";
+      click(w, send);
+      await new Promise((r) => setTimeout(r, 200));
+      const n = w.eval("((S.msgs||{})[501]||[]).length");
+      check("tutor inbox: a reply is written into that session", n === 1, String(n));
+    } else {
+      check("tutor inbox: the composer is there to type in", false, "no composer found");
+    }
+  }
+
+  /* ---- v43: the tutor's own card is their own face ---- */
+  {
+    const TID = "22222222-2222-4222-8222-222222222222";
+    const PHOTO = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==";
+    const AV = { profile: { name: "", avatar: { kind: "upload", data: PHOTO } } };
+    const { w } = await load(
+      "tutor/messages.html",
+      Object.assign({}, LIVE_TUT, { tutorId: TID }),
+      Object.assign({}, AV, { bookings: [], msgs: {} }),
+      (win) => {
+        win.fetch = () => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve([]) });
+      }
+    );
+    const t = w.eval(
+      "JSON.stringify((function(){var r=" +
+        JSON.stringify({ id: TID, name: "Achieng Otieno" }) +
+        ";return {own:tutorFaceId?true:false};})())"
+    );
+    /* the card is painted by tutorAvatar; a tutor whose record id is the session's
+       tutor id must be recognised as themselves and get their own picture */
+    const html = w.eval('tutorAvatar(' + JSON.stringify({ id: TID, name: "Achieng Otieno" }) + ", 64)");
+    check("own card: the tutor's own photo is used, not somebody's illustration", /data:image\/png/.test(html), html.slice(0, 90));
+    const other = w.eval('tutorAvatar({id:"t9",name:"Someone Else"}, 64)');
+    check("own card: another tutor still gets an illustration", /data:image/.test(other) === false, other.slice(0, 90));
+    check("own card: the guard did not throw", Boolean(t));
+  }
+
   for (const r of results) {
     if (r.ok) console.log("  ok   " + r.name);
     else {

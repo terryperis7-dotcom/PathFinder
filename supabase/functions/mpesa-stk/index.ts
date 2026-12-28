@@ -331,6 +331,15 @@ async function handle(req: Request): Promise<Response> {
     const why = e instanceof Error
       ? e.message
       : "Safaricom refused the request";
+    /* the row keeps the sentence for the console; the log keeps the shape of the
+       failure for whoever is debugging the deployment, which is a different
+       reader with different questions */
+    console.error("mpesa-stk: Safaricom refused the prompt", {
+      booking_id: bookingId,
+      payment_id: row.id,
+      amount,
+      error: why,
+    });
     await db.from("payments").update({
       status: "failed",
       result_desc: why.slice(0, 240),

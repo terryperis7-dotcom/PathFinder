@@ -430,22 +430,26 @@ async function pfPayTest() {
 function pfPayWhy(e) {
   const code = (e && e.code) || "";
   const said = String((e && e.message) || "");
-  const deploy = "supabase functions deploy mpesa-config mpesa-stk mpesa-callback";
+  const deploy = "supabase functions deploy mpesa-config mpesa-stk pay-callback";
   if (code === "not_configured") {
     return "M-Pesa is not switched on for this deployment yet — the server has no Daraja keys. Nothing was charged.";
   }
   if (code === "callback_url" || /invalid\s*callback\s*url/i.test(said)) {
-    /* no `code` means the function answering is older than this release: the
-       newest one checks the address before it ever calls Safaricom */
+    /* The card used to carry the server's own instruction — "Clear
+       MPESA_CALLBACK_URL and the address is built from SUPABASE_URL
+       automatically" — which is a note to a developer, printed in front of the
+       person paying. It now reads as a sentence to them, and still names the
+       address, because that address is the whole diagnosis. */
+    const shown = (said.match(/https?:\/\/[^\s"']+/) || [])[0] || "";
     const stale = !code;
     return (
-      "M-Pesa could not be started because this deployment's callback address is wrong. " +
-      "That is a setting on the server, not something you did. " +
-      (stale
-        ? "The function answering is an older copy — deploy it again: " + deploy + ". Nothing was charged. "
-        : "Clear MPESA_CALLBACK_URL and the address is built from SUPABASE_URL automatically. ") +
-      (said && !/bad request/i.test(said) ? said : "")
-    ).trim();
+      "The M-Pesa prompt did not start: the address Safaricom is told to reply to " +
+      (shown ? "(" + shown + ") " : "") +
+      "is not one it will accept. That is a setting on this deployment, not something you did, " +
+      "and your number is fine. Nothing was charged. " +
+      "Whoever runs PathFinder has to fix it once; the payment will work as soon as they do." +
+      (stale ? " The payment function answering looks like an older copy." : "")
+    );
   }
   if ((e && (e.status === 502 || e.status === 503 || e.status === 504)) || /bad gateway|failed to fetch|load failed/i.test(said)) {
     return (

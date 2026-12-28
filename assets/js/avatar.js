@@ -101,7 +101,7 @@ function genAvatar(name, size) {
   const pref = avatarPref();
   const who = String(name || sessionName() || "Guest");
   const px = Number(size) || 40;
-  const round = `width:${px}px;height:${px};border-radius:50%;display:block;object-fit:cover`;
+  const round = `width:${px}px;height:${px}px;border-radius:50%;display:block;object-fit:cover`;
 
   if (pref.kind === "upload" && pref.data) {
     return `<img src="${pref.data}" alt="${esc(who)}" width="${px}" height="${px}" style="${round}">`;
@@ -205,33 +205,45 @@ function tutorPhoto(t) {
 
 function tutorAvatar(t, size = 46) {
   const px = Number(size) || 46;
+  /* "Is this me?" — a live tutor's own record arrives from the database with a
+     uuid id, not the sample list's "tx-…", and `S.profile.name` can still be
+     empty at the moment the workspace paints. So it was answered "no", and the
+     tutor saw somebody else's illustrated face in the very card headed "How
+     learners see you", while their own photograph sat in the header. Four
+     honest ways to recognise the same person. */
+  const same = (a, b) => String(a || "") !== "" && String(a) === String(b);
   const own =
     t &&
     typeof SESSION !== "undefined" &&
     SESSION &&
     SESSION.role === "tutor" &&
-    (String(t.id).indexOf("tx-") === 0 || (S.profile && S.profile.name === t.name));
+    (String(t.id).indexOf("tx-") === 0 ||
+      same(t.id, SESSION.tutorId) ||
+      same(t.profileId, SESSION.id) ||
+      same(t.profile_id, SESSION.id) ||
+      same(t.name, (S.profile || {}).name) ||
+      same(t.name, SESSION.name));
   if (own) {
     /* the signed-in tutor sees the picture they chose for themselves */
     const pref = (S.profile || {}).avatar;
     const chosen = pref && pref.kind && pref.kind !== "initials";
     if (chosen) {
-      return `<span class="avatar" style="width:${px}px;height:${px};flex-basis:${px}px;overflow:hidden;border-radius:50%;display:grid">${genAvatar(
+      return `<span class="avatar" style="width:${px}px;height:${px}px;flex-basis:${px}px;overflow:hidden;border-radius:50%;display:grid">${genAvatar(
         t.name,
         px
       )}</span>`;
     }
   }
-  const round = `width:${px}px;height:${px};border-radius:50%;display:block;object-fit:cover`;
+  const round = `width:${px}px;height:${px}px;border-radius:50%;display:block;object-fit:cover`;
   const photo = tutorPhoto(t);
   if (photo) {
-    return `<span class="avatar" style="width:${px}px;height:${px};flex-basis:${px}px;overflow:hidden"><img src="${esc(
+    return `<span class="avatar" style="width:${px}px;height:${px}px;flex-basis:${px}px;overflow:hidden"><img src="${esc(
       photo
     )}" alt="${esc(t.name)}" width="${px}" height="${px}" class="av-img" style="${round}" loading="lazy" decoding="async"></span>`;
   }
   const pref = (t && t.avatar) || {};
   const id = pref.kind === "art" ? avatarArtId(pref) : tutorFaceId(t);
-  return `<span class="avatar" style="width:${px}px;height:${px};flex-basis:${px}px;overflow:hidden"><img src="${avatarRoot()}assets/avatars/${id}.jpg" alt="${esc(
+  return `<span class="avatar" style="width:${px}px;height:${px}px;flex-basis:${px}px;overflow:hidden"><img src="${avatarRoot()}assets/avatars/${id}.jpg" alt="${esc(
     t.name
   )}" width="${px}" height="${px}" class="av-img" style="${round}" loading="lazy" decoding="async"></span>`;
 }

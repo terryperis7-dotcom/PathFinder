@@ -227,7 +227,7 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
       "mpesa-stk": {
         __status: 500,
         error:
-          "M-Pesa will only call an https address, and MPESA_CALLBACK_URL is http://localhost:54321/functions/v1/mpesa-callback. Use https://<your-project>.supabase.co/functions/v1/mpesa-callback.",
+          'M-Pesa will not call a port, and MPESA_CALLBACK_URL is "https://abcdefgh.supabase.co:8443/functions/v1/pay-callback" with :8443 in it. Clear that secret and the address is built from SUPABASE_URL automatically.',
         code: "callback_url"
       }
     });
@@ -237,9 +237,13 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     click(w, $(w, "#payGo"));
     await wait(400);
     const said = txt($(w, "#payErr"));
-    check("callback: the reason is shown, not hidden", /https address/i.test(said), said.slice(0, 160));
-    check("callback: it says the fault is the server's", /not something you did/i.test(said), said.slice(0, 160));
+    check("callback: the reason is shown, not hidden", /address Safaricom is told to reply to/i.test(said), said.slice(0, 200));
+    check("callback: it names the address, which is the diagnosis", /abcdefgh\.supabase\.co:8443/.test(said), said.slice(0, 200));
+    check("callback: it says the fault is the server's", /not something you did/i.test(said), said.slice(0, 200));
     check("callback: the phone number is not blamed", /Safaricom number/.test(said) === false, said.slice(0, 120));
+    /* v43: the server's note to a developer must never be printed to a learner */
+    check("callback: no copy-paste instruction reaches the payer", /MPESA_CALLBACK_URL|SUPABASE_URL/.test(said) === false, said.slice(0, 200));
+    check("callback: it says the money did not move", /Nothing was charged/i.test(said), said.slice(0, 200));
     check("callback: nothing is marked paid", w.eval("!(S.bookings[0]||{}).paid"));
     /* and the person can try again with no limit in the way */
     check("callback: the button is offered again", Boolean($(w, "[data-pay-start]")));
@@ -494,11 +498,17 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
 
     const stale = why({ status: 502, message: "Bad Request - Invalid CallBackURL" });
     check("why: Safaricom's own line is never the whole answer", stale !== "Bad Request - Invalid CallBackURL" && !/^Bad Request/.test(stale), stale);
-    check("why: it names the deploy command when the function is an old copy", /supabase functions deploy/.test(stale) && /mpesa-stk/.test(stale), stale);
+    check("why: an old copy is named as one", /older copy/i.test(stale), stale);
     check("why: and says the money did not move", /Nothing was charged/i.test(stale), stale);
 
-    const configured = why({ code: "callback_url", message: "M-Pesa will only call an https address", status: 500 });
-    check("why: a callback that is known to be wrong names the setting", /MPESA_CALLBACK_URL|SUPABASE_URL/.test(configured), configured);
+    const configured = why({
+      code: "callback_url",
+      message: 'M-Pesa will only call an https address, and MPESA_CALLBACK_URL is "http://abc.supabase.co/functions/v1/pay-callback".',
+      status: 500
+    });
+    /* v43: the payer gets the address and the verdict, never the server's note */
+    check("why: a callback that is known to be wrong names the address", /abc\.supabase\.co/.test(configured), configured);
+    check("why: and keeps the setting name out of the payer's way", /MPESA_CALLBACK_URL|SUPABASE_URL/.test(configured) === false, configured);
 
     const gateway = why({ status: 502 });
     check("why: a 502 with no body is a deploy problem, said plainly", /502/.test(gateway) && /mpesa-stk/.test(gateway), gateway);

@@ -251,9 +251,10 @@ no detail — a bare 502 in the console and nothing else.
 
 - **The server tries again with the address it can derive.** If Safaricom refuses
   the callback address, `pushWithFallback()` retries once with
-  `https://<project>.supabase.co/functions/v1/mpesa-callback/<token>`, built from
+  `https://<project>.supabase.co/functions/v1/pay-callback/<token>`, built from
   `SUPABASE_URL`. A stale `MPESA_CALLBACK_URL` secret now costs one round trip
-  instead of a failed lesson.
+  instead of a failed lesson. (In v43 the derived name moved from
+  `mpesa-callback` to `pay-callback`; see §10.)
 - **A crash can no longer be a bare 502.** The function's door catches whatever
   escapes and answers in the same JSON shape as every other path, with
   `code: "crashed"` and "nothing was charged" in the sentence. `mpesa-config` got
@@ -267,7 +268,7 @@ The lesson for the deployment: **static files alone do not fix this one.** The
 three functions have to be pushed as well:
 
 ```
-supabase functions deploy mpesa-config mpesa-stk mpesa-callback
+supabase functions deploy mpesa-config mpesa-stk pay-callback mpesa-callback
 ```
 
 ---
@@ -276,11 +277,12 @@ supabase functions deploy mpesa-config mpesa-stk mpesa-callback
 
 | | |
 |---|---|
-| `npm run test:all` | **16 suites, 2,138 checks, 0 failures** |
+| `npm run test:all` | **16 suites, 2,170 checks, 0 failures** |
 | `deno test supabase/functions/` | 52 passed |
 | `./tools/sql_harness/run.sh` | every migration applies cleanly |
 
-New in this release: `tests/sw.test.js` (33) and `tests/calendar.test.js` (96).
+New in this release: `tests/sw.test.js` (33), `tests/calendar.test.js` (96), and the
+v43 blocks in `npm test` (+20), `tests/roles.test.js` (+8) and `tests/mpesa.test.js` (+4).
 
 Every suite above was run individually on this container and passed; the new ones
 are `npm test` 192 (+10) and `tests/sw.test.js` 33 (+7). `tests/ui.test.js` was
@@ -329,3 +331,164 @@ No migration and no edge function changed in this release: run
 visit. The three functions from v40 (`mpesa-config`, `mpesa-stk`,
 `mpesa-callback`) still need `supabase functions deploy` if that has not been
 done — see `docs/CHANGES-v40.md` §5.
+
+---
+
+# §10 — v43: three things a photograph of a phone showed
+
+Three reports, three different causes, and only one of them was in the code the
+report pointed at.
+
+## 1. "the tutor card avatar isn't the same as the one on the card"
+
+The card headed **How learners see you** was showing somebody else's illustrated
+face while the header two inches above it showed the tutor's own photograph. Two
+faults stacked:
+
+**It did not recognise the tutor.** `tutorAvatar()` decides "is this me?" by
+looking at the record it was handed. It knew two answers — an id starting `tx-`
+(the sample list) and a name equal to `S.profile.name` — and neither is true for
+a real tutor: their record carries a **uuid** from `tutor_profiles`, and
+`S.profile.name` is still empty at the moment the workspace paints. So the
+answer was "no", and the code took the branch that draws the directory's
+illustration for that person. It now recognises the same person four ways: the
+session's `tutorId`, the record's `profile_id` against `SESSION.id`, the name
+against the profile, and the name against the session. Anything else still gets
+an illustration, which is right — one tutor must never wear another's face.
+
+**And every avatar in the app was drawn the wrong shape.** Three of the four
+markup branches wrote `height:${px}` instead of `height:${px}px`. A bare number
+is not a length, so the browser dropped the declaration, the circle lost its
+height, and the picture was squeezed by whatever box it sat in. That is the
+"not the same as the one on the card" look — the same image, distorted. Fixed in
+all four branches.
+
+## 2. "i still cannot send messages or chat" — the tutor's inbox
+
+The **Messages** page showed `0 conversations` and "No conversations yet" to a
+tutor who had sessions coming in. The page was not the problem: `messages.js` is
+six honest lines that call `renderInbox()`. The list was.
+
+`myThreads()` builds one thread per person from `myBookings()`, and for every
+booking it looked the tutor up in **`PF_TUTORS`** — the demonstration list that
+ships in `core.js` and holds `t1`, `t2`, `t3`. A real session carries the uuid of
+a real `tutor_profiles` row, so the lookup returned `undefined`, and the next
+line was `if (!t) return;`. **Every live booking was dropped before a thread
+could be built.** A tutor saw an empty inbox; a learner with a live session could
+have the same hole on the other side. Nothing was ever wrong with sending — there
+was nothing to send into.
+
+Now the record is found in the live directory first (`findTutor`, the same
+function the tutor cards use), then the sample list, then the booking's own
+`tutorName`, and a signed-in tutor is always their own record. The booking is no
+longer allowed to disappear because a *name* lookup missed. `myBookings()` also
+now tries three places for the tutor's id — the session, `PF_LIVE_SELF_TUTOR`
+(the row read at sign-in) and the profile — instead of silently falling back to
+"the rows nobody claimed".
+
+The empty state itself is honest and unchanged: a tutor with no sessions has no
+conversation to open, and the page says so and offers their students. What
+changed is that a tutor *with* sessions can no longer be shown that page.
+
+## 3. M-Pesa: the callback, by the name you asked for
+
+### What was actually wrong
+
+The card said the callback address was wrong, and that sentence is produced by
+**our own server before Safaricom is ever called** — `mpesa-stk` validates the
+address, finds it unusable, and stops. So the fault is in the `MPESA_CALLBACK_URL`
+secret or in what is derived when it is absent, not in the Daraja request, not in
+the amount, and not in the phone. The old message then handed the reader the
+server's note (*"Clear MPESA_CALLBACK_URL and the address is built from
+SUPABASE_URL automatically"*) — developer copy, printed in front of the person
+paying. That sentence is gone; the card now names the address, says the fault is
+the deployment's, says the number is fine, and says nothing was charged.
+
+The address is now built as `…/functions/v1/pay-callback`, and Safaricom gets a
+name with nothing in it to object to.
+
+### The new function
+
+`supabase/functions/pay-callback/index.ts` — the same contract as the old
+callback, under the new name:
+
+| The brief asked for | Where it is |
+|---|---|
+| accepts POST with no Supabase JWT | `supabase/config.toml` → `[functions.pay-callback] verify_jwt = false` |
+| token checked as `?t=` | `searchParams.get("t")` against `MPESA_CALLBACK_TOKEN`; the token in the path is still accepted, because that is what this app sends |
+| only when `MPESA_CALLBACK_TOKEN` is set | `if (expected) { … }` — unset means no token check |
+| match on `checkout_request_id` | `payments ... eq("checkout_request_id", …).maybeSingle()` |
+| `ResultCode 0` → `status='success'` + `mpesa_receipt` | `stateFor(cb.resultCode)` → `receipt` |
+| anything else → `status='failed'` + `result_desc` | same branch, `result_desc` sliced to the column |
+| ignore a repeat on an already-successful payment | read-time `if (row.status === "success") return`, write-time `.neq("status", "success")` |
+| always answer so Daraja stops retrying | `200 {ResultCode:0, ResultDesc:"Accepted"}` on every path |
+| a guard against a wrong amount | kept from the old function: a mismatch is recorded as a failure with the two numbers in `result_desc` |
+
+`supabase/config.toml` also sets `verify_jwt = false` for `mpesa-callback` (so a
+project still pointing its secret at the old function keeps working through the
+cut-over), `mpesa-config` and `mpesa-status`. It deliberately does **not** loosen
+`mpesa-stk`: only a signed-in browser may ask for a prompt.
+
+`_shared/daraja.ts` now derives `…/functions/v1/pay-callback`, and still accepts an
+explicit `MPESA_CALLBACK_URL` naming either function — so nobody has to fix a
+secret in a hurry for the callback to reach code that exists.
+
+`mpesa-stk`'s final catch logs `booking_id`, `payment_id`, `amount` and the
+sentence, through `console.error`, in the one place a deployment's failures are
+read. No secret is ever printed.
+
+### What happens after a successful payment — unchanged, on purpose
+
+Nothing in the app has to run for the money to land in the right place, because
+it was put in the database in v40: the `payments_settle()` trigger
+(`20261119090300_session_lifecycle.sql`) fires on the row this callback updates.
+On `status = 'success'` it stamps `bookings.paid_at`, sets `bookings.status =
+'Paid'` when the lesson has ended, and takes `fee_kes` from the amount when it is
+missing. A payment made in advance keeps its phase and only records the date.
+The callback does not touch the booking — one writer, so the two can never
+disagree.
+
+### Not done, deliberately
+
+The old `mpesa-callback` is still in the repository and still deployed. It is
+removed only after a real test payment has gone through on `pay-callback`.
+
+## What you have to do yourself
+
+Every one of these needs your Supabase account or your git clone; none can be
+done from here.
+
+1. **Copy the folder** into `D:\PROJECTS\pathfinder-kenya\` (as always) and push.
+   New files: `supabase/config.toml`, `supabase/functions/pay-callback/index.ts`.
+2. **Deploy the functions** from the project root:
+   ```
+   supabase functions deploy mpesa-stk
+   supabase functions deploy pay-callback
+   supabase functions deploy mpesa-config
+   ```
+   `pay-callback` has to be a *new* function, so it is deployed by name once;
+   after that it is in the list like any other.
+3. **Check the deploy read `config.toml`.** Supabase → Edge Functions →
+   `pay-callback` → it must not require a JWT. If the CLI version predates
+   `verify_jwt` in `config.toml`, set it in the dashboard for `pay-callback`
+   *and* leave `mpesa-callback` as it is.
+4. **Delete the `MPESA_CALLBACK_URL` secret** (Project Settings → Edge Functions
+   → Secrets), if it exists. The address is then derived from `SUPABASE_URL` as
+   `https://wldyjursbrdfdhtcrorc.supabase.co/functions/v1/pay-callback` and can
+   never go stale again. If you would rather set it by hand, it must be exactly
+   that string — `https`, no port, no query string.
+5. **Keep the four Daraja secrets**: `MPESA_CONSUMER_KEY`, `MPESA_CONSUMER_SECRET`,
+   `MPESA_SHORTCODE`, `MPESA_PASSKEY` (and `MPESA_ENV` if you use it). Nothing in
+   this release reads a new secret, and `MPESA_CALLBACK_TOKEN` stays optional.
+6. **Watch one test payment end to end.** Console → Deployment shows the address
+   in use. Pay the smallest real amount you can, then check:
+   ```
+   select id, status, mpesa_receipt, result_desc, amount_kes
+     from payments order by id desc limit 3;
+   ```
+   `status = success` and a receipt means the callback arrived. Only then is the
+   old function safe to delete.
+7. **Reload the site once** (`Ctrl+Shift+R`, or open `/phone-check.html` and press
+   *Fix this phone*) so the new build's files are the ones in the browser.
+
+Nothing else: there is no migration in this release.

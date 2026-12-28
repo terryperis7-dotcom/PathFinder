@@ -152,7 +152,7 @@ the **quote** of a _confirmed_ one:
 
 - `mpesa-quote` (new, or a mode on `mpesa-stk`): rate × agreed minutes, rounded, plus a
   stated tolerance. This is the number shown on the checkout screen.
-- `mpesa-callback`: `ResultCode 0` → write `escrow='held'`, `held_at=now()`,
+- `pay-callback` (was `mpesa-callback`): `ResultCode 0` → write `escrow='held'`, `held_at=now()`,
   `release_at = slot_end + release_window`; announce "your slot is held" to both sides.
 - `mpesa-b2c` (new): pays the tutor from the working account; writes `payout_ref`,
   `released_at`, `commission_kes`; on failure keeps the money `held` and alerts admin —

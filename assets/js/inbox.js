@@ -33,8 +33,14 @@ function myTutorId() {
 function myBookings() {
   const all = Array.isArray(S.bookings) ? S.bookings : [];
   if (meRole() === "tutor") {
-    const tid = myTutorId();
-    return all.filter((b) => (tid ? b.tutorId === tid : b.mine === false));
+    /* the id can arrive from three places: the session, the tutor's own row read
+       at sign-in, or the record the workspace holds. Try all of them before
+       falling back to "the rows nobody claimed". */
+    const tid =
+      myTutorId() ||
+      (typeof PF_LIVE_SELF_TUTOR !== "undefined" && PF_LIVE_SELF_TUTOR && PF_LIVE_SELF_TUTOR.id) ||
+      ((S.profile || {}).tutorId || "");
+    return all.filter((b) => (tid ? String(b.tutorId) === String(tid) : b.mine === false));
   }
   const name = meName();
   return all.filter((b) => b.mine || b.learner === name || !b.learner);
@@ -67,8 +73,20 @@ function myThreads() {
   const byPerson = new Map();
   const rows = [];
 
+  /* The tutor record has to come from the *directory*, not the sample list.
+     `PF_TUTORS` holds the demonstration tutors only; a real session carries the
+     id of a real tutor row, so looking them up there found nothing and every
+     live booking was dropped on the floor — which is why a tutor with sessions
+     was told "No conversations yet", and why there was nothing to send into. */
+  const tutorFor = (b) =>
+    (typeof findTutor === "function" ? findTutor(b.tutorId) : null) ||
+    (PF_TUTORS || []).find((x) => String(x.id) === String(b.tutorId)) ||
+    (b.tutorName ? { id: b.tutorId, name: b.tutorName, subjects: [b.subject] } : null) ||
+    /* the tutor looking at their own inbox always has a record: themselves */
+    (role === "tutor" ? { id: b.tutorId, name: b.tutorName || meName(), subjects: [b.subject] } : null);
+
   myBookings().forEach((b) => {
-    const t = (PF_TUTORS || []).find((x) => x.id === b.tutorId);
+    const t = tutorFor(b);
     if (!t) return;
     const name = role === "tutor" ? b.learner || "Learner" : t.name;
     const key = role === "tutor" ? "n-" + personKeyOf(name) : "t-" + t.id;

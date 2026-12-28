@@ -128,7 +128,13 @@ export interface CallbackAddress {
   why?: string;
 }
 
-const CALLBACK_PATH = "/functions/v1/mpesa-callback";
+/* The function Safaricom is told to call. It is `pay-callback` because Daraja's
+   refusal — "Bad Request - Invalid CallBackURL" — gives nobody a way to tell a
+   real fault from a word it does not like in the path, and `mpesa` appears in
+   this address three times otherwise. `mpesa-callback` is still deployed and
+   still accepts these calls, so a project whose secret names the old function
+   keeps working; only the derived default moved. */
+const CALLBACK_PATH = "/functions/v1/pay-callback";
 const CALLBACK_MAX = 255; /* Daraja's own limit; the token is 32 chars */
 
 /** true for a host Safaricom could never reach (localhost, a bare IP, no dot) */
@@ -168,7 +174,7 @@ export function callbackAddress(opts: {
       ok: false,
       url: "",
       why:
-        "This project has no callback address for M-Pesa. Set MPESA_CALLBACK_URL to https://<your-project>.supabase.co/functions/v1/mpesa-callback (Supabase → Edge functions → Secrets).",
+        "This project has no callback address for M-Pesa and none could be derived — SUPABASE_URL is not set. Leave MPESA_CALLBACK_URL unset and it is built from SUPABASE_URL automatically.",
     };
   }
 
@@ -183,24 +189,24 @@ export function callbackAddress(opts: {
     return {
       ok: false,
       url: base,
-      why: `M-Pesa will only call an https address, and MPESA_CALLBACK_URL is ${base}. Use https://<your-project>.supabase.co/functions/v1/mpesa-callback.`,
+      why: `M-Pesa will only call an https address, and MPESA_CALLBACK_URL is "${base}". Clear that secret and the address is https://<your-project>.supabase.co/functions/v1/pay-callback automatically.`,
     };
   }
   if (u.port && u.port !== "443") {
-    return { ok: false, url: base, why: `M-Pesa will not call a port, and MPESA_CALLBACK_URL has :${u.port}. Remove it.` };
+    return { ok: false, url: base, why: `M-Pesa will not call a port, and MPESA_CALLBACK_URL is "${base}" with :${u.port} in it. Clear that secret and the address is built from SUPABASE_URL automatically.` };
   }
   if (unreachable(u.hostname)) {
     return {
       ok: false,
       url: base,
-      why: `M-Pesa cannot reach ${u.hostname} from outside your machine. Point MPESA_CALLBACK_URL at https://<your-project>.supabase.co/functions/v1/mpesa-callback.`,
+      why: `M-Pesa cannot reach ${u.hostname} from outside your machine, and MPESA_CALLBACK_URL is "${base}". Clear that secret and the address is built from SUPABASE_URL automatically.`,
     };
   }
   if (u.search) {
     return {
       ok: false,
       url: base,
-      why: `M-Pesa rejects a callback address with a query string, and MPESA_CALLBACK_URL has "${u.search}". Put the token in the path instead — the app adds it for you.`,
+      why: `M-Pesa rejects a callback address with a query string, and MPESA_CALLBACK_URL is "${base}" — the "${u.search}" at the end is the problem. Clear that secret and the token goes in the path instead, which the app does for you.`,
     };
   }
 
