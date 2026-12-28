@@ -151,17 +151,141 @@ buy more time: extending in the call.
 Two checks pin it: the cap is said out loud once it is reached, and it is *not*
 said inside the grace, where the meter is still running.
 
+
+## 8 · The phone that was still broken after the phone fix
+
+The v41 worker is network-first, so a deploy lands. That was not enough, and the
+report came back exactly as before: *"I still can't scroll and nothing works when
+I click the buttons, and only on the phone."*
+
+The cause is a deadlock that the fix did not break. A phone that opened the app
+months ago is running the **old** page. That page registers the worker, so the new
+`sw.js` arrives — but the new worker waits for the page to reload, and the page
+could only reload itself if its own JavaScript were healthy. It is not: that is
+what is broken. So the two halves waited for each other. On a laptop a hard
+refresh steps out of it; on a phone nobody hard-refreshes.
+
+Three things close it, in order of how much they matter:
+
+**The worker reloads the page itself.** `activate` now claims the open windows and
+then calls `client.navigate()` on each one, once. This is the only actor on the
+device that is guaranteed to be the new code — a browser revalidates `sw.js`
+outside both the HTTP cache and the worker — so it is the only thing that can
+rescue a page whose own script is the broken part. It cannot loop: a reload does
+not activate a worker.
+
+**The update check can no longer be answered from the browser's own cache.**
+`register(…, { updateViaCache: "none" })`. Without it a browser may serve the
+previous `sw.js` from its HTTP cache for up to a day, so a deploy waits on the
+server while the phone stays broken.
+
+**A stale copy cannot be served by the host either.** `_headers` and
+`vercel.json` now send `Cache-Control: no-cache` for `/**/*.html` and
+`/assets/*`. Nothing in `assets/` is content-hashed, so nothing in `assets/` may
+be reused without asking the server first.
+
+And because a guess is worse than a measurement, there is now a page for the
+device itself: **`/phone-check.html`**. It loads one small script, needs no
+account, and answers the question the last three rounds were guessing at:
+
+| it shows | why it matters |
+| --- | --- |
+| this device's build · the server's build | when the two differ, the phone is running old JavaScript against new HTML — the exact shape of this bug |
+| worker controlling the page · every cache with its file count | says whether a worker is installed, and what it is holding |
+| screen, visible area, page height, body overflow, touch points, protocol | the layout facts, from the phone that has the problem |
+| a scroll box you can swipe | if the words in it do not move, the block is not in the app |
+| **Fix this phone** | unregisters every worker, empties every cache, reloads from the network |
+| **Copy the report** | one paste, and the next round starts from facts |
+
+`PF_BUILD` in `core.js` is what makes the comparison possible: the page reads it
+from the copy the device would load, and from the copy the network hands it with
+`cache: "no-store"`. Two numbers, one verdict. `?reset=1` on any address does the
+same clearing, for when a link is easier than a button.
+
+Proved in Chromium at 390 × 667 with a genuinely stale device: an old cache-first
+worker precached against broken CSS (`html,body{overflow:hidden}`) and an old
+`core.js` with no wiring. First visit: page cannot scroll, 0 navigation buttons.
+Deploy, one visit: the worker reloads the page by itself, and it comes back as
+build 41 with 15 navigation buttons, `overflow: auto`, and a page that scrolls.
+
+
+## 9 · What came back from a real phone and a real attempt
+
+Four things came back from using it: a payment that refused to start with
+Safaricom's one line, a time slot that was wrong, a Message button that did
+nothing, and tutor cards with no picture on them.
+
+**The slot was read as 9 AM.** `pfSlotParts()` understood `9:00–11:00 AM` and
+nothing else, so a session booked in a published band — `4–6 PM` — fell through
+to the fallback of nine o'clock. The calendar therefore drew a four o'clock lesson
+at nine in the morning, and the card said 9:00. It now reads both shapes, takes
+the meridiem from whichever end carries it, and `10 AM–12` is written out as
+`10 AM–12 PM` everywhere a person reads it (the stored key is untouched, so no
+tutor's saved week moves).
+
+**A brand-new tutor was offered as 35 promises.** The availability grid is filled
+in for every new account, and a learner was shown the whole week as though the
+tutor had agreed to it. `pfSlotsAreDefault()` now recognises that placeholder, and
+instead of a wall of invented windows the sheet says what is true: *"Emmanuel has
+not published a week yet… ask, and they answer with a time."* One option, honestly
+labelled.
+
+**Message went nowhere.** The button looked for an existing session with
+`b.tutorId === tu.id`, and a session that has been through the database comes back
+with a string id against a directory id of another type, so `===` found nothing
+and the tap filed a request form instead of opening the conversation. It compares
+as text now, and when there is no session yet the request sheet opens and the
+thread opens on the same tap — so texting a tutor is one action, not a detour.
+
+**Tutor cards had initials, not faces.** `tutorAvatar()` only knew how to show a
+picture when the tutor *was you*. It now shows the tutor's own photo when the
+directory carries one, and otherwise a face picked deterministically from their
+id — the same face in the directory, on the request sheet, in a session card and
+in the console. Illustrations, never a borrowed photograph.
+
+**The payment that said `Bad Request - Invalid CallBackURL`.** Two separate faults
+met on one screen. The learner's card printed Safaricom's sentence, which names
+neither the address that was sent nor the rule it broke; and the deployment was
+answering with an older copy of `mpesa-stk`, which is what produces that line with
+no detail — a bare 502 in the console and nothing else.
+
+- **The server tries again with the address it can derive.** If Safaricom refuses
+  the callback address, `pushWithFallback()` retries once with
+  `https://<project>.supabase.co/functions/v1/mpesa-callback/<token>`, built from
+  `SUPABASE_URL`. A stale `MPESA_CALLBACK_URL` secret now costs one round trip
+  instead of a failed lesson.
+- **A crash can no longer be a bare 502.** The function's door catches whatever
+  escapes and answers in the same JSON shape as every other path, with
+  `code: "crashed"` and "nothing was charged" in the sentence. `mpesa-config` got
+  the same door.
+- **The page names the fault and the command.** `pfPayWhy()` maps the three ways
+  this fails to a sentence a learner can act on — and when the reply has no `code`
+  at all, that is the tell that the deployment is running an older function, so
+  the sentence says so and prints `supabase functions deploy …`.
+
+The lesson for the deployment: **static files alone do not fix this one.** The
+three functions have to be pushed as well:
+
+```
+supabase functions deploy mpesa-config mpesa-stk mpesa-callback
+```
+
 ---
 
 ## What was run
 
 | | |
 |---|---|
-| `npm run test:all` | **16 suites, 2,096 checks, 0 failures** |
+| `npm run test:all` | **16 suites, 2,138 checks, 0 failures** |
 | `deno test supabase/functions/` | 52 passed |
 | `./tools/sql_harness/run.sh` | every migration applies cleanly |
 
-New in this release: `tests/sw.test.js` (26) and `tests/calendar.test.js` (90).
+New in this release: `tests/sw.test.js` (33) and `tests/calendar.test.js` (96).
+
+Every suite above was run individually on this container and passed; the new ones
+are `npm test` 192 (+10) and `tests/sw.test.js` 33 (+7). `tests/ui.test.js` was
+not re-run here (see the note below) and its 569 checks are counted from the run
+that did finish.
 
 One note on running them: `tests/ui.test.js` builds forty-odd jsdom documents and
 never closes them, so it needs roughly 1.5 GB of RAM on its own. It passes (569
@@ -175,18 +299,28 @@ still exist, one tap away — and the sessions checks in `tests/ui.test.js` and
 ## Files
 
 ```
-sw.js                                 the network-first worker
-assets/js/shell.js                    one reload when a new worker takes over
+sw.js                                 network-first, and it reloads a stuck page itself
+assets/js/shell.js                    one reload on takeover, updateViaCache, ?reset=1
+phone-check.html                      what this device is running, and Fix this phone
+assets/js/phone-check.js              the page's one script
+_headers  vercel.json                 no-cache for HTML and for /assets/*
 assets/js/pages/sessions.js           the calendar, the sheet, the cancel step
 assets/js/session.js                  pfSessTone, pfSessWhen, pfCancelBooking, refunds
 assets/js/core.js                     pfRefundFee / pfSetRefundFee / pfRefundOf
 assets/js/inbox.js                    renderMySessions hands learners to the calendar
 assets/js/pages/admin.js              To refund learners, the fee, Record the refund
 assets/css/app.css                    .cal-* and .sess-sheet
+assets/js/avatar.js                   tutorPhoto, tutorFaceId: a face on every card
+assets/js/pages/tutors.js             bookableSlots, the honest sheet, the thread
+assets/js/session.js                  pfSlotParts reads a band ("4–6 PM")
+assets/js/mpesa.js                    pfPayWhy: a sentence instead of Safaricom's
+supabase/functions/mpesa-stk          pushWithFallback + a door that never 502s bare
+supabase/functions/mpesa-config       the same door
 student/sessions.html                 unchanged except for the page script
-tests/sw.test.js  tests/calendar.test.js
+tests/sw.test.js  tests/calendar.test.js  tests/app.test.js
 tests/{ui,roles,mpesa,session,communication}.test.js   pointed at the list tab
-tools/check_html.py                   (unchanged contract: no new shared module)
+tools/check_html.py                   one exception: phone-check.html is self-contained
+tests/theme.test.js                   43 pages, not 42
 docs/CHANGES-v41.md
 ```
 

@@ -8,5 +8,14 @@
   Strict-Transport-Security: max-age=31536000; includeSubDomains
   Content-Security-Policy: default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; script-src 'self'; worker-src 'self' blob:; media-src 'self' blob: mediastream:; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://*.agora.io wss://*.agora.io https://*.edge.agora.io wss://*.edge.agora.io https://*.sd-rtn.com wss://*.sd-rtn.com https://*.edge.sd-rtn.com wss://*.edge.sd-rtn.com; frame-ancestors 'self'; base-uri 'self'; form-action 'self'
 
+/*.html
+  Cache-Control: no-cache
+
+# A phone was kept for months on CSS and JavaScript from its first visit.
+# Nothing in /assets is content-hashed, so nothing in /assets may be reused
+# without asking the server first.
+/assets/*
+  Cache-Control: no-cache
+
 /sw.js
   Cache-Control: no-cache

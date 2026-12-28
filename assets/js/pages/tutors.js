@@ -193,12 +193,23 @@ function renderFind(box) {
   $("#tutMode").addEventListener("change", apply);
   apply();
 }
+/* The windows a learner may pick for this tutor.
+   A tutor who has published a week gets exactly that week. A tutor who has
+   never touched the grid gets one honest option — "ask me" — because the sample
+   grid is filled in for every new account and offering it turned a placeholder
+   into 35 promises the tutor never made. */
+function bookableSlots(t) {
+  const slots = pfTutorSlots(t);
+  if (!slots.length || pfSlotsAreDefault(slots)) return [{ d: "Ask", t: "", ask: true }];
+  return slots;
+}
+
 function requestModal(tid) {
   const t = findTutor(tid);
   if (!t) return;
   const pref = S._tutorSubject && t.subjects.includes(S._tutorSubject) ? S._tutorSubject : t.subjects[0];
   openModal(
-    `<div style="display:flex;gap:12px;align-items:center;margin-bottom:6px">${tutorAvatar(t, 44)}<div style="flex:1;min-width:0"><h3 style="font-size:18px">Request a session</h3><p class="tiny muted">${esc(t.name)} · KES ${t.rate}/hr</p></div><button class="modal-x" data-close>${ic("i-x")}</button></div><div class="divider"></div><label class="flab">Subject</label><div class="prog-chips" id="reqSubj" style="margin-bottom:16px">${t.subjects.map((s, i) => `<button class="quiz-opt sel" style="width:auto;padding:9px 16px;border-radius:99px;font-weight:700;font-size:13px" data-s="${esc(s)}"><span class="k" style="width:22px;height:22px;border-radius:7px;font-size:10px">${i + 1}</span>${esc(s)}</button>`).join("")}</div><label class="flab">Time slot</label><div style="display:flex;flex-direction:column;gap:8px;margin-bottom:16px" id="reqSlots">${pfTutorSlots(t).map((s, i) => `<button class="slot-opt" data-slot="${i}">${ic("i-cal")} <b style="min-width:44px">${s.d}</b> <span class="muted">${s.t}</span></button>`).join("")}</div><label class="flab" for="reqNote">Notes (optional)</label><textarea class="input" id="reqNote" rows="2" placeholder="e.g. Chemistry Paper 2, organic chemistry"></textarea><div style="display:flex;gap:10px;margin-top:18px"><button class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-lime" id="reqSend" style="margin-left:auto">${ic("i-send", "sm")} Send request</button></div>`
+    `<div style="display:flex;gap:12px;align-items:center;margin-bottom:6px">${tutorAvatar(t, 44)}<div style="flex:1;min-width:0"><h3 style="font-size:18px">Request a session</h3><p class="tiny muted">${esc(t.name)} · KES ${t.rate}/hr</p></div><button class="modal-x" data-close>${ic("i-x")}</button></div><div class="divider"></div><label class="flab">Subject</label><div class="prog-chips" id="reqSubj" style="margin-bottom:16px">${t.subjects.map((s, i) => `<button class="quiz-opt sel" style="width:auto;padding:9px 16px;border-radius:99px;font-weight:700;font-size:13px" data-s="${esc(s)}"><span class="k" style="width:22px;height:22px;border-radius:7px;font-size:10px">${i + 1}</span>${esc(s)}</button>`).join("")}</div><label class="flab">Time slot</label><div style="display:flex;flex-direction:column;gap:8px;margin-bottom:8px" id="reqSlots">${bookableSlots(t).map((s, i) => `<button class="slot-opt" data-slot="${i}">${ic("i-cal")} <b style="min-width:44px">${esc(s.d)}</b> <span class="muted">${esc(s.ask ? "for a time" : pfBandLabel(s.t))}</span></button>`).join("")}</div><p class="tiny muted" style="margin:0 0 16px">${bookableSlots(t).length === 1 && bookableSlots(t)[0].ask ? esc(t.name.split(" ")[0]) + " has not published a week yet, so nothing here can be promised on their behalf. Ask, and they answer with a time." : "These are the windows " + esc(t.name.split(" ")[0]) + " keeps open. Pick one and the request goes to them."}</p><label class="flab" for="reqNote">Notes (optional)</label><textarea class="input" id="reqNote" rows="2" placeholder="e.g. Chemistry Paper 2, organic chemistry"></textarea><div style="display:flex;gap:10px;margin-top:18px"><button class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-lime" id="reqSend" style="margin-left:auto">${ic("i-send", "sm")} Send request</button></div>`
   );
   let subj = pref,
     slot = 0;
@@ -219,13 +230,23 @@ function requestModal(tid) {
   );
   $("#reqSend").addEventListener("click", () => {
     const note = $("#reqNote").value.trim();
-    const label = `${pfTutorSlots(t)[slot].d} ${pfTutorSlots(t)[slot].t}`;
+    /* the label is read from the same list the sheet drew, so a change in the
+       tutor's week between opening and sending cannot pick the wrong row — and
+       an untouched default week never pretends to be a promise */
+    const all = bookableSlots(t);
+    const chosen = all[slot] || all[0] || { d: "", t: "", ask: true };
+    const label = chosen.ask
+      ? "Tutor to propose a time"
+      : `${chosen.d} ${pfBandLabel(chosen.t)}`;
     /* one request path for the whole app — see pfRequestSession in shell.js */
     const b = pfRequestSession({ tutorId: t.id, subject: subj, slot: label, note, noteLink: "tutors" });
     if (!b) return;
     closeModal();
     renderTutors();
     toast(`Request sent to ${t.name.split(" ")[0]}`, "i-send");
+    /* and the conversation opens on the same tap: "Message" that only files a
+       form was the reason texting a tutor did not work */
+    if (typeof openChat === "function") setTimeout(() => openChat(b.id, "learner"), 120);
     setTimeout(() => {
       const bk = S.bookings.find((x) => x.id === b.id);
       if (bk && bk.status === "Requested") {

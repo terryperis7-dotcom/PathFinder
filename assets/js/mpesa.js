@@ -414,9 +414,52 @@ async function pfPayTest() {
   } catch (e) {
     S.payTest = { masked, state: "failed", at: Date.now(), mode: "live" };
     save();
-    say("Not sent: " + ((e && e.message) || "the request failed") + ".", true);
+    say("Not sent: " + pfPayWhy(e), true);
   }
   if (btn) btn.disabled = false;
+}
+
+/* ---------- why a prompt did not go ----------
+   Safaricom's own sentence for a broken callback address is "Bad Request -
+   Invalid CallBackURL": no URL, no rule, no way to tell whether the secret is
+   wrong, missing, or merely unfashionable — and nothing to do about it from a
+   phone. Worse, a deployment can be running a month-old copy of the function,
+   which is what produces that line with none of the detail the current function
+   adds. So the page names the fault and the one command that fixes it, and it
+   never prints Safaricom's line on its own. */
+function pfPayWhy(e) {
+  const code = (e && e.code) || "";
+  const said = String((e && e.message) || "");
+  const deploy = "supabase functions deploy mpesa-config mpesa-stk mpesa-callback";
+  if (code === "not_configured") {
+    return "M-Pesa is not switched on for this deployment yet — the server has no Daraja keys. Nothing was charged.";
+  }
+  if (code === "callback_url" || /invalid\s*callback\s*url/i.test(said)) {
+    /* no `code` means the function answering is older than this release: the
+       newest one checks the address before it ever calls Safaricom */
+    const stale = !code;
+    return (
+      "M-Pesa could not be started because this deployment's callback address is wrong. " +
+      "That is a setting on the server, not something you did. " +
+      (stale
+        ? "The function answering is an older copy — deploy it again: " + deploy + ". Nothing was charged. "
+        : "Clear MPESA_CALLBACK_URL and the address is built from SUPABASE_URL automatically. ") +
+      (said && !/bad request/i.test(said) ? said : "")
+    ).trim();
+  }
+  if ((e && (e.status === 502 || e.status === 503 || e.status === 504)) || /bad gateway|failed to fetch|load failed/i.test(said)) {
+    return (
+      "The M-Pesa function did not answer (" +
+      ((e && e.status) || "no response") +
+      "). It is either not deployed or it stopped on start — run: " +
+      deploy +
+      ". Nothing was charged."
+    );
+  }
+  if (code === "unauthenticated") return "Sign in again — the payment needs your own session, not the device's.";
+  if (code === "bad_phone") return "That number does not look like Safaricom. Use 07xx xxx xxx or 01xx xxx xxx.";
+  if (code === "not_payable" && e && e.paid) return "This session is already paid for, so there is nothing to charge.";
+  return said || "Could not start the payment. Nothing was charged.";
 }
 
 /* ---------- starting a payment ---------- */
@@ -518,16 +561,7 @@ async function pfPayStart(b, phoneRaw) {
     pfPayPoll(bid, r.checkout_request_id);
   } catch (e) {
     const code = e && e.code;
-    /* The three failures a learner can actually meet. A wrong callback address is
-       a deployment setting, and saying so stops the person retyping their number
-       for a fault that is not theirs. */
-    const msg =
-      code === "not_configured"
-        ? "M-Pesa is not configured on this deployment yet."
-        : code === "callback_url"
-          ? "M-Pesa could not be started: this deployment's callback address is wrong, and that is a setting on the server, not something you did. " +
-            ((e && e.message) || "")
-          : (e && e.message) || "Could not start the payment.";
+    const msg = pfPayWhy(e);
     pfPaySet(bid, { status: code === "not_configured" ? null : "failed", message: msg });
     say(msg);
     if (btn) btn.disabled = false;

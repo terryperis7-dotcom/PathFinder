@@ -165,6 +165,7 @@ function boot(net, opts) {
         calls.push("claim");
         return Promise.resolve();
       },
+      matchAll: () => Promise.resolve(opts.windows || []),
     },
   };
   sandbox.globalThis = sandbox;
@@ -312,6 +313,70 @@ group("the retirement of the old cache");
 })();
 
 /* ============================================================ */
+function reloadsTheStuckPhone() {
+  group("a page whose own JavaScript is the broken part still gets fixed");
+  const ask = async (windows) => {
+    const w = boot({}, { windows });
+    await w.fire("activate");
+    await new Promise((r) => setTimeout(r, 10));
+    return w;
+  };
+
+  return (async () => {
+    /* the old page cannot reload itself: the code that would do it is the code
+       that is old. Only the worker is guaranteed new, so the worker reloads it. */
+    const seen = [];
+    const w = await ask([
+      { url: ORIGIN + "/student/sessions.html", navigate: (u) => (seen.push(u), Promise.resolve()) },
+      { url: ORIGIN + "/", navigate: (u) => (seen.push(u), Promise.resolve()) },
+    ]);
+    eq("every open window is reloaded, once each", seen, [
+      ORIGIN + "/student/sessions.html",
+      ORIGIN + "/",
+    ]);
+    ok("the claim happens before the reload, so the new page is the worker's", w.calls.indexOf("claim") !== -1);
+    eq("two windows, two reloads — no more", seen.length, 2);
+  })();
+}
+
+/* ============================================================ */
+function reloadCannotBreakActivation() {
+  group("a reload that fails is not a broken install");
+  return (async () => {
+    /* an old browser, or a window that will not navigate: activation must still
+       finish, or the phone never gets the new worker at all */
+    const noNavigate = boot({}, { windows: [{ url: ORIGIN + "/" }] });
+    let blew = false;
+    try {
+      await noNavigate.fire("activate");
+    } catch (e) {
+      blew = true;
+    }
+    ok("a window with no navigate() is skipped", !blew && noNavigate.calls.includes("claim"));
+
+    const throws = boot({}, {
+      windows: [{ url: ORIGIN + "/", navigate: () => Promise.reject(new Error("nope")) }],
+    });
+    let failed = false;
+    try {
+      await throws.fire("activate");
+    } catch (e) {
+      failed = true;
+    }
+    ok("a navigate that rejects does not fail the activation", !failed);
+
+    const none = boot({}, {});
+    let tripped = false;
+    try {
+      await none.fire("activate");
+    } catch (e) {
+      tripped = true;
+    }
+    ok("an environment that lists no windows at all is fine", !tripped && none.calls.includes("claim"));
+  })();
+}
+
+/* ============================================================ */
 function pageReloadsOnce() {
   group("the page reloads once when a new worker takes over");
   const shell = fs.readFileSync(path.join(ROOT, "assets/js/shell.js"), "utf8");
@@ -319,6 +384,10 @@ function pageReloadsOnce() {
   ok("it only reloads when there was already a worker", /hadWorker/.test(shell) && /!hadWorker/.test(shell));
   ok("and only once, so it cannot loop", /swapped/.test(shell));
   ok("it asks the browser to look for a new worker", /reg\.update\(\)/.test(shell));
+  ok(
+    "and tells the browser not to answer the update check from its own cache",
+    /updateViaCache:\s*"none"/.test(shell)
+  );
 }
 
 /* ============================================================ */
@@ -328,6 +397,8 @@ function pageReloadsOnce() {
   await precacheSurvives();
   await whatIsStored();
   pageReloadsOnce();
+  await reloadsTheStuckPhone();
+  await reloadCannotBreakActivation();
   console.log("\n" + (failed ? "✗ " + failed + " failed, " + passed + " passed" : "✓ all " + passed + " checks passed"));
   if (failed) {
     console.log("\nFailures:\n - " + failures.join("\n - "));

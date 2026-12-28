@@ -163,14 +163,23 @@ function pfSlotParts(slot) {
   if (!d) return null;
   const dow = PF_DOW.indexOf(d[1].slice(0, 3).replace(/^./, (c) => c.toUpperCase()));
   if (dow === -1) return null;
-  /* "9:00–11:00 AM" and "4:00–6:00 PM": the meridiem is written once, at the end */
-  const t = s.match(/(\d{1,2})[:.](\d{2})\s*[–-]\s*\d{1,2}[:.]\d{2}\s*(AM|PM|am|pm)?/);
+  /* Two shapes arrive here and both have to land on the right hour:
+       "9:00–11:00 AM"   a typed time, meridiem written once at the end
+       "4–6 PM"          a published band, no minutes at all
+       "10 AM–12 PM"     the same band with both meridiems
+     Only the first was understood, so a session booked in the 4–6 PM window was
+     placed at 09:00 — the default that was meant to be a fallback. A learner
+     looking for their 4 o'clock lesson found it at 9. */
+  const t = s.match(
+    /(\d{1,2})(?::(\d{2}))?\s*(AM|PM|am|pm)?\s*[–-]\s*(\d{1,2})(?::(\d{2}))?\s*(AM|PM|am|pm)?/
+  );
   let h = 9,
     m = 0;
   if (t) {
     h = Number(t[1]);
-    m = Number(t[2]);
-    const mer = (t[3] || "").toUpperCase();
+    m = Number(t[2] || 0);
+    /* "4–6 PM": the meridiem belongs to both ends, so the second is the truth */
+    const mer = (t[3] || t[6] || "").toUpperCase();
     if (mer === "PM" && h < 12) h += 12;
     if (mer === "AM" && h === 12) h = 0;
   }

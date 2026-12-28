@@ -928,6 +928,72 @@ const fire = (w, el) => el && el.dispatchEvent(new w.MouseEvent("click", { bubbl
 
   /* ---------- report ---------- */
   let bad = 0;
+  /* ---------- v42: the tutor card, and texting a tutor ---------- */
+  {
+    const { w } = await load("student/tutors.html", STUDENT, Object.assign({}, SEED, { tutTab: "find" }));
+    const av = $(".card .avatar", w);
+    const img = av && av.querySelector("img");
+    check(
+      "card: a tutor card carries a picture, not a grey monogram",
+      !!img && /assets\/avatars\/a\d+\.jpg/.test(img.getAttribute("src")),
+      av ? av.innerHTML.slice(0, 90) : "no avatar"
+    );
+    check("card: the picture is described for a screen reader", !!img && img.getAttribute("alt") === "Brian Otieno");
+
+    /* a learner who already has a session with this tutor taps Message: the
+       conversation opens, not a form */
+    click(w, $("[data-msg-tutor]", w));
+    check(
+      "message: an existing session opens the conversation, not a form",
+      String(w.eval("PF_CHAT && PF_CHAT.bid")) === "101",
+      String(w.eval("PF_CHAT && PF_CHAT.bid"))
+    );
+  }
+
+  /* a learner with no session yet: Message has to lead somewhere too */
+  {
+    const fresh = { bookings: [], msgs: {}, tutTab: "find" };
+    const { w } = await load("student/tutors.html", STUDENT, fresh);
+    click(w, $("[data-msg-tutor]", w));
+    const slots = $$("#reqSlots [data-slot]", w);
+    check("message: with no session yet, Message opens the request sheet", slots.length > 0);
+    check(
+      "sheet: a published band says AM or PM at both ends",
+      slots.every((b) => !/–\s*12\b(?!\s*[AP]M)/.test(txt(b))),
+      slots.map(txt).join(" | ").slice(0, 120)
+    );
+    click(w, $("#reqSend", w));
+    const made = st(w).bookings[0];
+    check("message: sending the request creates the session", !!made, JSON.stringify((st(w).bookings || []).length));
+    /* the thread opens on the next tick, after the request is written */
+    await new Promise((r) => setTimeout(r, 300));
+    check(
+      "message: and opens the thread with that tutor",
+      !!made && String(w.eval("PF_CHAT && PF_CHAT.bid")) === String(made.id),
+      String(w.eval("PF_CHAT && PF_CHAT.bid")) + " vs " + String(made && made.id)
+    );
+  }
+
+  /* a tutor who never touched the grid is not offered 35 promises. Every cell
+     of the sample week filled in is what a brand-new tutor's row looks like. */
+  {
+    const full = [];
+    const days = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+    const bands = ["8–10 AM", "10 AM–12", "2–4 PM", "4–6 PM", "6–8 PM"];
+    days.forEach((d) => bands.forEach((b) => full.push(d + "|" + b)));
+    const { w } = await load(
+      "student/tutors.html",
+      STUDENT,
+      { bookings: [], msgs: {}, tutTab: "find", tutorSlots: { t1: full } }
+    );
+    const defaults = w.eval("pfSlotsAreDefault(pfTutorSlots(PF_TUTORS[0]))");
+    check("sheet: an untouched week is recognised as untouched", defaults === true, String(defaults));
+    click(w, $("[data-req]", w));
+    const slots = $$("#reqSlots [data-slot]", w);
+    check("sheet: an untouched week is one honest option, not 35", slots.length === 1, String(slots.length));
+    check("sheet: and that option is to ask", /ask/i.test(txt(slots[0])) && /time/i.test(txt(slots[0])), txt(slots[0]));
+  }
+
   for (const r of results) {
     if (r.ok) console.log("  ok   " + r.name);
     else {

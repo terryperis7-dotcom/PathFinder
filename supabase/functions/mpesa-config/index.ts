@@ -5,9 +5,15 @@
  * button that is guaranteed to fail.
  */
 import { json, preflight } from "../_shared/http.ts";
-import { callbackAddress, configured, env, missing, mode } from "../_shared/daraja.ts";
+import {
+  callbackAddress,
+  configured,
+  env,
+  missing,
+  mode,
+} from "../_shared/daraja.ts";
 
-Deno.serve((req) => {
+function handle(req: Request): Response {
   const pre = preflight(req);
   if (pre) return pre;
   const shortcode = env("MPESA_SHORTCODE");
@@ -27,4 +33,16 @@ Deno.serve((req) => {
     missing: missing(),
     currency: "KES",
   });
+}
+
+Deno.serve(async (req) => {
+  try {
+    return await handle(req);
+  } catch (e) {
+    console.error("mpesa-config crashed", e);
+    return json({
+      error: "The M-Pesa status function stopped before it could answer.",
+      code: "crashed",
+    }, 500);
+  }
 });

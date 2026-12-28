@@ -1,5 +1,12 @@
 /* Shared client state, storage and DOM helpers.
    State lives in localStorage under pf-state-v1 / pf-accounts-v1 / pf-session-v1. */
+
+/* What this copy of the app is. `/phone-check.html` compares the number it reads
+   here against the number the network hands it: when they differ, the device is
+   running old JavaScript against new HTML — which is exactly the failure that
+   looks like "the buttons are dead and the page will not scroll". */
+const PF_BUILD = "41";
+const PF_BUILD_NOTE = "sessions as a calendar, refunds with an editable fee, phone fix";
 /* ---------- DOM shortcuts ---------- */
 const $ = (s, r = document) => r.querySelector(s),
   $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -826,6 +833,18 @@ const findTutor = (id) => allTutors().find((t) => String(t.id) === String(id)) |
 /* A week, in the order a Kenyan timetable is read: Monday first. */
 const PF_WEEK = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 
+/* The stored key stays "10 AM–12" — every tutor grid and every row written
+   before this release says exactly that — but it is read aloud as a range that
+   ends where it ends. "10 AM–12" was ambiguous on a booking sheet: 12 noon, or
+   twelve hours later? The label is the only thing that changes. */
+const PF_BAND_LABELS = ["8–10 AM", "10 AM–12 PM", "2–4 PM", "4–6 PM", "6–8 PM"];
+
+function pfBandLabel(band) {
+  const s = String(band || "").trim();
+  const known = typeof SCHED_BANDS !== "undefined" ? SCHED_BANDS.indexOf(s) : -1;
+  if (known >= 0) return PF_BAND_LABELS[known];
+  return s;
+}
 /* Where a band starts, as a number, so 8 AM sorts before 2 PM. The published
    bands come from SCHED_BANDS, so the usual case is a lookup; the parse is for
    anything typed or imported that is not one of the five. */
@@ -878,6 +897,20 @@ function pfTutorSlots(t) {
     );
   }
   return pfSlotOrder((t && t.slots) || []);
+}
+
+/* Is this tutor's week the untouched default? A brand-new tutor signs up and
+   the sample grid is filled in for them, so a learner was offered 35 windows
+   nobody had ever agreed to. Those are not availability; they are a placeholder,
+   and a sheet full of them reads as a promise. */
+function pfSlotsAreDefault(slots) {
+  const list = pfSlotOrder(slots || []);
+  if (!list.length) return false;
+  if (typeof SCHED_DAYS === "undefined" || typeof SCHED_BANDS === "undefined") return false;
+  if (list.length !== SCHED_DAYS.length * SCHED_BANDS.length) return false;
+  const want = {};
+  SCHED_DAYS.forEach((d) => SCHED_BANDS.forEach((b) => (want[d + "|" + b] = true)));
+  return list.every((s) => want[s.d + "|" + s.t]);
 }
 /* A tutor's name, whichever list holds them: a real deployment reads the
    directory (findTutor), a demo build reads the samples. Pages that print a

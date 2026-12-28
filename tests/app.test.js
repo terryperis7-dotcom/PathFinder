@@ -714,6 +714,28 @@ group("institution photographs");
 }
 
 /* ============================================================ */
+/* v41: the page that answers "what is this phone running?" */
+{
+  const p = path.join(ROOT, "phone-check.html");
+  ok("there is a page a stuck phone can open without an account", fs.existsSync(p));
+  const html = fs.readFileSync(p, "utf8");
+  const js = fs.readFileSync(path.join(ROOT, "assets/js/phone-check.js"), "utf8");
+  ok("it is not indexed", /name="robots" content="noindex"/.test(html));
+  /* the CSP is script-src 'self': one inline handler would make the whole page
+     dead on exactly the device it is meant to diagnose */
+  ok("it carries no inline JavaScript", !/\son[a-z]+\s*=/i.test(html) && !/<script(?![^>]*\bsrc=)[^>]*>[^<]/i.test(html));
+  ok("its only script is local", /<script src="assets\/js\/phone-check\.js"><\/script>/.test(html));
+  ok("it asks the server for its copy with no cache in the way", /cache:\s*"no-store"/.test(js));
+  ok("it reads the build out of core.js", /PF_BUILD/.test(js));
+  ok("it can clear the device on its own", /unregister\(\)/.test(js) && /caches\.delete/.test(js));
+  ok("and it offers the same fix as ?reset=1", /pfHardReset/.test(js));
+
+  const core = fs.readFileSync(path.join(ROOT, "assets/js/core.js"), "utf8");
+  ok("core.js says which build it is", /const PF_BUILD = "41"/.test(core));
+  ok("a build has a date-free name, so two builds never read the same", /const PF_BUILD_NOTE = /.test(core));
+}
+
+/* ============================================================ */
 console.log("\n" + (failed ? "✗ " + failed + " failed, " + passed + " passed" : "✓ all " + passed + " checks passed"));
 if (failed) {
   console.log("\nFailures:\n - " + failures.join("\n - "));

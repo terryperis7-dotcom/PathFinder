@@ -182,6 +182,27 @@ function genAvatar(name, size) {
    in the directory, on a session. This used to draw initials and a gradient
    every time, so "my photo saved but nobody sees it" was literally true: it was
    written to the profile and never read here. */
+/* A tutor's face, picked from their own id, so the same tutor has the same
+   picture in the directory, on the request sheet, in a session card and in the
+   console. Deterministic and local: no network, no borrowed photograph. */
+function tutorFaceId(t) {
+  const key = String((t && (t.id || t.name)) || "tutor");
+  let h = 0;
+  for (const ch of key) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return AVATAR_ART[h % AVATAR_ART.length].id;
+}
+
+/* A real photograph, when the directory actually carries one. A tutor who
+   uploaded a picture to their own profile keeps it; everybody else gets the
+   illustration rather than a grey monogram — a card with no picture reads as a
+   placeholder, which is how a real, verified tutor ends up looking fake. */
+function tutorPhoto(t) {
+  const a = (t && t.avatar) || {};
+  if (a.kind === "upload" && a.data) return a.data;
+  const url = (t && (t.photo || t.photoUrl || t.photo_url || t.avatarUrl || t.avatar_url)) || "";
+  return /^https?:\/\//.test(url) || /^data:image\//.test(url) ? url : "";
+}
+
 function tutorAvatar(t, size = 46) {
   const px = Number(size) || 46;
   const own =
@@ -190,19 +211,29 @@ function tutorAvatar(t, size = 46) {
     SESSION &&
     SESSION.role === "tutor" &&
     (String(t.id).indexOf("tx-") === 0 || (S.profile && S.profile.name === t.name));
-  const pref = own ? (S.profile || {}).avatar : t && t.avatar;
-  const chosen = pref && pref.kind && pref.kind !== "initials";
-  if (chosen) {
-    return `<span class="avatar" style="width:${px}px;height:${px};flex-basis:${px}px;overflow:hidden;border-radius:50%;display:grid">${genAvatar(
-      t.name,
-      px
-    )}</span>`;
+  if (own) {
+    /* the signed-in tutor sees the picture they chose for themselves */
+    const pref = (S.profile || {}).avatar;
+    const chosen = pref && pref.kind && pref.kind !== "initials";
+    if (chosen) {
+      return `<span class="avatar" style="width:${px}px;height:${px};flex-basis:${px}px;overflow:hidden;border-radius:50%;display:grid">${genAvatar(
+        t.name,
+        px
+      )}</span>`;
+    }
   }
-  const c1 = (t && t.c1) || "#0e7490";
-  const c2 = (t && t.c2) || "#67e8f9";
-  return `<div class="avatar" style="width:${px}px;height:${px};flex-basis:${px}px;background:linear-gradient(135deg,${c1},${c2})">${esc(
-    initials(t.name)
-  )}</div>`;
+  const round = `width:${px}px;height:${px};border-radius:50%;display:block;object-fit:cover`;
+  const photo = tutorPhoto(t);
+  if (photo) {
+    return `<span class="avatar" style="width:${px}px;height:${px};flex-basis:${px}px;overflow:hidden"><img src="${esc(
+      photo
+    )}" alt="${esc(t.name)}" width="${px}" height="${px}" class="av-img" style="${round}" loading="lazy" decoding="async"></span>`;
+  }
+  const pref = (t && t.avatar) || {};
+  const id = pref.kind === "art" ? avatarArtId(pref) : tutorFaceId(t);
+  return `<span class="avatar" style="width:${px}px;height:${px};flex-basis:${px}px;overflow:hidden"><img src="${avatarRoot()}assets/avatars/${id}.jpg" alt="${esc(
+    t.name
+  )}" width="${px}" height="${px}" class="av-img" style="${round}" loading="lazy" decoding="async"></span>`;
 }
 
 /* ---------- the picker ---------- */

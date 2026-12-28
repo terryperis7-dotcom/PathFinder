@@ -484,6 +484,38 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     check("settle: a finished lesson is still moved to Paid by its receipt", e.w.eval("pfPhase(S.bookings[0])") === "Paid", String(e.w.eval("pfPhase(S.bookings[0])")));
   }
 
+  /* ---------- v42: the sentence a learner reads when a prompt fails ---------- */
+  {
+    const { w } = await load("student/sessions.html", STU, state(), {
+      "mpesa-config": { configured: true, mode: "sandbox", shortcode_tail: "4379" }
+    });
+    await wait(300);
+    const why = (e) => w.eval(`pfPayWhy(${JSON.stringify(e)})`);
+
+    const stale = why({ status: 502, message: "Bad Request - Invalid CallBackURL" });
+    check("why: Safaricom's own line is never the whole answer", stale !== "Bad Request - Invalid CallBackURL" && !/^Bad Request/.test(stale), stale);
+    check("why: it names the deploy command when the function is an old copy", /supabase functions deploy/.test(stale) && /mpesa-stk/.test(stale), stale);
+    check("why: and says the money did not move", /Nothing was charged/i.test(stale), stale);
+
+    const configured = why({ code: "callback_url", message: "M-Pesa will only call an https address", status: 500 });
+    check("why: a callback that is known to be wrong names the setting", /MPESA_CALLBACK_URL|SUPABASE_URL/.test(configured), configured);
+
+    const gateway = why({ status: 502 });
+    check("why: a 502 with no body is a deploy problem, said plainly", /502/.test(gateway) && /mpesa-stk/.test(gateway), gateway);
+
+    const off = why({ code: "not_configured" });
+    check("why: an unconfigured deployment says so instead of blaming the learner", /not switched on/i.test(off), off);
+
+    const number = why({ code: "bad_phone" });
+    check("why: a bad number is about the number", /number|07xx|01xx/i.test(number), number);
+
+    const already = why({ code: "not_payable", paid: { mpesa_receipt: "QK1" } });
+    check("why: a session already paid for is not an error to apologise for", /already paid/i.test(already), already);
+
+    const unknown = why(new Error(""));
+    check("why: even an empty error has a next step", /Nothing was charged|try again|Could not/i.test(unknown), unknown);
+  }
+
   let bad = 0;
   for (const r of results) {
     if (r.ok) console.log("  ok   " + r.name);

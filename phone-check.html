@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>What this phone is running · PathFinder Kenya</title>
+    <meta name="robots" content="noindex" />
+    <meta name="theme-color" content="#14203a" />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="icon" type="image/svg+xml" href="assets/icons/icon.svg" />
+    <link rel="stylesheet" href="assets/css/style.css" />
+    <link rel="stylesheet" href="assets/css/theme.css" />
+    <script src="assets/js/theme.js"></script>
+    <link rel="apple-touch-icon" href="assets/icons/icon.svg" />
+    <meta
+      name="description"
+      content="Shows which build of PathFinder Kenya this device is running, what it has cached, and a button that clears it."
+    />
+    <style>
+      :root {
+        --ink: var(--pine, #14203a);
+        --dim: var(--muted, #5b6780);
+        --line: var(--line, #dbe2ee);
+        --good: var(--green, #0f7a4d);
+        --bad: var(--red, #b4232b);
+        --warn: var(--amber, #8a5a00);
+        --paper: var(--cream, #f7f9fc);
+      }
+      * {
+        box-sizing: border-box;
+        -webkit-text-size-adjust: 100%;
+      }
+      body {
+        margin: 0;
+        padding: 18px 16px 40px;
+        background: var(--paper);
+        color: var(--ink);
+        font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      }
+      h1 {
+        font-size: 19px;
+        margin: 0 0 4px;
+      }
+      .sub {
+        color: var(--dim);
+        margin: 0 0 16px;
+      }
+      .card {
+        background: var(--card, #fff);
+        border: 1px solid var(--line);
+        border-left: 5px solid var(--dim);
+        border-radius: 12px;
+        padding: 14px 15px;
+        margin-bottom: 14px;
+      }
+      .card.good {
+        border-left-color: var(--good);
+      }
+      .card.bad {
+        border-left-color: var(--bad);
+      }
+      .card.warn {
+        border-left-color: var(--warn);
+      }
+      .card h2 {
+        font-size: 16px;
+        margin: 0 0 6px;
+      }
+      .card.good h2 {
+        color: var(--good);
+      }
+      .card.bad h2 {
+        color: var(--bad);
+      }
+      .card.warn h2 {
+        color: var(--warn);
+      }
+      .card p {
+        margin: 0;
+        color: var(--dim);
+      }
+      .row {
+        display: flex;
+        gap: 12px;
+        padding: 7px 0;
+        border-bottom: 1px solid var(--line, #eef2f8);
+        font-size: 13px;
+      }
+      .row:last-child {
+        border-bottom: 0;
+      }
+      .row .k {
+        flex: 0 0 40%;
+        color: var(--dim);
+      }
+      .row b {
+        flex: 1;
+        min-width: 0;
+        font-weight: 600;
+        word-break: break-word;
+      }
+      b.bad {
+        color: var(--bad);
+      }
+      b.good {
+        color: var(--good);
+      }
+      b.warn {
+        color: var(--warn);
+      }
+      .buttons {
+        display: grid;
+        gap: 9px;
+        margin: 16px 0;
+      }
+      button {
+        width: 100%;
+        min-height: 52px;
+        font: inherit;
+        font-weight: 700;
+        border-radius: 12px;
+        border: 1px solid var(--line);
+        background: var(--card, #fff);
+        color: var(--ink);
+        padding: 12px;
+      }
+      button.primary {
+        background: var(--ink);
+        color: var(--paper, #fff);
+        border-color: var(--ink);
+      }
+      button:disabled {
+        opacity: 0.6;
+      }
+      #probe {
+        height: 160px;
+        overflow-y: auto;
+        -webkit-overflow-scrolling: touch;
+        border: 1px dashed var(--line);
+        border-radius: 12px;
+        background: var(--card, #fff);
+        padding: 12px;
+        margin-top: 6px;
+      }
+      #probe p {
+        margin: 0 0 10px;
+        color: var(--dim);
+        font-size: 13px;
+      }
+      #out[hidden] {
+        display: none;
+      }
+      #out {
+        white-space: pre-wrap;
+        font: 12px/1.45 ui-monospace, Menlo, monospace;
+        background: var(--card, #fff);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        padding: 12px;
+        overflow-wrap: anywhere;
+      }
+      .note {
+        font-size: 12px;
+        color: var(--dim);
+      }
+    </style>
+  </head>
+  <body>
+    <h1>What this phone is running</h1>
+    <p class="sub">
+      Nothing here needs an account. Send this page's report and the cause stops being a guess.
+    </p>
+
+    <div class="card" id="card">
+      <div id="verdict"><h2>Checking…</h2></div>
+    </div>
+
+    <div class="buttons">
+      <button type="button" class="primary" id="fix">Fix this phone</button>
+      <button type="button" id="report">Copy the report</button>
+      <button type="button" id="reload">Load it again</button>
+    </div>
+    <p class="note">
+      “Fix this phone” throws away every cached file and every background worker on this device and
+      loads the app from the network. It cannot lose your lessons — those live on the server.
+    </p>
+
+    <div class="card">
+      <div id="rows"></div>
+    </div>
+
+    <div class="card">
+      <h2>Can this page scroll?</h2>
+      <p>Swipe inside the box. It is a normal scroll box; if the words below never move, scrolling is
+        being blocked for the whole page too.</p>
+      <div id="probe">
+        <p>Line 1 · swipe up inside this box</p>
+        <p>Line 2 · keep going</p>
+        <p>Line 3 · three more</p>
+        <p>Line 4 · almost there</p>
+        <p>Line 5 · this is the bottom</p>
+      </div>
+    </div>
+
+    <pre id="out" hidden></pre>
+    <p class="note">PathFinder Kenya · this page is not indexed and holds nothing of yours.</p>
+    <script src="assets/js/phone-check.js"></script>
+  </body>
+</html>

@@ -21,6 +21,10 @@ ICONS = (ROOT / "assets/js/icons.js").read_text(encoding="utf-8")
 SPRITE_IDS = set(re.findall(r'<symbol id=\\?"([^"\\]+)', ICONS)) or set(re.findall(r'id=\\"(i-[a-z0-9-]+)\\"', ICONS))
 SHELL = (ROOT / "assets/js/shell.js").read_text(encoding="utf-8")
 KNOWN_PAGES = set(re.findall(r'"?([a-z-]+)"?:\s*"[a-z0-9/.\-]+\.html"', SHELL))
+# Pages that have to work when the app's own JavaScript is the broken part.
+# They carry one tiny local script and nothing from the shared shell, so the
+# order rules below cannot apply to them.
+SELF_CONTAINED = {"phone-check.html"}
 CORE_ORDER = ["theme", "icons", "supabase-config", "data", "stages", "core", "camera", "charts", "pdf", "notify", "avatar", "supabase", "safety",
               "chat", "session",
     "inbox", "onboarding", "cluster", "recommend", "motion", "locked", "shell", "auth", "profcard", "mpesa"]
@@ -73,7 +77,20 @@ for page in pages:
 
     # --- data-page + script order (the 404 page is deliberately self-contained:
     #     it is served at whatever path was asked for, so it carries no shell)
-    if is404:
+    if rel in SELF_CONTAINED:
+        local_scripts = [t for t in re.findall(r'<script[^>]+src="([^"]+)"', html) if not t.startswith(("http", "data:", "#"))]
+        # the theme boot is shared and harmless; everything else is its own,
+        # and nothing from the app shell may be there — the whole point is that
+        # this page works when the shell is the broken part
+        shared_ok = {"assets/js/theme.js"}
+        extra = [t for t in local_scripts if t.lstrip("./") not in shared_ok and t not in shared_ok]
+        if len(extra) != 1:
+            bad("a self-contained page loads one script of its own, plus the theme boot")
+        if not all(t.startswith("assets/js/") for t in local_scripts):
+            bad("its scripts have to be local and in assets/js")
+        if any(re.search(r"assets/js/(core|shell|inbox|session|mpesa|data|auth|supabase)\.js", t) for t in local_scripts):
+            bad("it must not depend on the app shell")
+    elif is404:
         if re.search(r'\son(click|load|error|change|submit|input)=', html): bad("inline event handler")
     else:
         standalone = bool(re.search(r'<body[^>]*data-standalone="1"', html))

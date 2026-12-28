@@ -16,8 +16,10 @@ const pages = (function walk(dir, out) {
     const full = path.join(dir, e.name);
     if (e.isDirectory()) walk(full, out);
     /* 404.html is served at any path and draws its own inline mark: it is not a
-       shell page, so the shell checks do not apply to it. */
-    else if (e.name.endsWith(".html") && e.name !== "404.html")
+       shell page, so the shell checks do not apply to it. phone-check.html is
+       deliberately shell-less too: it has to work when the shell is the broken
+       part, so it carries no sprite, no shell modules and no page script. */
+    else if (e.name.endsWith(".html") && e.name !== "404.html" && e.name !== "phone-check.html")
       out.push(path.relative(ROOT, full).split(path.sep).join("/"));
   });
   return out.sort();

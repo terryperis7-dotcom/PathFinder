@@ -103,6 +103,20 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     const am = w.eval(`pfSlotParts("Sat · 9:00–11:00 AM")`);
     check("slot: '9:00–11:00 AM' is nine in the morning", am && am.h === 9, JSON.stringify(am));
 
+    /* v42: a published band has no minutes in it, and the old parser gave up and
+       fell back to 09:00 — a 4 o'clock lesson was reported as nine in the morning */
+    const band = w.eval(`pfSlotParts("Tue · 4–6 PM")`);
+    check("slot: a band, '4–6 PM', is four in the afternoon", band && band.h === 16 && band.m === 0, JSON.stringify(band));
+    check("slot: and it keeps the weekday", band && band.dow === 2, JSON.stringify(band));
+    const morning = w.eval(`pfSlotParts("Sat · 8–10 AM")`);
+    check("slot: '8–10 AM' is eight, not the nine o'clock fallback", morning && morning.h === 8, JSON.stringify(morning));
+    const noonish = w.eval(`pfSlotParts("Mon · 10 AM–12 PM")`);
+    check("slot: the label '10 AM–12 PM' reads as ten in the morning", noonish && noonish.h === 10, JSON.stringify(noonish));
+    const spelled = w.eval(`pfSlotParts("Mon · 10 AM–12")`);
+    check("slot: the stored key '10 AM–12' reads as ten too", spelled && spelled.h === 10, JSON.stringify(spelled));
+    const six = w.eval(`pfSlotParts("Sun · 6–8 PM")`);
+    check("slot: an evening band is not a morning one", six && six.h === 18, JSON.stringify(six));
+
     const when = w.eval(`pfSessWhen(${JSON.stringify(b)})`);
     const d = new Date(when);
     check("when: a Wednesday window lands on a Wednesday", d.getDay() === 3, d.toString());

@@ -7,6 +7,40 @@
 const PF_ROOT = (document.body && document.body.dataset.root) || "";
 const PF_PAGE = (document.body && document.body.dataset.page) || "home";
 
+/* Throw away everything this device has cached and every worker it is running.
+   Resolves true when the device is clean. Safe to call twice. */
+function pfResetFlag() {
+  try {
+    return sessionStorage.getItem("pf-reset-done");
+  } catch (e) {
+    return null;
+  }
+}
+
+function pfHardReset() {
+  const jobs = [];
+  if ("serviceWorker" in navigator) {
+    jobs.push(
+      navigator.serviceWorker
+        .getRegistrations()
+        .then((rs) => Promise.all(rs.map((r) => r.unregister().catch(() => false))))
+        .catch(() => null)
+    );
+  }
+  if (window.caches && caches.keys) {
+    jobs.push(
+      caches
+        .keys()
+        .then((keys) => Promise.all(keys.map((k) => caches.delete(k).catch(() => false))))
+        .catch(() => null)
+    );
+  }
+  return Promise.all(jobs).then(
+    () => true,
+    () => false
+  );
+}
+
 const URLS = {
   home: "index.html",
   signin: "signin.html",
@@ -720,15 +754,31 @@ document.addEventListener("click", (e) => {
       requestModal(req.dataset.req);
       return;
     }
+    /* Message. A booking id and a tutor id are not always the same type — a
+       session written to the database comes back as a string, the directory row
+       as whatever the view returned — so `===` quietly found nothing and the
+       button filed a request form instead of opening the conversation the
+       learner had just tapped. Compare as text. */
     const mt = e.target.closest("[data-msg-tutor]");
     if (mt) {
       const tu = findTutor(mt.dataset.msgTutor);
-      if (!tu) return;
-      const ex = S.bookings.find((b) => b.tutorId === tu.id && b.mine);
-      if (ex) openChat(ex.id, "learner");
-      else {
+      if (!tu) {
+        toast("That tutor is no longer in the directory", "i-info", true);
+        return;
+      }
+      const sameTutor = (b) => String(b.tutorId) === String(tu.id);
+      const mine = S.bookings.filter((b) => sameTutor(b) && b.mine !== false);
+      const live = mine.find((b) => b.status !== "Cancelled" && b.status !== "Declined");
+      if (live) {
+        if (typeof openChat === "function") openChat(live.id, "learner");
+        else toast("Open My sessions to read the conversation", "i-chat");
+      } else if (typeof requestModal === "function") {
+        /* no session yet: the request sheet is the way in, and sending it opens
+           the conversation on the same tap */
         requestModal(tu.id);
-        toast("Pick a slot to start the conversation", "i-info");
+        toast("Pick a time and the conversation opens with it", "i-info");
+      } else {
+        toast("Ask for a session first — messaging opens with it", "i-info");
       }
       return;
     }
@@ -918,6 +968,27 @@ function navTips() {
       renderShell();
     });
 
+  /* A phone that is stuck on an older build needs one way out that does not
+     depend on the old code being healthy. This is it: `?reset=1` on any address
+     unregisters every worker, empties every cache on the device and loads the
+     page again from the network. `/phone-check.html` has a button that calls
+     the same function, so nobody has to type a query string on a phone. */
+  if (/(^|[?&])reset=1(&|$)/.test(location.search)) {
+    pfHardReset().then((ok) => {
+      try {
+        sessionStorage.setItem("pf-reset-done", ok ? "1" : "0");
+      } catch (e) {}
+      const u = new URL(location.href);
+      u.searchParams.delete("reset");
+      location.replace(u.toString());
+    });
+  } else if (pfResetFlag() === "1") {
+    try {
+      sessionStorage.removeItem("pf-reset-done");
+    } catch (e) {}
+    if (typeof toast === "function") toast("This phone is on the newest build now", "i-check");
+  }
+
   if (
     "serviceWorker" in navigator &&
     (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")
@@ -934,7 +1005,10 @@ function navTips() {
       location.reload();
     });
     navigator.serviceWorker
-      .register(PF_ROOT + "sw.js")
+      /* `updateViaCache: "none"` is the point of this line: without it a browser
+         may answer the update check from its own HTTP cache for up to a day, so
+         a deploy sits on the server while the phone keeps the old worker. */
+      .register(PF_ROOT + "sw.js", { scope: PF_ROOT || "./", updateViaCache: "none" })
       .then((reg) => {
         if (reg && reg.update) reg.update().catch(() => {});
       })

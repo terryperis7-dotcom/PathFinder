@@ -30,6 +30,7 @@ const NET_CEILING = 4000;
 const PRECACHE = [
   "index.html",
   "404.html",
+  "phone-check.html",
   "signin.html",
   "signup.html",
   "forgot.html",
@@ -114,6 +115,7 @@ const PRECACHE = [
   "assets/js/onboarding.js",
   "assets/js/recommend.js",
   "assets/js/safety.js",
+  "assets/js/phone-check.js",
   "assets/js/shell.js",
   "assets/js/stages.js",
   "assets/js/supabase-config.js",
@@ -209,12 +211,37 @@ self.addEventListener("install", (event) => {
   );
 });
 
+/* A phone that opened the app before this worker existed is still running the
+   old page: old HTML, old CSS, old JavaScript. It will not reload itself, and
+   it cannot — the code that would do the reloading is the code that is broken.
+   So the worker does it from here. This is the only actor on the device that is
+   guaranteed to be the new one, because a browser revalidates `sw.js` outside
+   both the HTTP cache and this worker.
+
+   It runs once per activation, and a reload does not activate a worker, so it
+   cannot loop. If the page is mid-post it is skipped. */
+function reloadEveryWindow() {
+  if (!self.clients || !self.clients.matchAll) return Promise.resolve();
+  return self.clients
+    .matchAll({ type: "window", includeUncontrolled: true })
+    .then((list) =>
+      Promise.all(
+        list.map((c) => {
+          if (!c.navigate) return null;
+          return c.navigate(c.url).catch(() => null);
+        })
+      )
+    )
+    .catch(() => null);
+}
+
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches
       .keys()
       .then((keys) => Promise.all(keys.filter((k) => k !== SHELL_CACHE).map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
+      .then(() => reloadEveryWindow())
   );
 });
 
