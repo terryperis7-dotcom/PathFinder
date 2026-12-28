@@ -481,10 +481,12 @@ const fire = (w, el) => el && el.dispatchEvent(new w.MouseEvent("click", { bubbl
     );
 
     const s = await load("student/sessions.html", STUDENT, Object.assign({}, SEED, TEAM));
-    check("learner: the sessions page lists confirmed bookings", $$(".sess-card", s.w).length >= 1);
+    check("learner: the sessions page shows the confirmed booking on the calendar", $$(".cal-pill", s.w).length >= 1, String($$(".cal-pill", s.w).length));
+    /* the card is in the floating sheet now: open it the way a learner does */
+    click(s.w, $(".cal-pill", s.w));
     check(
       "learner: an upcoming session offers a message action",
-      Boolean($('[data-chat="102"]', s.w)) || Boolean($("[data-sess-report]", s.w))
+      Boolean($("#sessSheet [data-chat]", s.w)) || Boolean($("#sessSheet [data-sess-report]", s.w))
     );
 
     /* report from the session card, then check the queue shape */

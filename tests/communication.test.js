@@ -100,7 +100,16 @@ function load(page, session, state) {
         w.localStorage.setItem("pf-state-v1", JSON.stringify(state || {}));
       }
     });
-    setTimeout(() => resolve({ w: dom.window, errs }), 320);
+    setTimeout(() => {
+      const w = dom.window;
+      /* the learner's sessions page opens on the calendar; the grouping these
+         checks describe is the list tab, one tap away */
+      if (page === "student/sessions.html") {
+        const tab = w.document.querySelector('[data-cal-view="list"]');
+        if (tab) tab.dispatchEvent(new w.MouseEvent("click", { bubbles: true }));
+      }
+      resolve({ w, errs });
+    }, 320);
   });
 }
 const $ = (w, sel) => w.document.querySelector(sel);

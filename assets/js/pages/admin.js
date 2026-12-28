@@ -1467,6 +1467,204 @@ function adPayUnpaid() {
     .sort((a, b) => b.at - a.at);
 }
 
+/* ---------- the week's payout sheet, from the database ----------
+   The learner pays PathFinder before the room opens, so the money that a tutor
+   is owed is money the platform is already holding. Once a week the admin pays
+   it out; this is the sheet that says how much, worked out from the sessions
+   each tutor was actually paid for (public.pf_admin_payouts), and the button
+   that records the transfer (public.pf_mark_payout).
+
+   A week is Monday to Sunday, the same week the money arrived in. Recording is
+   not sending: the admin sends the money by M-Pesa in whatever way they like and
+   types the code here, so the sheet says "sent" and the next week starts clean.
+   The second record for the same week is refused by the database, not by this
+   page. */
+function adPayWeekStart(ts) {
+  const d = new Date(ts || Date.now());
+  const day = (d.getDay() + 6) % 7; /* Monday is 0 */
+  d.setDate(d.getDate() - day);
+  d.setHours(0, 0, 0, 0);
+  return d;
+}
+const adPayDayKey = (d) => new Date(d).toISOString().slice(0, 10);
+/* the Sunday that closes the week beginning on `day` */
+function adPayWeekEnd(day) {
+  const d = new Date(day + "T00:00:00");
+  d.setDate(d.getDate() + 6);
+  return adPayDayKey(d);
+}
+function adPayShift(day, n) {
+  const d = new Date(day + "T00:00:00");
+  d.setDate(d.getDate() + n);
+  return adPayDayKey(d);
+}
+function adPayWeekLabel(from, to) {
+  const a = new Date(from + "T00:00:00");
+  const b = new Date(to + "T00:00:00");
+  const f = (d) => d.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+  return f(a) + " – " + f(b);
+}
+
+/* Which week the sheet is showing; null means "this week". */
+window.__adSheetWeek = window.__adSheetWeek || null;
+async function adSheetLoad(force) {
+  if (!sb.live() || typeof sb.rpc !== "function") return null;
+  const from = adPayDayKey(window.__adSheetWeek || adPayWeekStart(Date.now()));
+  const to = adPayWeekEnd(from);
+  if (!force && window.__adSheet && window.__adSheet.from === from) return window.__adSheet;
+  try {
+    const data = await sb.rpc("pf_admin_payouts", { p_from: from, p_to: to });
+    window.__adSheet = { live: true, from: from, to: to, data: data || null };
+  } catch (e) {
+    window.__adSheet = { live: false, from: from, to: to, failed: true, why: (e && e.message) || "the request failed" };
+  }
+  return window.__adSheet;
+}
+
+function adSheetTutors(sh) {
+  const rows = sh && sh.data && Array.isArray(sh.data.tutors) ? sh.data.tutors : [];
+  return rows.map((t) => ({
+    tutorId: t.tutor_id,
+    name: t.name || t.tutor_name || "Tutor",
+    sessions: Number(t.sessions || 0),
+    minutes: Number(t.minutes || 0),
+    gross: Number(t.gross || 0),
+    commission: Number(t.commission || 0),
+    payable: Number(t.payable || 0),
+    sent: Number(t.sent || 0),
+    due: Number(t.due || 0),
+    lines: Array.isArray(t.lines) ? t.lines : []
+  }));
+}
+
+function adSheetBlock() {
+  const sh = window.__adSheet;
+  const from = adPayDayKey(window.__adSheetWeek || adPayWeekStart(Date.now()));
+  const to = adPayWeekEnd(from);
+  const prev = adPayShift(from, -7);
+  const next = adPayShift(from, 7);
+  const nav = `<div style="display:flex;gap:6px;align-items:center">
+      <button class="btn btn-ghost btn-sm" data-adact="sheet-week:${prev}" type="button">‹ Previous</button>
+      <button class="btn btn-ghost btn-sm" data-adact="sheet-week:" type="button">This week</button>
+      <button class="btn btn-ghost btn-sm" data-adact="sheet-week:${next}" type="button">Next ›</button>
+    </div>`;
+
+  if (!sh)
+    return `<div class="ac-panel" style="margin-bottom:12px">
+      <div class="ac-sec" style="margin-top:0"><div><h2>Week of ${esc(adPayWeekLabel(from, to))}</h2><p>Reading the week's sessions from the database…</p></div>${nav}</div>
+    </div>`;
+
+  if (sh.failed)
+    return `<div class="ac-panel" style="margin-bottom:12px">
+      <div class="ac-sec" style="margin-top:0"><div><h2>Week of ${esc(adPayWeekLabel(from, to))}</h2>
+        <p>The payout sheet could not be read: ${esc(sh.why || "the request failed")}. Nothing is shown in its place.</p></div>${nav}</div>
+      <div style="padding:12px 16px"><button class="btn btn-ghost btn-sm" data-adact="sheet-reload" type="button">Try again</button></div>
+    </div>`;
+
+  const rows = adSheetTutors(sh);
+  const totals = (sh.data && sh.data.totals) || {};
+  const pct = (sh.data && sh.data.commission_pct) || 10;
+  const sum = (f) => rows.reduce((a, r) => a + f(r), 0);
+  const due = rows.reduce((a, r) => a + r.due, 0);
+
+  const body = rows.length
+    ? `<div class="table-scroll"><table class="tbl pay-out" style="min-width:820px">
+        <thead><tr><th>Tutor</th><th class="num">Sessions</th><th class="num">Minutes</th><th class="num">Paid in</th>
+          <th class="num">${esc(String(pct))}%</th><th class="num">To send</th><th class="num">Sent</th><th class="num">Due</th><th></th></tr></thead>
+        <tbody>${rows
+          .map(
+            (r) => `<tr data-sheet="${esc(String(r.tutorId))}">
+              <td class="pay-n"><b>${esc(r.name)}</b></td>
+              <td class="num">${r.sessions}</td>
+              <td class="num">${r.minutes}</td>
+              <td class="num">${adPayMoney(r.gross)}</td>
+              <td class="num">${adPayMoney(r.commission)}</td>
+              <td class="num pay-send">${adPayMoney(r.payable)}</td>
+              <td class="num muted">${adPayMoney(r.sent)}</td>
+              <td class="num"><b>${adPayMoney(r.due)}</b></td>
+              <td class="num" style="white-space:nowrap">${
+                r.due > 0
+                  ? `<button class="btn btn-dark btn-sm" data-adact="sheet-pay:${esc(String(r.tutorId))}" type="button">${ic("i-coins", "sm")} Record</button>`
+                  : `<span class="chip green" style="font-size:9.5px">paid</span>`
+              }</td></tr>`
+          )
+          .join("")}</tbody>
+        <tfoot><tr><td>Total</td><td class="num">${sum((r) => r.sessions)}</td><td class="num">${sum((r) => r.minutes)}</td>
+          <td class="num">${adPayMoney(sum((r) => r.gross))}</td><td class="num">${adPayMoney(sum((r) => r.commission))}</td>
+          <td class="num pay-send">${adPayMoney(sum((r) => r.payable))}</td><td class="num muted">${adPayMoney(sum((r) => r.sent))}</td>
+          <td class="num"><b>${adPayMoney(due)}</b></td><td></td></tr></tfoot>
+      </table></div>`
+    : `<p class="tiny muted" style="margin:0 0 12px">No lessons were paid for in this week, so there is nothing to pay out. Unpaid lessons do not appear: a session only earns a tutor money once the learner has actually paid.</p>`;
+
+  return `<div class="ac-panel" style="margin-bottom:12px">
+    <div class="ac-sec" style="margin-top:0">
+      <div><h2>Week of ${esc(adPayWeekLabel(from, to))}</h2>
+        <p>${esc(String(totals.sessions || sum((r) => r.sessions)))} session${Number(totals.sessions || 0) === 1 ? "" : "s"} · ${adPayMoney(totals.gross || sum((r) => r.gross))} paid in · ${adPayMoney(due)} still to send</p></div>
+      ${nav}
+    </div>
+    ${body}
+  </div>`;
+}
+
+function adSheetPayModal(tutorId) {
+  const sh = window.__adSheet || {};
+  const row = adSheetTutors(sh).find((r) => String(r.tutorId) === String(tutorId));
+  if (!row) return toast("That tutor is not on this week's sheet", "i-info", true);
+  const from = sh.from;
+  const to = sh.to;
+  openModal(`<div style="display:flex;align-items:center;gap:10px;margin-bottom:10px">
+      <span class="ac-dot sky">${ic("i-coins")}</span>
+      <div class="ac-mid"><b>Record a payout to ${esc(row.name)}</b>
+        <span style="display:block;font-size:12px;color:var(--muted)">Week of ${esc(adPayWeekLabel(from, to))} · ${row.sessions} session${row.sessions === 1 ? "" : "s"}</span></div>
+    </div>
+    <div class="pay-total" style="margin-bottom:10px">
+      <div><span>Paid in by learners</span><b>${adPayMoney(row.gross)}</b></div>
+      <div><span>PathFinder's cut</span><b>${adPayMoney(row.commission)}</b></div>
+      <div class="strong"><span>Send this tutor</span><b>${adPayMoney(row.due)}</b></div>
+    </div>
+    <label class="flab" for="sheetRef">M-Pesa code you used to send it</label>
+    <input class="input" id="sheetRef" placeholder="e.g. QK70ABC123" autocomplete="off" />
+    <label class="flab" for="sheetNote" style="margin-top:8px">Note (optional)</label>
+    <input class="input" id="sheetNote" placeholder="Sent from the paybill, Friday run" autocomplete="off" />
+    <p class="tiny muted" style="margin:8px 0 0">Recording this does not move money. Send the ${adPayMoney(row.due)} yourself, then put the code here so the week closes and the next one starts clean.</p>
+    <div class="alert-red" id="sheetErr" style="display:none;margin-top:10px"></div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px">
+      <button class="btn btn-ghost btn-sm" data-act="modal-close" type="button">Cancel</button>
+      <button class="btn btn-dark btn-sm" id="sheetGo" type="button">Record ${adPayMoney(row.due)} paid</button>
+    </div>`);
+  const go = $("#sheetGo");
+  if (!go) return;
+  go.addEventListener("click", async () => {
+    const ref = (($("#sheetRef") || {}).value || "").trim();
+    const note = (($("#sheetNote") || {}).value || "").trim();
+    const err = $("#sheetErr");
+    const say = (m) => {
+      if (err) {
+        err.textContent = m;
+        err.style.display = m ? "block" : "none";
+      } else toast(m, "i-info", true);
+    };
+    if (!ref) return say("Type the M-Pesa code for the transfer. It is what makes this row checkable later.");
+    go.disabled = true;
+    try {
+      const r = await sb.rpc("pf_mark_payout", {
+        p_tutor: String(tutorId),
+        p_from: from,
+        p_to: to,
+        p_reference: ref,
+        p_note: note || null
+      });
+      closeModal();
+      window.__adSheet = null;
+      toast("Recorded: " + adPayMoney((r && r.amount) || row.due) + " to " + row.name, "i-check");
+      adSheetLoad(true).then(() => renderAdmin());
+    } catch (e) {
+      go.disabled = false;
+      say((e && e.message) || "The payout could not be recorded.");
+    }
+  });
+}
+
 function adPayTools() {
   const sel = (key, opts, width) =>
     `<select class="input" data-payfilter="${key}" style="max-width:${width || 150}px">
@@ -1525,7 +1723,9 @@ function adPayments() {
     settled.filter((r) => r.mode === "demo"),
     (r) => r.amount
   );
-  const owedAll = sum(outs, (g) => g.send);
+  /* live: the week says what is owed, not this device */
+  const sheetRows = sb.live() ? adSheetTutors(window.__adSheet) : [];
+  const owedAll = sheetRows.length ? sheetRows.reduce((a, r) => a + r.due, 0) : sum(outs, (g) => g.send);
   const owedDemo = sum(
     outs.filter((g) => g.allDemo),
     (g) => g.send
@@ -1677,7 +1877,136 @@ function adPayments() {
     }
   </div>`;
 
-  return head + payouts + histBlock + unpaidBlock + ledger;
+  /* On a live deployment the week's payout sheet is the first thing on the page:
+     it is the actual question ("what do I send this week?") and it is answered by
+     the database. The on-device ledger below it stays as the demo build's view,
+     and both say which one is which. */
+  const sheetLive = sb.live() ? adSheetBlock() : "";
+  return head + sheetLive + adRefunds() + payouts + histBlock + unpaidBlock + ledger;
+}
+
+/* ============================================================
+   Refunds — the other direction of the same question
+   ------------------------------------------------------------
+   "To pay tutors" is money going out; this is money going back. A learner who
+   cancels does not get all of it: the tutor held the window, so a slice stays.
+   That slice is the refund fee, it is editable here, and it is a different
+   number from the commission on purpose — one is the platform's cut of a lesson
+   that ran, the other is the fee on a lesson that did not.
+
+   The row records what was decided when the learner cancelled (feePct, fee,
+   net). Changing the percentage now changes the next refund, never this one.
+   ============================================================ */
+function adRefundRows() {
+  const due = typeof pfRefundsDue === "function" ? pfRefundsDue() : [];
+  return due.map((b) => ({
+    id: b.id,
+    learner: b.learner || "Learner",
+    subject: b.subject || "Session",
+    slot: b.slot || "",
+    tutor: (PF_TUTORS.find((t) => t.id === b.tutorId) || {}).name || b.tutor || "—",
+    gross: Number(b.cancel.gross) || 0,
+    feePct: Number(b.cancel.feePct) || 0,
+    fee: Number(b.cancel.fee) || 0,
+    send: Number(b.cancel.refund) || 0,
+    at: b.cancel.at || 0,
+    why: b.cancel.reason || ""
+  }));
+}
+function adRefunds() {
+  const rows = adRefundRows();
+  const send = rows.reduce((a, r) => a + r.send, 0);
+  const kept = rows.reduce((a, r) => a + r.fee, 0);
+  const pct = typeof pfRefundFeePct === "function" ? pfRefundFeePct() : 15;
+  const money = (n) => adPayMoney(n) + "";
+  return `<div class="ac-panel" style="margin-bottom:12px" id="adRefunds">
+    <div class="ac-sec" style="margin-top:0">
+      <div><h2>To refund learners</h2><p>${rows.length} cancellation${
+        rows.length === 1 ? "" : "s"
+      } ${rows.length ? "· " + money(send) + " to send · " + money(kept) + " kept" : "· nothing owed"}</p></div>
+    </div>
+    <div class="ac-rule-row" style="margin-bottom:10px">
+      <label class="flab" for="adRefundFee" style="margin:0">Refund fee (% kept when a learner cancels)</label>
+      <input class="input" id="adRefundFee" type="number" step="0.5" min="0" max="50" value="${pct}" style="max-width:96px">
+      <button class="btn btn-lime btn-sm" data-adact="refund-fee" id="adRefundFeeSave" type="button">${ic("i-check", "sm")} Save fee</button>
+      <span class="tiny muted">Commission stays ${pfCommissionPct()}% — the two are separate numbers.</span>
+    </div>
+    ${
+      rows.length
+        ? `<div class="table-scroll"><table class="tbl pay-out" style="min-width:760px">
+            <thead><tr><th>Learner</th><th>Session</th><th>Tutor</th><th class="num">Paid</th><th class="num">Kept · ${pct}%</th><th class="num">Send back</th><th></th></tr></thead>
+            <tbody>${rows
+              .map(
+                (r) => `<tr data-refund="${esc(String(r.id))}">
+                  <td class="pay-n"><b>${esc(r.learner)}</b><span class="pay-sub">${esc(new Date(r.at).toLocaleDateString("en-GB", { day: "numeric", month: "short" }))}${
+                    r.why ? " · " + esc(r.why.slice(0, 40)) : ""
+                  }</span></td>
+                  <td>${esc(r.subject)}<span class="pay-sub">${esc(r.slot)}</span></td>
+                  <td>${esc(r.tutor)}</td>
+                  <td class="num" data-l="Paid">${money(r.gross)}</td>
+                  <td class="num muted" data-l="Kept ${r.feePct}%">${money(r.fee)}</td>
+                  <td class="num pay-send" data-l="Send">${money(r.send)}</td>
+                  <td class="num pay-act" style="white-space:nowrap">
+                    <button class="btn btn-dark btn-sm" data-adact="refund-sent:${esc(String(r.id))}" type="button">${ic("i-coins", "sm")} Record the refund</button>
+                  </td>
+                </tr>`
+              )
+              .join("")}</tbody>
+            <tfoot><tr><td colspan="3">Total</td><td class="num">${money(rows.reduce((a, r) => a + r.gross, 0))}</td>
+              <td class="num muted">${money(kept)}</td><td class="num pay-send">${money(send)}</td><td></td></tr></tfoot>
+          </table></div>
+          <p class="tiny muted" style="margin:8px 0 0">The money is sent from the M-Pesa portal — nothing here moves it. Recording it here is what closes the row for the learner.</p>`
+        : `<p class="tiny muted" style="margin:0">Nothing to refund. A learner who cancels appears here with what goes back and what stays, at the fee in force at the moment they cancelled.</p>`
+    }
+  </div>`;
+}
+/* The fee itself: one number, saved in one place, read by the learner's sheet,
+   the cancellation record and this panel. */
+function adRefundFeeSave() {
+  const el = document.getElementById("adRefundFee");
+  const pct = Number(el && el.value);
+  if (!Number.isFinite(pct) || pct < 0 || pct > 50)
+    return toast("Enter a percentage between 0 and 50.", "i-info", true);
+  const was = pfRefundFeePct();
+  const now = Math.round(pfSetRefundFee(pct / 100) * 1000) / 10;
+  if (now === was) return toast("The refund fee is already " + now + "%", "i-info");
+  adLog("Refund fee changed", was + "% → " + now + "%", "sky");
+  renderAdmin();
+  toast("Refunds now keep " + now + "% — the commission is untouched at " + pfCommissionPct() + "%", "i-check");
+}
+/* Recording a refund is a two-step, because a reference is what makes it
+   checkable: the amount is fixed by the cancellation, the code is typed. */
+function adRefundSent(id) {
+  const b = (S.bookings || []).find((x) => String(x.id) === String(id));
+  if (!b || !b.cancel || b.cancel.state !== "due") return toast("That refund is already recorded.", "i-info");
+  openModal(`<div style="display:flex;align-items:center;gap:10px;margin-bottom:10px">
+      <span class="ac-dot green">${ic("i-coins")}</span>
+      <div class="ac-mid"><b>Refund ${esc(b.learner || "the learner")}</b>
+        <span style="display:block;font-size:12px;color:var(--muted)">${esc(b.subject || "Session")} · ${esc(b.slot || "")}</span></div>
+    </div>
+    <div class="pay-total">
+      <div><span>They paid</span><b>${adPayMoney(b.cancel.gross)}</b></div>
+      <div><span>Kept · ${b.cancel.feePct}%</span><b>${adPayMoney(b.cancel.fee)}</b></div>
+      <div class="tot"><span>Send back</span><b>${adPayMoney(b.cancel.refund)}</b></div>
+    </div>
+    <label class="flab" for="adRefundRef" style="margin-top:10px">M-Pesa code or reference</label>
+    <input class="input" id="adRefundRef" placeholder="e.g. SFJ7K2LQ9M" autocomplete="off">
+    <p class="tiny muted" style="margin-top:8px">Send ${adPayMoney(b.cancel.refund)} to the number on their profile first. This only records that it was done.</p>
+    <div style="display:flex;gap:8px;margin-top:12px">
+      <button class="btn btn-dark btn-sm" data-adact="refund-sent-yes:${esc(String(b.id))}">${ic("i-check", "sm")} Record it</button>
+      <button class="btn btn-ghost btn-sm" data-close>Cancel</button>
+    </div>`);
+}
+function adRefundSentYes(id) {
+  const el = document.getElementById("adRefundRef");
+  const ref = String((el && el.value) || "").trim();
+  if (ref.length < 4) return toast("Type the code the transfer gave you — it is what makes this checkable.", "i-info", true);
+  const b = (S.bookings || []).find((x) => String(x.id) === String(id));
+  if (!pfMarkRefundSent(id, ref)) return toast("That refund is already recorded.", "i-info");
+  adLog("Refunded a learner", (b.learner || "Learner") + " · KES " + b.cancel.refund + " · " + ref, "green");
+  closeModal();
+  renderAdmin();
+  toast("Refund recorded — KES " + b.cancel.refund + " to " + (b.learner || "the learner"), "i-check");
 }
 
 /* The commission is the platform's own price, so the admin sets it in one place
@@ -1818,7 +2147,19 @@ function adMoney() {
     ? { chip: "amber", label: "local demo", line: "No Supabase, so no prompt can be sent. Nothing is charged." }
     : !cfg
       ? { chip: "amber", label: "asking…", line: "Checking whether this deployment has Daraja secrets." }
-      : cfg.configured
+      : /* a usable address is not enough on its own: Safaricom refuses the whole
+           push when the callback URL breaks one of its rules, so that is checked
+           before anything claims payments are on */
+        cfg.callback && cfg.callback.ok === false
+        ? {
+            chip: "red",
+            label: "callback refused",
+            line:
+              "Safaricom will refuse every prompt until this is fixed: " +
+              (cfg.callback.why || "the callback address is not one it will call.") +
+              " Nothing is charged in the meantime."
+          }
+        : cfg.configured
         ? {
             chip: "green",
             label: cfg.mode === "production" ? "live" : "sandbox",
@@ -1836,16 +2177,29 @@ function adMoney() {
           : {
               chip: "amber",
               label: "not configured",
-              line:
-                "The functions answer but the secrets are missing" +
-                (cfg.missing && cfg.missing.length ? ": " + cfg.missing.map(esc).join(", ") : "") +
-                ". Add them in Supabase → Edge Functions → Secrets, then redeploy."
-            };
+                line:
+                  "The functions answer but the secrets are missing" +
+                  (cfg.missing && cfg.missing.length ? ": " + cfg.missing.map(esc).join(", ") : "") +
+                  ". Add them in Supabase → Edge Functions → Secrets, then redeploy."
+              };
+
+  /* The address itself, because "Bad Request - Invalid CallBackURL" names nothing
+     and this is the one string that decides whether a prompt ever reaches a
+     phone. Shown when it is usable, explained when it is not. */
+  const cb = cfg && cfg.callback ? cfg.callback : null;
+  const cbRow = cb
+    ? `<div class="ac-li"><span class="ac-dot ${cb.ok ? "green" : "red"}">${ic(cb.ok ? "i-check" : "i-x")}</span>
+        <div class="ac-mid"><b>Safaricom calls back to <span class="chip ${cb.ok ? "green" : "red"}" style="font-size:9.5px">${cb.ok ? "accepted shape" : "refused"}</span></b>
+        <span>${cb.ok
+          ? `The address the prompt result is posted to: <code>${esc(cb.url || "")}</code>`
+          : esc(cb.why || "") + " Set MPESA_CALLBACK_URL to https://&lt;your-project&gt;.supabase.co/functions/v1/mpesa-callback (no port, no query string), or clear it and let the project's own URL be used."}</span></div></div>`
+    : "";
   return `<div class="ac-panel" style="margin-bottom:10px"><h3>M-Pesa</h3>
     <div class="ac-list">
       <div class="ac-li"><span class="ac-dot ${state.chip === "green" ? "green" : "amber"}">${ic("i-coins")}</span>
         <div class="ac-mid"><b>Payments · <span class="chip ${state.chip}" style="font-size:9.5px">${esc(state.label)}</span></b>
         <span>${esc(state.line)}</span></div></div>
+      ${cbRow}
       <div class="ac-li"><span class="ac-dot sky">${ic("i-shield")}</span><div class="ac-mid"><b>The browser cannot write a payment</b>
         <span>insert, update and delete are revoked on <code>payments</code>; the amount comes from the tutor's published rate in the database, and a callback that reports a different amount is recorded as a failure.</span></div></div>
       <div class="ac-li"><span class="ac-dot sky">${ic("i-file")}</span><div class="ac-mid"><b>Every attempt is kept</b>
@@ -2777,6 +3131,11 @@ function renderAdmin() {
       if (adTab() === "payments") renderAdmin();
     });
   }
+  if (k === "payments" && sb.live() && !window.__adSheet) {
+    adSheetLoad().then(() => {
+      if (adTab() === "payments") renderAdmin();
+    });
+  }
   if (k === "deploy" && !window.__adSignals) {
     adSignalsLoad().then(() => {
       if (adTab() === "deploy") renderAdmin();
@@ -3108,8 +3467,29 @@ function adClick(e) {
   if (!el) return;
   const [verb, a, b] = el.dataset.adact.split(":");
   if (verb === "commission-edit") return adPayCommission();
+  if (verb === "refund-fee") return adRefundFeeSave();
+  if (verb === "refund-sent") return adRefundSent(a);
+  if (verb === "refund-sent-yes") return adRefundSentYes(a);
   if (verb === "commission-inline") return adCommissionInlineSave();
   if (verb === "commission-save") return adPayCommissionSave();
+  if (verb === "sheet-week") {
+    window.__adSheetWeek = a ? new Date(a + "T00:00:00") : null;
+    window.__adSheet = null;
+    renderAdmin();
+    adSheetLoad(true).then(() => {
+      if (adTab() === "payments") renderAdmin();
+    });
+    return;
+  }
+  if (verb === "sheet-reload") {
+    window.__adSheet = null;
+    renderAdmin();
+    adSheetLoad(true).then(() => {
+      if (adTab() === "payments") renderAdmin();
+    });
+    return;
+  }
+  if (verb === "sheet-pay") return adSheetPayModal(decodeURIComponent(a));
   if (verb === "payout-tutor") return adPayTutor(decodeURIComponent(a));
   if (verb === "payout-save") return adPaySave(decodeURIComponent(a));
   if (verb === "payout-statement") {

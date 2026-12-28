@@ -1,20 +1,70 @@
-# dependencies (only ever needed for the jsdom render check)
+# ---------------------------------------------------------------------------
+# PathFinder Kenya — what never goes to GitHub
+# ---------------------------------------------------------------------------
+
+# dependencies — only ever needed for the jsdom suites (npm i -D jsdom)
 node_modules/
+package-lock.json.bak
+
+# secrets — never commit these, ever
+.env
+.env.*
+*.env.mpesa
+supabase/.env
+supabase/.env.*
+supabase/functions/.env
+supabase/functions/.env.*
+*.pem
+*.p12
+secrets.json
+
+# local Supabase / Vercel state
+.vercel/
+.supabase/
+supabase/.branches/
+supabase/.temp/
+
+# build, cache and generated output
+dist/
+build/
+out/
+coverage/
+.nyc_output/
+*.tsbuildinfo
+.cache/
+.turbo/
+Deno.lock.bak
+
+# test and browser artifacts
+test-results/
+playwright-report/
+.playwright-cli/
+screenshots/
+*.har
+
+# logs and dumps
+*.log
+npm-debug.log*
+yarn-error.log*
+*.sql.gz
+*.dump
+
+# backup folders made by the delivery scripts
+pf-backup-*/
 
 # editor / OS noise
 .DS_Store
+.DS_Store?
+._*
 Thumbs.db
+desktop.ini
 *.swp
+*.swo
+*~
 .idea/
 .vscode/
+*.code-workspace
 
-# logs and local env
-*.log
-.env
-.env.local
-*.env.mpesa
-supabase/.env.mpesa
-
-# generated previews
-*.pdf
-screenshots/
+# things that are deliberately kept: docs/designs/*.png, docs/avatar-sheet.png,
+# and the whole static site. The app is plain HTML/CSS/JS with no build step,
+# so nothing else needs ignoring.

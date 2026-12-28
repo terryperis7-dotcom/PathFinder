@@ -352,6 +352,13 @@ async function lessonLoad() {
       return;
     }
 
+    /* the room opens on payment: no lobby, no camera, no join button on an
+       unpaid lesson — the database would refuse the clock anyway */
+    if (brief.paid === false && brief.state !== "Running") {
+      lessonUnpaidState();
+      return;
+    }
+
     screenOn("lobbyScreen");
     try {
       settleBegin(brief, null);
@@ -469,9 +476,34 @@ function lessonWireJoin() {
   btn.addEventListener("click", () => lessonJoin());
 }
 
+/* ---------- the door is paid for ----------
+   The learner pays PathFinder for the slot before the room opens; the database
+   refuses lesson_start() on an unpaid booking, so a join that got past this card
+   would sit in a room with a clock that never starts. The brief already says
+   whether the money is in, so the question is asked before a camera or a token
+   is touched. */
+function lessonUnpaidState() {
+  const mine = LSN.role !== "tutor";
+  const fee = (LSN.brief && LSN.brief.fee_label) || "";
+  const backHref = mine ? "../student/sessions.html" : "../tutor/sessions.html";
+  showState(
+    mine ? "This lesson is not paid for yet" : "Waiting for the learner to pay",
+    mine
+      ? `The room opens once ${fee || "the fee"} is paid. PathFinder takes the payment and pays your tutor at the end of the week — you are not paying the tutor directly, and the tutor is not waiting on your phone.`
+      : `The learner pays PathFinder before the room opens, and you are paid by the admin at the end of the week. Check again once they have — there is nothing for you to chase in the room.`,
+    {
+      retry: () => location.reload(),
+      retryLabel: "Check again",
+      backHref: backHref,
+      extra: mine ? `<a class="btn btn-lime" href="../student/sessions.html">Pay ${fee || "the fee"}</a>` : ""
+    }
+  );
+}
+
 async function lessonJoin() {
   if (Lesson.joining || LSN.joined) return;
   if (LSN.demo) return lessonJoinDemo();
+  if (LSN.brief && LSN.brief.paid === false) return lessonUnpaidState();
   Lesson.joining = true;
   const btn = document.getElementById("joinBtn");
   const original = btn ? btn.textContent : "";
@@ -583,6 +615,18 @@ async function lessonJoin() {
       settleJoined();
       settleApplyTimer(state && state.timer ? state.timer : null);
     } catch (e) {
+      /* the database refused to start an unpaid lesson: say so, do not pretend
+         the clock is running */
+      const why = String((e && e.message) || "");
+      if (/not been paid/i.test(why)) {
+        await mediaLeave().catch(() => {});
+        try {
+          roomLeave();
+        } catch (_) {}
+        LSN.joined = false;
+        lessonUnpaidState();
+        return;
+      }
       settleJoined();
     }
     try {
@@ -721,6 +765,7 @@ function lessonRetry() {
    an older database that has not run the settlement migration yet. */
 function lessonMarkRunning() {
   if (LSN.demo || !LSN.brief || LSN.brief.state !== "Confirmed") return;
+  if (LSN.brief.paid === false) return;
   if (Settle.startedAt) return;
   apiMoveLesson(LSN.bookingId, "Running").catch(() => {});
 }
@@ -990,7 +1035,10 @@ function lessonWireControls() {
     uiHand(next);
     roomSetHand(next);
     roomSend({ t: "hand", name: LSN.brief.my_name, raised: next });
-    if (!LSN.demo) apiSetHand(LSN.bookingId, next).catch(() => {});
+    if (!LSN.demo)
+      apiSetHand(LSN.bookingId, next).catch((e) =>
+        toast("The other side may not see the hand: " + apiWhy(e, "it did not reach the server."), "warn")
+      );
   });
 
   wire("ctlShare", async () => {
@@ -1037,7 +1085,9 @@ function lessonWireControls() {
         } else {
           apiSaveNotes(LSN.bookingId, body)
             .then(() => uiNotesState("Saved just now", "ok"))
-            .catch(() => uiNotesState("Could not save the notes yet. They are kept here on screen.", "bad"));
+            .catch((e) =>
+              uiNotesState("Not saved — " + apiWhy(e, "the notes are kept on this screen."), "bad")
+            );
         }
         roomSend({ t: "notes", name: LSN.brief.my_name, body });
       }, 800);
@@ -1065,7 +1115,14 @@ function lessonSendChat() {
     return;
   }
   apiSendChat(LSN.bookingId, body)
-    .catch(() => toast("That message did not reach the server. It is still on your screen.", "warn"))
+    .then(() => uiChatSent(mine.id))
+    .catch((e) => {
+      /* Say what the server said. "That message did not reach the server" was true
+         and useless: six under-age-shaped causes produced that one sentence, and
+         the person could not tell a lost connection from a rule they broke. */
+      uiChatUnsent(mine.id);
+      toast(apiWhy(e, "That message did not reach the server.") + " It is on this screen only.", "warn");
+    })
     .finally(() => {
       Lesson.chatSending = false;
     });

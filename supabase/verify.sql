@@ -300,6 +300,34 @@ with checks as (
     ),
     'same migration'
   union all
+  /* v40: the money comes in before the class and goes out once a week */
+  select
+    'payments · a lesson is paid for before the room opens',
+    exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+            where n.nspname = 'public' and p.proname = 'pf_session_paid')
+    and coalesce((select pg_get_functiondef(p.oid) ilike '%has not been paid for yet%'
+                    from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+                   where n.nspname = 'public' and p.proname = 'lesson_start'), false),
+    'run supabase/migrations/20261227150000_pay_before_the_lesson.sql'
+  union all
+  select
+    'payouts · the week is a table a browser cannot write',
+    case when to_regclass('public.tutor_payouts') is null then false
+         else (select c.relrowsecurity from pg_class c
+                join pg_namespace n on n.oid = c.relnamespace
+               where n.nspname = 'public' and c.relname = 'tutor_payouts')
+              and not has_table_privilege('authenticated', 'public.tutor_payouts', 'INSERT')
+              and exists (select 1 from pg_constraint where conname = 'tutor_payouts_week_once')
+    end,
+    'same migration'
+  union all
+  select
+    'payouts · the admin has the sheet and the one door that records it',
+    has_function_privilege('authenticated', 'public.pf_admin_payouts(date,date)', 'execute')
+    and has_function_privilege('authenticated', 'public.pf_mark_payout(uuid,date,date,text,text)', 'execute')
+    and has_function_privilege('authenticated', 'public.pf_my_payouts(integer)', 'execute'),
+    'same migration'
+  union all
   select
     'verification · the directory lists verified tutors only',
     case when to_regclass('public.tutor_directory') is null then false

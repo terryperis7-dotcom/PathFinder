@@ -922,7 +922,23 @@ function navTips() {
     "serviceWorker" in navigator &&
     (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")
   ) {
-    navigator.serviceWorker.register(PF_ROOT + "sw.js").catch(() => {});
+    /* The worker serves the network's copy first, so a deploy lands on the next
+       visit by itself. This only makes that visit the *same* one: when a new
+       worker takes over, the page reloads once, and never in a loop. Without
+       this a phone kept a shell for months and ran new HTML against old CSS. */
+    const hadWorker = Boolean(navigator.serviceWorker.controller);
+    let swapped = false;
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      if (!hadWorker || swapped) return;
+      swapped = true;
+      location.reload();
+    });
+    navigator.serviceWorker
+      .register(PF_ROOT + "sw.js")
+      .then((reg) => {
+        if (reg && reg.update) reg.update().catch(() => {});
+      })
+      .catch(() => {});
   }
   window.addEventListener("offline", () =>
     toast("You are offline — PathFinder keeps working from this device", "i-info")

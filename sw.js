@@ -2,19 +2,30 @@
 
    Strategy
    ---------
-   • precache the shell + every page so the app opens with no network
-   • navigations: cached page first, refreshed quietly behind the tap — on a
-     phone that is the difference between a tab that opens at once and one
-     that waits 150–400 ms on the radio every time
-   • same-origin GETs: cache first, no revalidation. Every asset is versioned
-     by CACHE_VERSION, so re-fetching all twenty-two of them on each page load
-     is radio time and battery for nothing
-   • cross-origin: not intercepted
+   • every page and asset is fetched **from the network first**, and the copy in
+     the cache is the fallback for when the radio is down; a 4 s ceiling means a
+     bad connection opens the cached app rather than a white screen
+   • why not cache-first: the old worker answered from the cache and *never*
+     revalidated an asset. CACHE_VERSION was only bumped by hand, and nobody
+     bumped it, so a phone that had opened the app once kept the CSS and the
+     JavaScript it cached on that first day — for months. The page itself was
+     refreshed quietly in the background on each navigation, so a returning
+     phone ended up running **new HTML against old CSS and old JS**: the layout
+     collapsed, the page would not scroll, and every button was dead, while the
+     same deploy on a desktop (where the developer hard-refreshes) was fine.
+     That is the phone failure this file is written to end.
+   • the cache therefore has no release number to forget: it is a shell that is
+     always repaired from the network on the next visit.
+   • the install precaches with `cache: "reload"`, so it stores the server's
+     copy and not whatever the HTTP cache happened to be holding.
+   • cross-origin (fonts, Supabase, Agora) is not intercepted.
+*/
 
-   Bump CACHE_VERSION whenever you ship changed assets. */
-
-const CACHE_VERSION = "pf-v1.30.0";
+const SHELL_CACHE = "pf-shell";
 const OFFLINE_PAGE = "index.html";
+/* how long the radio gets before the cached copy answers */
+const NET_CEILING = 4000;
+
 
 const PRECACHE = [
   "index.html",
@@ -146,23 +157,24 @@ const PRECACHE = [
   "assets/vendor/supabase-js.min.js"
 ];
 
-self.addEventListener("install", (event) => {
-  event.waitUntil(
-    caches
-      .open(CACHE_VERSION)
-      .then((cache) => cache.addAll(PRECACHE).catch(() => {}))
-      .then(() => self.skipWaiting())
-  );
-});
+/* ---------- helpers ---------- */
 
-self.addEventListener("activate", (event) => {
-  event.waitUntil(
-    caches
-      .keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE_VERSION).map((k) => caches.delete(k))))
-      .then(() => self.clients.claim())
-  );
-});
+/* the network, with a ceiling; throws if it takes too long or fails */
+function fresh(req) {
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), NET_CEILING);
+  return fetch(req, { signal: ctl.signal, cache: "no-cache" }).finally(() => clearTimeout(t));
+}
+
+/* only real, same-origin, successful answers go in the cache */
+function keepForLater(req, res) {
+  if (!res || !res.ok || res.type !== "basic") return;
+  const copy = res.clone();
+  caches
+    .open(SHELL_CACHE)
+    .then((c) => c.put(req, copy))
+    .catch(() => {});
+}
 
 /* Vercel's cleanUrls redirects page.html to page, and a browser rejects a
    redirected response for a navigation, so hand back a plain copy */
@@ -171,57 +183,77 @@ const unredirected = (res) =>
     ? new Response(res.body, { status: res.status, statusText: res.statusText, headers: res.headers })
     : res;
 
+const fromCache = (req) =>
+  caches
+    .match(req, { ignoreSearch: true })
+    .then((hit) => hit || caches.match(OFFLINE_PAGE));
+
+/* ---------- lifecycle ---------- */
+
+self.addEventListener("install", (event) => {
+  event.waitUntil(
+    caches
+      .open(SHELL_CACHE)
+      .then((cache) =>
+        /* one file at a time: a single missing asset must not leave the whole
+           shell uncached, which is what `addAll` did before */
+        Promise.all(
+          PRECACHE.map((url) =>
+            fetch(new Request(url, { cache: "reload" }))
+              .then((res) => (res && res.ok ? cache.put(url, res) : null))
+              .catch(() => null)
+          )
+        )
+      )
+      .then(() => self.skipWaiting())
+  );
+});
+
+self.addEventListener("activate", (event) => {
+  event.waitUntil(
+    caches
+      .keys()
+      .then((keys) => Promise.all(keys.filter((k) => k !== SHELL_CACHE).map((k) => caches.delete(k))))
+      .then(() => self.clients.claim())
+  );
+});
+
+/* ---------- fetch ---------- */
+
 self.addEventListener("fetch", (event) => {
   const req = event.request;
   if (req.method !== "GET") return;
 
   const url = new URL(req.url);
 
-  /* leave other origins (fonts, Supabase) to the browser */
+  /* leave other origins (fonts, Supabase, Agora) to the browser */
   if (url.origin !== location.origin) return;
 
-  /* navigations — the cached page first, so a tap is instant; the network
-     refreshes that copy quietly for the next visit */
+  /* a page: the network's copy, or the cached page when offline */
   if (req.mode === "navigate") {
     event.respondWith(
-      caches.match(req).then((hit) => {
-        const fresh = fetch(req)
-          .then((res) => {
-            if (res && res.ok) {
-              const copy = res.clone();
-              caches
-                .open(CACHE_VERSION)
-                .then((c) => c.put(req, copy))
-                .catch(() => {});
-            }
-            return res;
-          })
-          .catch(() => null);
-        if (hit) {
-          fresh.catch(() => {});
-          return unredirected(hit);
-        }
-        return fresh.then((res) => res || caches.match(OFFLINE_PAGE).then(unredirected));
-      })
+      fresh(req)
+        .then((res) => {
+          keepForLater(req, res);
+          return unredirected(res);
+        })
+        .catch(() => fromCache(req).then(unredirected))
     );
     return;
   }
 
-  /* same-origin assets — the cache answers alone; a new CACHE_VERSION is what
-     brings a new copy, so a hit never costs a request */
+  /* an asset: the network's copy, or the cached copy when offline or slow */
   event.respondWith(
-    caches.match(req).then((hit) => {
-      if (hit) return hit;
-      return fetch(req).then((res) => {
+    fresh(req)
+      .then((res) => {
         if (res && res.ok) {
-          const copy = res.clone();
-          caches
-            .open(CACHE_VERSION)
-            .then((c) => c.put(req, copy))
-            .catch(() => {});
+          keepForLater(req, res);
+          return res;
         }
-        return res;
-      });
-    })
+        /* the host says no: keep the page styled with the copy we have, and
+           fail with the host's own answer only when there is nothing */
+        return caches.match(req, { ignoreSearch: true }).then((hit) => hit || res);
+      })
+      .catch(() => caches.match(req, { ignoreSearch: true }))
   );
 });

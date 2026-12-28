@@ -6,7 +6,9 @@
  */
 import { assertEquals, assert } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import {
+  callbackAddress,
   humanState,
+  missing,
   maskMsisdn,
   nairobiTimestamp,
   normaliseMsisdn,
@@ -30,7 +32,6 @@ import {
   descriptionFor,
   referenceFor,
   running,
-  tooManyAttempts,
   usedMinutes
 } from "./rules.ts";
 
@@ -166,25 +167,106 @@ Deno.test("a description is safe text, not free input", () => {
   assert(descriptionFor("x".repeat(200)).length <= 60);
 });
 
-Deno.test("only the learner can pay, and only for a session that has finished", () => {
+Deno.test("only the learner can pay, and they pay before the room opens", () => {
   const b = { id: 1, learner_id: "L", tutor_id: "T", subject: "Physics", status: "Ended" };
   assertEquals(canPay(b, "L", false).ok, true);
   assertEquals(canPay(b, "SOMEONE", false).ok, false);
   assertEquals(canPay(b, "L", true).ok, false);
   assert((canPay(b, "L", true).why || "").includes("already paid"));
+  /* the tutor has not accepted it yet: nothing to pay */
   assert((canPay({ ...b, status: "Requested" }, "L", false).why || "").includes("not confirmed"));
-  assert((canPay({ ...b, status: "Confirmed" }, "L", false).why || "").includes("nothing to pay yet"));
+  /* the tutor has accepted it: this is the moment the learner pays */
+  assertEquals(canPay({ ...b, status: "Confirmed", started_at: null, ended_at: null }, "L", false).ok, true);
   assert((canPay({ ...b, status: "Declined" }, "L", false).why || "").includes("nothing to pay"));
+  assert((canPay({ ...b, status: "Cancelled" }, "L", false).why || "").includes("nothing to pay"));
   assert((canPay({ ...b, status: "Ended", tutor_id: null }, "L", false).why || "").includes("no tutor"));
   /* an ended-and-paid session cannot be paid twice */
   assertEquals(canPay({ ...b, status: "Paid" }, "L", false).ok, false);
   assertEquals(canPay(null, "L", false).ok, false);
 });
 
-Deno.test("three prompts in ten minutes is the limit", () => {
-  assertEquals(tooManyAttempts(0), false);
-  assertEquals(tooManyAttempts(2), false);
-  assertEquals(tooManyAttempts(3), true);
+Deno.test("the callback address is derived, checked, and named when refused", () => {
+  const proj = "https://abcdefghijkl.supabase.co";
+  /* nothing configured: the project's own URL is enough */
+  const derived = callbackAddress({ base: "", token: "", supabaseUrl: proj });
+  assertEquals(derived.ok, true);
+  assertEquals(derived.url, proj + "/functions/v1/mpesa-callback");
+
+  /* the token rides in the path, because Daraja refuses a query string */
+  const withToken = callbackAddress({ base: proj + "/functions/v1/mpesa-callback", token: "abc123", supabaseUrl: proj });
+  assertEquals(withToken.ok, true);
+  assertEquals(withToken.url, proj + "/functions/v1/mpesa-callback/abc123");
+  assert(!withToken.url.includes("?"));
+
+  /* what Safaricom will not call, said in words */
+  const noProject = callbackAddress({ base: "", token: "", supabaseUrl: "" });
+  assertEquals(noProject.ok, false);
+  assert((noProject.why || "").includes("MPESA_CALLBACK_URL"));
+
+  const plain = callbackAddress({ base: "http://abcdefgh.supabase.co/functions/v1/mpesa-callback" });
+  assertEquals(plain.ok, false);
+  assert((plain.why || "").includes("https"), plain.why);
+
+  const local = callbackAddress({ base: "https://localhost:54321/functions/v1/mpesa-callback" });
+  assertEquals(local.ok, false);
+
+  const ip = callbackAddress({ base: "https://127.0.0.1/functions/v1/mpesa-callback" });
+  assertEquals(ip.ok, false);
+  assert((ip.why || "").includes("cannot reach"), ip.why);
+
+  const port = callbackAddress({ base: "https://abcdefgh.supabase.co:8443/functions/v1/mpesa-callback" });
+  assertEquals(port.ok, false);
+
+  const query = callbackAddress({ base: "https://abcdefgh.supabase.co/functions/v1/mpesa-callback?t=x" });
+  assertEquals(query.ok, false);
+  assert((query.why || "").includes("query string"), query.why);
+
+  const long = callbackAddress({ base: "https://abcdefgh.supabase.co/functions/v1/mpesa-callback", token: "x".repeat(300) });
+  assertEquals(long.ok, false);
+});
+
+Deno.test("an unset callback URL is not a missing secret, a broken one is", () => {
+  /* the four secrets a person must type */
+  const four = () => {
+    Deno.env.set("MPESA_CONSUMER_KEY", "k");
+    Deno.env.set("MPESA_CONSUMER_SECRET", "s");
+    Deno.env.set("MPESA_SHORTCODE", "174379");
+    Deno.env.set("MPESA_PASSKEY", "p");
+  };
+  four();
+  Deno.env.delete("MPESA_CALLBACK_URL");
+  Deno.env.set("SUPABASE_URL", "https://abcdefghijkl.supabase.co");
+  assertEquals(missing(), []);
+
+  /* an address Safaricom will refuse is a fault worth naming */
+  Deno.env.set("MPESA_CALLBACK_URL", "http://localhost:54321/functions/v1/mpesa-callback");
+  assertEquals(missing(), ["MPESA_CALLBACK_URL"]);
+  Deno.env.delete("MPESA_CALLBACK_URL");
+});
+
+Deno.test("a callback refusal is explained, not repeated", async () => {
+  stubEnv();
+  /* Daraja answers "Bad Request - Invalid CallBackURL" and nothing else. The
+     thrown sentence names the address we sent and the rule it broke. */
+  const fetchImpl = (async (input: string | URL | Request) => {
+    const u = String(input);
+    if (u.includes("/oauth/v1/generate")) {
+      return new Response(JSON.stringify({ access_token: "t", expires_in: 3599 }), { status: 200 });
+    }
+    return new Response(JSON.stringify({ errorMessage: "Bad Request - Invalid CallBackURL" }), { status: 400 });
+  }) as unknown as typeof fetch;
+  let said = "";
+  try {
+    await stkPush(
+      { msisdn: "254712345678", amount: 500, accountReference: "PF1", description: "PathFinder Maths", callbackUrl: "https://example.invalid/cb" },
+      fetchImpl,
+    );
+  } catch (e) {
+    said = String((e as Error).message);
+  }
+  assert(said.includes("https://example.invalid/cb"), said);
+  assert(/https only/i.test(said), said);
+  assert(/no query string/i.test(said), said);
 });
 
 Deno.test("the token cache is cleared between runs", () => {
@@ -372,7 +454,9 @@ Deno.test("the figure both people signed off wins over the clock", () => {
   assertEquals(amountForSession(500, 60, 0, 60, true, 1), 10);
 });
 
-Deno.test("a running session cannot be paid for yet", () => {
+Deno.test("a session that was never paid for can still be settled after it", () => {
+  /* the room will not open an unpaid lesson, but one that ran before this rule
+     existed — or one that ran long and was signed off — must still be payable */
   const live = {
     id: 1,
     learner_id: "u1",
@@ -383,10 +467,13 @@ Deno.test("a running session cannot be paid for yet", () => {
     started_at: at(0),
     ended_at: null
   };
-  const check = canPay(live, "u1", false);
-  assertEquals(check.ok, false);
-  assert(String(check.why).includes("still running"), String(check.why));
+  assertEquals(canPay(live, "u1", false).ok, true);
   assertEquals(canPay({ ...live, status: "Ended", ended_at: at(60) }, "u1", false).ok, true);
+  /* and the price is the slot before the clock runs, the clock after it */
+  const rate = 600;
+  assertEquals(amountForSession(rate, 60, 0, 0, false), 600);
+  assertEquals(amountForSession(rate, 60, 0, 0, false), amountForSession(rate, 60, 0, 75, false));
+  assertEquals(amountForSession(rate, 60, 0, 30, true), 300);
 });
 
 /* ---------- the lifecycle ---------- */

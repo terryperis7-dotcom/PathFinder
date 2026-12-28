@@ -89,7 +89,7 @@ vm.runInContext(
   `globalThis.T = {
   GRADES, SUBJECTS, COUNTIES, PF_PATHS, PF_QUESTIONS, PF_CLUSTERS, PF_INST, PF_FUNDS, PF_SCH, PF_TUTORS,
   LETTER_APP, gradePts, ptsToGrade, initials, esc, genAvatar, computeCluster, slotCluster,
-  scorePaths, safetyCheck, S, save, checksOf,
+  scorePaths, safetyCheck, S, save, checksOf, pfTutorSlots, pfSlotOrder, pfBandStart, SCHED_BANDS,
   PF_STAGES, STAGE_ALIASES, CBC_LEVELS, KJSEA_BANDS, CBE_PATHWAYS, CBE_CORE,
   stageId, stage, stageById, isCBC, isKCSE, hasClusterPoints, stageSubjects,
   cbePathway, gradeOptions, gradeLabel, gradeValue, gradePctFor, gradeMaxValue,
@@ -614,6 +614,58 @@ group("escaping");
 eq("escapes angle brackets", T.esc("<script>"), "&lt;script&gt;");
 eq("escapes quotes", T.esc("\"x\" & 'y'"), "&quot;x&quot; &amp; &#39;y&#39;");
 eq("escapes null as empty", T.esc(null), "");
+
+group("a tutor's slots read in week order");
+
+/* The availability grid stores a tutor's windows in the order they were
+   clicked, and the directory view hands them back in whatever order the jsonb
+   array holds. A learner was shown Sun, Fri, Tue, Wed, Thu, Mon, Sat — a real
+   set of windows, in no order a person can read. Monday first, then morning to
+   evening, and never the same window twice. */
+{
+  const sloppy = [
+    { d: "Sun", t: "10 AM–12" },
+    { d: "Fri", t: "10 AM–12" },
+    { d: "Tue", t: "10 AM–12" },
+    { d: "Mon", t: "4–6 PM" },
+    { d: "Mon", t: "10 AM–12" },
+    { d: "Sat", t: "8–10 AM" },
+    { d: "Mon", t: "10 AM–12" }
+  ];
+  const ordered = T.pfSlotOrder(sloppy).map((x) => x.d + " " + x.t);
+  eq(
+    "Monday comes first, then the week, and each day runs morning to evening",
+    ordered.join(" · "),
+    "Mon 10 AM–12 · Mon 4–6 PM · Tue 10 AM–12 · Fri 10 AM–12 · Sat 8–10 AM · Sun 10 AM–12"
+  );
+  eq("a window given twice is one window", T.pfSlotOrder(sloppy).length, 6);
+  eq("the same slot read twice ranks the same", T.pfBandStart("10 AM–12"), T.pfBandStart("10 AM–12"));
+  ok("8 in the morning sorts before 2 in the afternoon", T.pfBandStart("8–10 AM") < T.pfBandStart("2–4 PM"));
+  ok("2 in the afternoon sorts before 6 in the evening", T.pfBandStart("2–4 PM") < T.pfBandStart("6–8 PM"));
+  ok(
+    "the five published bands are in the order the grid shows them",
+    T.SCHED_BANDS.every((b, i) => i === 0 || T.pfBandStart(T.SCHED_BANDS[i - 1]) < T.pfBandStart(b)),
+    T.SCHED_BANDS.join(" · ")
+  );
+  /* a published window and the same window on the sample record read alike */
+  const t = { id: "pftest-1", slots: [{ d: "Wed", t: "4–6 PM" }, { d: "Mon", t: "8–10 AM" }] };
+  eq(
+    "pfTutorSlots sorts the sample record too",
+    T.pfTutorSlots(t).map((x) => x.d + " " + x.t).join(" · "),
+    "Mon 8–10 AM · Wed 4–6 PM"
+  );
+  ok(
+    "and every row still carries a key",
+    T.pfTutorSlots(t).every((x) => typeof x.key === "string" && x.key.indexOf("|") > 0),
+    JSON.stringify(T.pfTutorSlots(t))
+  );
+  /* a slot whose band is not one of the five still lands somewhere sane */
+  eq(
+    "an odd band does not throw the order away",
+    T.pfSlotOrder([{ d: "Tue", t: "odd" }, { d: "Tue", t: "8–10 AM" }]).map((x) => x.t).join(" · "),
+    "8–10 AM · odd"
+  );
+}
 
 group("tutors");
 eq("8 pilot tutors", T.PF_TUTORS.length, 8);

@@ -12943,6 +12943,639 @@ textarea.input {
   border-radius: 50%;
 }
 
+/* ============================================================
+   The sessions calendar — a timetable, three colours, one floating card
+   ============================================================
+   Colour is the answer, not decoration: green is a lesson that happened, amber
+   is one that has not, red is one that will not. The same three tones are used
+   by the day pills, the sheet's status dot and the console's refund list, so a
+   learner and an admin reading the same session read the same colour. */
+.cal-wrap {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  padding: 14px 14px 12px;
+  box-shadow: var(--shadow1);
+}
+.cal-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.cal-nav {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.cal-title {
+  font-family: var(--font-d);
+  font-size: 16px;
+  color: var(--pine3);
+  min-width: 128px;
+  text-align: center;
+  white-space: nowrap;
+}
+.cal-icon {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 11px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--pine);
+  cursor: pointer;
+}
+.cal-icon:hover {
+  background: var(--cream2);
+}
+.cal-views {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 12px;
+  background: var(--cream2);
+  border: 1px solid var(--line);
+  margin-left: auto;
+}
+.cal-views button {
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--muted);
+  padding: 6px 12px;
+  border-radius: 9px;
+  cursor: pointer;
+}
+.cal-views button.on {
+  background: var(--card);
+  color: var(--pine);
+  box-shadow: 0 1px 3px rgba(16, 40, 32, 0.12);
+}
+.cal-sum {
+  display: flex;
+  gap: 4px;
+}
+.cal-legend {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--line);
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.clg {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.clg i {
+  width: 9px;
+  height: 9px;
+  border-radius: 99px;
+  display: inline-block;
+}
+
+/* the three colours, in one place */
+.t-green {
+  --td: #0e7357;
+  --tb: #e6f6ef;
+}
+.t-amber {
+  --td: #a9761b;
+  --tb: #fdf3df;
+}
+.t-red {
+  --td: #b23b3b;
+  --tb: #fdeaea;
+}
+.clg i.t-green {
+  background: #0e7357;
+}
+.clg i.t-amber {
+  background: #d99b2b;
+}
+.clg i.t-red {
+  background: #c9483f;
+}
+
+/* the sheet already names the session and states the payment, so the card
+   inside it keeps only the buttons and the thread — not a third copy of the
+   same three facts */
+.sess-sheet .sess-card .sess-head,
+.sess-sheet .sess-card .pay-line,
+.sess-sheet .sess-card .pay-card {
+  display: none;
+}
+.sess-sheet .sess-card .sess-strip {
+  margin-top: 0;
+}
+
+/* ---------- month ---------- */
+.cal-grid {
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  overflow: hidden;
+}
+.cal-head,
+.cal-row {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+.cal-head {
+  background: var(--cream2);
+  border-bottom: 1px solid var(--line);
+}
+.cal-head span {
+  padding: 8px 6px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+  text-align: center;
+}
+.cal-row:not(:last-child) {
+  border-bottom: 1px solid var(--line);
+}
+.cal-cell {
+  min-height: 92px;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.cal-cell:not(:last-child) {
+  border-right: 1px solid var(--line);
+}
+.cal-cell.dim {
+  background: repeating-linear-gradient(135deg, transparent 0 6px, rgba(16, 40, 32, 0.015) 6px 12px);
+}
+.cal-cell.dim .cal-num {
+  opacity: 0.45;
+}
+.cal-cell.today {
+  background: var(--lime-soft);
+}
+.cal-num {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: var(--muted);
+}
+.cal-cell.today .cal-num {
+  color: var(--pine);
+}
+.cal-cell[data-cal-day-open] {
+  cursor: pointer;
+}
+.cal-cell[data-cal-day-open]:hover {
+  background: var(--cream2);
+}
+.cal-cell.today[data-cal-day-open]:hover {
+  background: var(--lime-soft);
+}
+.cal-items {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.cal-pill {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  text-align: left;
+  border: 1px solid transparent;
+  background: var(--tb);
+  color: var(--td);
+  border-radius: 8px;
+  padding: 4px 6px;
+  font: inherit;
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1.2;
+  cursor: pointer;
+  min-width: 0;
+}
+.cal-pill:hover,
+.cal-pill:focus-visible {
+  border-color: var(--td);
+  outline: none;
+}
+.cp-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 99px;
+  background: var(--td);
+  flex: 0 0 6px;
+}
+.cp-t {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cal-more {
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--muted);
+  padding: 2px 4px;
+  cursor: pointer;
+  text-align: left;
+}
+.cal-more:hover {
+  color: var(--pine);
+}
+
+/* ---------- week ---------- */
+.cal-week {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+}
+.cal-wday {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  overflow: hidden;
+  min-height: 150px;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.cal-wday.today {
+  border-color: var(--pine2);
+  box-shadow: 0 0 0 2px var(--lime-soft);
+}
+.cal-whead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 7px 8px;
+  background: var(--cream2);
+  border-bottom: 1px solid var(--line);
+}
+.cal-whead b {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+.cal-whead span {
+  font-size: 15px;
+  font-weight: 800;
+  font-family: var(--font-d);
+  color: var(--pine3);
+}
+.cal-wbody {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 6px;
+  flex: 1;
+}
+.cal-none {
+  color: var(--muted);
+  font-size: 12px;
+  text-align: center;
+  margin: auto;
+}
+
+/* ---------- next up + refund note ---------- */
+.cal-next,
+.cal-refund {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  border-radius: 14px;
+  padding: 11px 14px;
+  margin-bottom: 10px;
+  font-size: 13px;
+  line-height: 1.5;
+  background: var(--card);
+  border: 1px solid var(--line);
+  color: var(--pine3);
+}
+.cal-next .ic,
+.cal-refund .ic {
+  color: var(--pine2);
+  margin-top: 2px;
+  flex: 0 0 auto;
+}
+.cal-next.calm {
+  background: var(--cream2);
+  color: var(--muted);
+}
+.cal-refund {
+  background: #fdf3df;
+  border-color: #f0dcae;
+  color: #6a4a10;
+}
+.cal-refund .ic {
+  color: #a9761b;
+}
+.cal-list .sess-group + .sess-group {
+  margin-top: 18px;
+}
+
+/* ---------- the floating card ----------
+   Floats over the page instead of replacing it: no dimming overlay, no scroll
+   lock, so a tap anywhere outside closes it and the page behind can still be
+   scrolled. On a phone it rises from the bottom edge like a sheet. */
+.sess-sheet {
+  position: fixed;
+  z-index: 90;
+  right: 24px;
+  top: 88px;
+  width: min(420px, calc(100vw - 48px));
+  max-height: min(78vh, 760px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  background: var(--card);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  box-shadow: 0 24px 60px rgba(16, 40, 32, 0.22), 0 2px 8px rgba(16, 40, 32, 0.08);
+  padding: 14px 16px 16px;
+  animation: sheetIn 0.18s ease;
+}
+.sess-sheet[hidden] {
+  display: none;
+}
+@keyframes sheetIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.sheet-grab {
+  display: none;
+}
+.sheet-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.sheet-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 99px;
+  background: var(--td);
+  margin-top: 6px;
+  flex: 0 0 10px;
+}
+.sheet-title {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.sheet-title b {
+  font-family: var(--font-d);
+  font-size: 17px;
+  color: var(--pine3);
+}
+.sheet-why {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--td);
+  background: var(--tb);
+  border-radius: 10px;
+  padding: 7px 10px;
+  margin: 10px 0 12px;
+}
+.sheet-rows {
+  display: grid;
+  gap: 7px;
+  margin: 0 0 12px;
+}
+.sheet-rows > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  border-bottom: 1px dashed var(--line);
+  padding-bottom: 6px;
+}
+.sheet-rows dt {
+  font-size: 11.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+  font-weight: 700;
+}
+.sheet-rows dd {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--pine3);
+  text-align: right;
+}
+.sheet-card {
+  margin-bottom: 12px;
+}
+/* the card inside the sheet is the same card the list shows, without its
+   outer frame — otherwise the sheet is a card in a card in a card */
+.sheet-card .sess-card {
+  border: 0;
+  box-shadow: none;
+  padding: 0;
+  background: transparent;
+}
+.sheet-day {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+}
+.sheet-day .cal-pill {
+  font-size: 12.5px;
+  padding: 8px 10px;
+}
+.sheet-foot {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+.sheet-foot .tiny {
+  flex: 1;
+  min-width: 140px;
+  line-height: 1.45;
+}
+.cal-money {
+  display: grid;
+  gap: 6px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  background: var(--cream2);
+}
+.cal-money > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 13px;
+}
+.cal-money span {
+  color: var(--muted);
+}
+.cal-money b {
+  color: var(--pine3);
+}
+.cal-money .tot {
+  border-top: 1px dashed var(--line);
+  padding-top: 6px;
+  font-size: 14px;
+}
+.cal-money .tot b {
+  color: var(--pine);
+}
+
+/* ---------- the phone ----------
+   A month grid at 390px is seven ~48px cells: the text goes, the colour stays,
+   so a day still says "green" at a glance. The week becomes a stack of days,
+   which is what a timetable on a phone has to be. */
+@media (max-width: 860px) {
+  .cal-week {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+@media (max-width: 640px) {
+  .cal-wrap {
+    padding: 11px 9px 10px;
+    border-radius: 18px;
+  }
+  .cal-bar {
+    gap: 8px;
+  }
+  .cal-title {
+    min-width: 96px;
+    font-size: 14.5px;
+  }
+  .cal-views {
+    margin-left: 0;
+    order: 3;
+    width: 100%;
+  }
+  .cal-views button {
+    flex: 1;
+    padding: 8px 6px;
+  }
+  .cal-sum {
+    margin-left: auto;
+  }
+  .cal-grid {
+    border-radius: 13px;
+  }
+  .cal-head span {
+    font-size: 9.5px;
+    padding: 6px 2px;
+    letter-spacing: 0.02em;
+  }
+  .cal-cell {
+    min-height: 62px;
+    padding: 4px 3px;
+    gap: 3px;
+  }
+  .cal-num {
+    font-size: 10.5px;
+    padding-left: 2px;
+  }
+  .cal-pill {
+    padding: 3px;
+    justify-content: center;
+    font-size: 0;
+    gap: 0;
+    min-height: 18px;
+  }
+  .cal-pill .cp-dot {
+    width: 8px;
+    height: 8px;
+    flex-basis: 8px;
+  }
+  .cal-pill .cp-t {
+    display: none;
+  }
+  .cal-more {
+    font-size: 9.5px;
+    padding: 0;
+    text-align: center;
+  }
+  .cal-week {
+    grid-template-columns: 1fr;
+  }
+  .cal-wday {
+    min-height: 0;
+  }
+  .cal-wbody .cal-pill {
+    font-size: 12px;
+    justify-content: flex-start;
+    gap: 6px;
+    padding: 7px 9px;
+  }
+  .cal-wbody .cal-pill .cp-t {
+    display: block;
+    white-space: normal;
+  }
+  /* the floating card becomes a sheet at the bottom of the screen, where a
+     thumb already is — still without a scrim, so nothing swallows a tap */
+  .sess-sheet {
+    right: 0;
+    left: 0;
+    top: auto;
+    bottom: 0;
+    width: auto;
+    max-height: 82vh;
+    border-radius: 20px 20px 0 0;
+    padding: 8px 14px calc(16px + var(--safe-b));
+    border-left: 0;
+    border-right: 0;
+    border-bottom: 0;
+    animation: sheetUp 0.22s ease;
+  }
+  .sheet-grab {
+    display: block;
+    width: 42px;
+    height: 4px;
+    border-radius: 99px;
+    background: var(--line);
+    margin: 2px auto 10px;
+  }
+  .sheet-card .sess-card .tutor-actions {
+    flex-wrap: wrap;
+  }
+}
+@keyframes sheetUp {
+  from {
+    transform: translateY(24px);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+
 /* ==========================================================================
    The phone pass
    --------------------------------------------------------------------------

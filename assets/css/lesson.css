@@ -3167,6 +3167,72 @@ body.lsn.is-live {
   border-radius: 10px;
 }
 
+/* ---- full whiteboard: the faces live in the rail, under the messages ----
+   .lsn-railvideo is a slot in the chat column. placeVideos() (liveui.js) moves
+   the same two boxes into it — the other person large, you small — so the board
+   keeps the whole stage and neither video sits on top of the drawing. */
+.lsn-railvideo {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+  padding-top: 8px;
+  background: linear-gradient(to bottom, rgba(255, 255, 255, 0), var(--lsn-white) 14px);
+}
+
+.lsn-railvideo[hidden] {
+  display: none;
+}
+
+.lsn-railvideo .lsn-video-main {
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  border-radius: var(--lsn-r-sm);
+}
+
+.lsn-railvideo .lsn-video-main .lsn-ov,
+.lsn-railvideo .lsn-video-main .lsn-ov-top,
+.lsn-railvideo .lsn-video-main .lsn-ov-flags {
+  display: none;
+}
+
+.lsn-railvideo .lsn-video-main .lsn-ov-foot {
+  display: none;
+}
+
+.lsn-railvideo .lsn-tiles {
+  position: static;
+  width: auto;
+  top: auto;
+  right: auto;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
+  pointer-events: auto;
+}
+
+.lsn-railvideo .lsn-tile {
+  border-radius: 8px;
+  border: 1px solid var(--lsn-line);
+  box-shadow: none;
+  aspect-ratio: 4 / 3;
+}
+
+/* a message the server refused: the row stays, and says so */
+.lsn-msg.is-unsent p {
+  background: #fff6e8;
+  border: 1px dashed rgba(150, 94, 0, 0.4);
+}
+
+.lsn-msg-unsent {
+  display: block;
+  margin-top: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #8a5a00;
+}
+
 /* ---- the notes card: a title, the lesson's own topic, "Synced" ---- */
 .lsn-note-head {
   align-items: flex-start;

@@ -101,6 +101,204 @@ const PF_PHASE_SAY = {
   Refunded: "Refunded."
 };
 
+/* ============================================================
+   The three colours of a timetable
+   ------------------------------------------------------------
+   A calendar answers one question faster than a list can: how did that go?
+   Three colours, and only three, because a fourth is a legend nobody reads:
+
+     green  — it happened (completed, or paid and signed off)
+     amber  — it has not happened yet (requested, confirmed, running, ended and
+              waiting to be settled: the money is not in, so it is not done)
+     red    — it did not happen (cancelled, declined, nobody turned up)
+
+   Deliberately not pfPhaseTone(): that one distinguishes eight phases with six
+   tones for the cards, and a month grid cannot carry eight. This is the one
+   mapping the calendar, the sheet and the console's refund list share.
+   ============================================================ */
+const PF_TONE_GREEN = ["Completed"];
+const PF_TONE_RED = ["Cancelled", "Declined"];
+function pfSessTone(b) {
+  const phase = pfPhase(b);
+  if (PF_TONE_GREEN.indexOf(phase) !== -1) return "green";
+  if (PF_TONE_RED.indexOf(phase) !== -1) return "red";
+  /* paid is money in, not a lesson that ran: it stays amber until somebody
+     signs it complete, which is exactly the difference the colour is for */
+  return "amber";
+}
+function pfSessToneWord(b) {
+  const tone = pfSessTone(b);
+  if (tone === "green") return "Complete";
+  if (tone === "red") return pfPhase(b) === "Declined" ? "Declined" : "Cancelled";
+  const phase = pfPhase(b);
+  return phase === "Running" ? "In the call" : phase === "Ended" ? "Ended, unpaid" : phase === "Paid" ? "Paid, unsigned" : phase;
+}
+function pfSessToneWhy(b) {
+  const tone = pfSessTone(b);
+  if (tone === "green") return "The lesson ran and the learner signed it off.";
+  if (tone === "red")
+    return pfPhase(b) === "Declined"
+      ? "The tutor could not take this one. Nothing was charged."
+      : "Cancelled. Any money that came in goes back less the cancellation fee.";
+  return "Not finished yet — the call has not been signed off.";
+}
+
+/* ============================================================
+   Which day a session sits on
+   ------------------------------------------------------------
+   A booking stores the weekly window the tutor publishes ("Sat · 9:00–11:00 AM")
+   and the moment it was asked for, not a calendar date. A timetable needs a day,
+   so it is derived, in one place, and never written back:
+
+     • a row that carries its own date (schedAt) is on that date;
+     • a row that has run is on the day it ran (startedAt);
+     • otherwise it is on the first occurrence of its weekday on or after the
+       day it was requested — stable, so the same booking never jumps weeks
+       between two renders, and the month grid and the sheet agree.
+   ============================================================ */
+const PF_DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+function pfSlotParts(slot) {
+  const s = String(slot || "");
+  const d = s.match(/^(Mon|Tue|Wed|Thu|Fri|Sat|Sun)/i);
+  if (!d) return null;
+  const dow = PF_DOW.indexOf(d[1].slice(0, 3).replace(/^./, (c) => c.toUpperCase()));
+  if (dow === -1) return null;
+  /* "9:00–11:00 AM" and "4:00–6:00 PM": the meridiem is written once, at the end */
+  const t = s.match(/(\d{1,2})[:.](\d{2})\s*[–-]\s*\d{1,2}[:.]\d{2}\s*(AM|PM|am|pm)?/);
+  let h = 9,
+    m = 0;
+  if (t) {
+    h = Number(t[1]);
+    m = Number(t[2]);
+    const mer = (t[3] || "").toUpperCase();
+    if (mer === "PM" && h < 12) h += 12;
+    if (mer === "AM" && h === 12) h = 0;
+  }
+  return { dow: dow, h: h, m: m };
+}
+function pfSessWhen(b) {
+  if (!b) return null;
+  const own = Number(b.schedAt);
+  if (Number.isFinite(own) && own > 0) return own;
+  const ran = Number(b.startedAt);
+  if (Number.isFinite(ran) && ran > 0) return ran;
+  const base = new Date(Number(b.ts) || Date.now());
+  const parts = pfSlotParts(b.slot);
+  if (!parts) return base.getTime();
+  const d = new Date(base.getFullYear(), base.getMonth(), base.getDate(), parts.h, parts.m, 0, 0);
+  d.setDate(d.getDate() + ((parts.dow - d.getDay() + 7) % 7));
+  return d.getTime();
+}
+/* the same day, midnight, for bucketing into a grid */
+function pfDayKey(ts) {
+  const d = new Date(Number(ts) || 0);
+  return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+}
+
+/* ============================================================
+   What a learner actually paid
+   ------------------------------------------------------------
+   Three places hold the number — the receipt string from Safaricom, the fee
+   agreed at the end, the amount written into the payment record — so the one
+   function that a refund is computed from reads all of them, in that order.
+   ============================================================ */
+function pfSessPaidAmount(b) {
+  if (!b) return 0;
+  const pay = S && (Array.isArray(S.payments) ? S.payments : S.payments && Array.isArray(S.payments.rows) ? S.payments.rows : []);
+  const row = (pay || []).find((r) => String(r.bookingId) === String(b.id) && r.status === "success");
+  if (row && Number(row.amount) > 0) return Math.round(Number(row.amount));
+  if (b.paidAmount && Number(b.paidAmount) > 0) return Math.round(Number(b.paidAmount));
+  if (typeof pfPayPaid === "function" ? pfPayPaid(b) : pfIsPaid(b)) return Math.round(Number(pfSessFee(b)) || 0);
+  return 0;
+}
+
+/* ============================================================
+   Cancelling, with the money handled honestly
+   ------------------------------------------------------------
+   A learner may cancel before the lesson is signed complete. It is a *partial*
+   refund by design — the tutor held the slot — so what comes back is the paid
+   amount less the refund fee in force at the moment of cancelling. The fee and
+   the net are written onto the booking, not recomputed later: an admin changing
+   the percentage tomorrow must not rewrite yesterday's refund.
+
+   Nothing is moved here. The browser records a refund that is *due*; the money
+   leaves from the M-Pesa portal and an admin marks it sent, or through a B2C
+   function later. A page that claims to have refunded a learner would be lying.
+   ============================================================ */
+function pfSessCanCancel(b) {
+  if (!b) return false;
+  if (pfIsClosed(b)) return false;
+  if (pfPhase(b) === "Completed") return false;
+  return pfCanMove(b, "Cancelled", "learner");
+}
+function pfCancelBooking(id, reason) {
+  const b = typeof id === "object" && id ? id : pfSessFind(id);
+  if (!b) return { ok: false, why: "That session is not here." };
+  const why = String(reason || "").trim();
+  if (why.length < 4) return { ok: false, why: "Say why in a few words — the tutor and the admin both read it." };
+  if (!pfSessCanCancel(b)) {
+    return {
+      ok: false,
+      why: pfIsClosed(b) ? "This session is already closed." : "A session that has been signed complete cannot be cancelled."
+    };
+  }
+  const gross = pfSessPaidAmount(b);
+  const money = gross > 0 ? pfRefundOf(gross) : null;
+  /* written before the move, because the move is what tells the tutor, and the
+     sentence it sends depends on whether money came in */
+  b.cancel = {
+    at: Date.now(),
+    by: "learner",
+    reason: why,
+    gross: gross,
+    feePct: money ? money.feePct : pfRefundFeePct(),
+    fee: money ? money.fee : 0,
+    refund: money ? money.net : 0,
+    /* due → sent. Nothing else: a refund cannot fail halfway in this build */
+    state: money ? "due" : "none",
+    sentAt: 0,
+    reference: ""
+  };
+  if (!pfMove(b, "Cancelled", { by: "learner" })) {
+    delete b.cancel;
+    return { ok: false, why: "That session cannot be cancelled from where it is." };
+  }
+  /* the thread carries the arithmetic too: the tutor reads the same line the
+     learner does, and neither has to ask what happened to the money */
+  if (money) {
+    pfSessSay(
+      b,
+      "Cancelled. KES " +
+        money.net +
+        " goes back to the learner and KES " +
+        money.fee +
+        " (" +
+        money.feePct +
+        "%) is kept as the cancellation fee on the KES " +
+        money.gross +
+        " paid."
+    );
+  }
+  save();
+  return { ok: true, gross: gross, fee: b.cancel.fee, refund: b.cancel.refund, feePct: b.cancel.feePct };
+}
+/* The console's half: the money has left, and who sent it is recorded. */
+function pfMarkRefundSent(id, reference) {
+  const b = typeof id === "object" && id ? id : pfSessFind(id);
+  if (!b || !b.cancel || b.cancel.state !== "due") return false;
+  b.cancel.state = "sent";
+  b.cancel.sentAt = Date.now();
+  b.cancel.reference = String(reference || "").trim();
+  save();
+  return true;
+}
+/* Every refund the console still owes, newest first. */
+function pfRefundsDue() {
+  return (S.bookings || [])
+    .filter((b) => b.cancel && b.cancel.state === "due" && Number(b.cancel.refund) > 0)
+    .sort((a, b) => (b.cancel.at || 0) - (a.cancel.at || 0));
+}
+
 /* The phase of a booking. Rows written before the phases existed carry a clock
    instead of a status, so the clock is read as the phase it implies. */
 function pfPhase(b) {
@@ -127,6 +325,14 @@ function pfIs(b, list) {
 /* paid means Paid or Completed: Completed is paid and then some */
 function pfIsPaid(b) {
   return pfIs(b, ["Paid", "Completed"]) || Boolean(b && b.paid);
+}
+/* Has the money actually been received?
+   Since the learner pays before the room opens, "paid" and "the phase is Paid"
+   stopped being the same thing: a Confirmed session can be paid for and stay
+   Confirmed, because the lesson has not run yet. A prepaid row keeps its phase
+   and carries the receipt, and this is the one question every gate asks. */
+function pfPayPaid(b) {
+  return pfIsPaid(b) || Boolean(b && (b.prepaid || b.paidAt));
 }
 function pfIsClosed(b) {
   return pfIs(b, PF_CLOSED);
@@ -244,7 +450,9 @@ function pfMove(id, to, o) {
       Ended: "The clock has stopped. KES " + pfSessFee(b) + " is due.",
       Completed: "Thanks for learning with PathFinder.",
       Declined: "The tutor could not take this one. Nothing was charged.",
-      Cancelled: "Nothing was charged."
+      Cancelled: b.cancel && Number(b.cancel.refund) > 0
+        ? "KES " + b.cancel.refund + " is on its way back to you. We keep KES " + b.cancel.fee + " (" + b.cancel.feePct + "%) of the KES " + b.cancel.gross + " you paid as the cancellation fee."
+        : "Nothing was charged, so there is nothing to refund."
     }[to];
     pfSessTell(b, PF_PHASE_SAY[to], (b.subject || "Session") + " · " + (line || ""));
   }
@@ -627,12 +835,22 @@ function pfClock(ms) {
   const s = total % 60;
   return m + ":" + (s < 10 ? "0" + s : s);
 }
+/* What the strip says. Past the agreed time the clock counts up — but the
+   charge does not: it stops at the agreed minutes plus the extra ones bought in
+   the call plus the grace. A learner who left the tab open for four hours was
+   reading "+183:30 over" on a 60-minute lesson with no way to know whether that
+   was money or just a clock, so the cap is said out loud once it is reached. */
+function pfSessBilledCap(b) {
+  return pfAgreedMinutes(b) + pfSessExtra(b) + PF_SESS_GRACE;
+}
 function pfSessClockText(b) {
   const st = pfSessState(b);
   if (st === "ended") return "Ended";
   if (st === "idle") return pfAgreedMinutes(b) + " min";
   const left = pfSessLeftMs(b);
-  return left > 0 ? pfClock(left) + " left" : "+" + pfClock(left) + " over";
+  if (left > 0) return pfClock(left) + " left";
+  const capped = pfSessUsedMin(b) >= pfSessBilledCap(b);
+  return "+" + pfClock(left) + " over" + (capped ? " · charge capped at " + pfSessBilledCap(b) + " min" : "");
 }
 /* the chip on a session card, and the same chip on a thread row */
 function pfSessChipHTML(b) {
@@ -708,13 +926,40 @@ function pfSessStripHTML(b, opts) {
       </div>`;
   }
 
-  if (st === "idle")
+  if (st === "idle") {
+    /* agreed, not started. The door opens on payment: the learner pays the slot
+       price, PathFinder holds the money, and the tutor is paid out at the end of
+       the week. Until then the room refuses to start, so the button says why. */
+    const paid = typeof pfPayPaid === "function" ? pfPayPaid(b) : pfIsPaid(b);
+    if (!paid) {
+      const demoPay = typeof pfPayMode === "function" && pfPayMode() !== "live";
+      return `<div class="sess-strip">
+          <span class="sess-strip-l">${ic("i-coins", "sm")} <b>${pfAgreedMinutes(b)} minutes</b> agreed${
+            esc(slot)
+          }<span class="tiny muted"> · ${
+            role === "tutor"
+              ? "the room opens when the learner has paid"
+              : "pay KES " + esc(pfSessFee(b)) + " to open the room"
+          }</span></span>
+          ${
+            showDoor && role === "student"
+              ? `<button class="btn btn-lime btn-sm" ${demoPay ? "data-pay-demo" : "data-pay-start"}="${b.id}" type="button">${ic(
+                  "i-coins",
+                  "sm"
+                )} Pay KES ${esc(pfSessFee(b))}${demoPay ? " · demo" : ""}</button>`
+              : ""
+          }
+        </div>`;
+    }
     return `<div class="sess-strip">
         <span class="sess-strip-l">${ic("i-clock", "sm")} <b>${pfAgreedMinutes(b)} minutes</b> agreed with your ${esc(
           who
-        )}${slot}<span class="tiny muted"> · the clock starts when the first of you joins</span></span>
+        )}${slot}<span class="tiny muted"> · ${
+          pfIsPaid(b) ? "the clock starts when the first of you joins" : "paid · the clock starts when the first of you joins"
+        }</span></span>
         ${showDoor ? `<a class="btn btn-lime btn-sm" href="${call}">${ic("i-video", "sm")} Join the call</a>` : ""}
       </div>`;
+  }
 
   if (st === "running" || st === "overtime") {
     const over = st === "overtime";
@@ -724,7 +969,9 @@ function pfSessStripHTML(b, opts) {
         )}</b>
           <span class="tiny muted">${
             over
-              ? "the agreed time is used up — extend it in the call"
+              ? pfSessUsedMin(b) >= pfSessBilledCap(b)
+                ? "the agreed time is used up and the charge has stopped at " + pfSessBilledCap(b) + " minutes — extend it in the call to buy more"
+                : "the agreed time is used up — extend it in the call"
               : "left of " + esc(pfAgreedMinutes(b) + pfSessExtra(b)) + " minutes"
           } · ${esc(b.subject || "session")}</span></span>
         ${showDoor ? `<a class="btn btn-dark btn-sm" href="${call}">${ic("i-video", "sm")} Return to the call</a>` : ""}

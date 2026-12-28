@@ -244,6 +244,38 @@ function uiVideo(list) {
 }
 
 /* ---------- chat ---------- */
+/* A message the server would not take is marked where it is, not only in a
+   toast that disappears: the row stays on screen, so an unmarked row would look
+   delivered to the person who wrote it and to nobody else. */
+function uiChatUnsent(id) {
+  const list = document.getElementById("chatList");
+  const key = String(id || "").replace(/"/g, "");
+  if (!list || !key) return false;
+  const row = list.querySelector('.lsn-msg[data-id="' + key + '"]');
+  if (!row) return false;
+  row.classList.add("is-unsent");
+  const main = row.querySelector(".lsn-msg-main");
+  if (main && !main.querySelector(".lsn-msg-unsent")) {
+    const tag = document.createElement("span");
+    tag.className = "lsn-msg-unsent";
+    tag.textContent = "Not saved — only on this screen";
+    main.appendChild(tag);
+  }
+  return true;
+}
+
+function uiChatSent(id) {
+  const list = document.getElementById("chatList");
+  const key = String(id || "").replace(/"/g, "");
+  if (!list || !key) return false;
+  const row = list.querySelector('.lsn-msg[data-id="' + key + '"]');
+  if (!row) return false;
+  row.classList.remove("is-unsent");
+  const tag = row.querySelector(".lsn-msg-unsent");
+  if (tag) tag.remove();
+  return true;
+}
+
 function uiChatAdd(message) {
   if (!message || !message.id) return false;
   if (UI.chatRendered.has(String(message.id))) return false;

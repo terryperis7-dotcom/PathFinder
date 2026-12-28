@@ -89,9 +89,34 @@ begin
   insert into results (step, want, got, ok) values
     ('the request is recorded once', '1', n::text, n = 1);
 
-  -- ---------- the tutor confirms and starts ----------
+  -- ---------- the tutor confirms, the learner pays, and only then it starts ----------
   perform set_config('request.jwt.claim.sub', tutor::text, true);
   update public.bookings set status = 'Confirmed' where id = bid;
+
+  /* v40: money before minutes. The clock must refuse a lesson nobody has paid for. */
+  insert into results (step, want, got, ok) values
+    ('an unpaid lesson is not marked paid', 'n',
+     case when public.pf_session_paid(bid) then 'y' else 'n' end,
+     public.pf_session_paid(bid) = false);
+  begin
+    perform public.lesson_start(bid);
+    insert into results (step, want, got, ok) values
+      ('a lesson nobody paid for cannot start', 'refused', 'allowed', false);
+  exception when others then
+    insert into results (step, want, got, ok) values
+      ('a lesson nobody paid for cannot start', 'refused', 'refused', true);
+  end;
+
+  -- the learner pays PathFinder before the class: one successful row, 600
+  perform set_config('request.jwt.claim.sub', learner::text, true);
+  insert into public.payments (booking_id, learner_id, tutor_id, amount_kes, msisdn_masked, status, mode, mpesa_receipt)
+  values (bid, learner, tprof, 600, '2547•••678', 'success', 'mpesa', 'QK70PREPAY');
+  insert into results (step, want, got, ok) values
+    ('paying before the class makes the lesson payable', 'y',
+     case when public.pf_session_paid(bid) then 'y' else 'n' end,
+     public.pf_session_paid(bid));
+
+  perform set_config('request.jwt.claim.sub', tutor::text, true);
   perform public.lesson_start(bid);
 
   select * into b from public.bookings where id = bid;
@@ -153,21 +178,13 @@ begin
   insert into results (step, want, got, ok) values
     ('two signatures agree the figure', 'set', coalesce(st.agreed_at::text, 'null'), st.agreed_at is not null);
 
-  -- ---------- the money lands, once ----------
-  perform set_config('request.jwt.claim.sub', '', true);
-  insert into public.payments (booking_id, learner_id, tutor_id, amount_kes, msisdn_masked, status, mode, mpesa_receipt)
-  values (bid, learner, tprof, amt, '2547•••678', 'success', 'mpesa', 'QK71ABC2XZ');
-
-  select * into b from public.bookings where id = bid;
-  insert into results (step, want, got, ok) values
-    ('a successful payment marks the lesson Paid', 'Paid', b.status, b.status = 'Paid'),
-    ('the paid amount is the settled amount, not the request', amt::text, coalesce(b.fee_kes, 0)::text, coalesce(b.fee_kes, 0) = amt);
-
+  -- ---------- the money was taken before the class, once ----------
   select count(*) into n from public.payments where booking_id = bid;
   insert into results (step, want, got, ok) values
     ('one booking, one payment row', '1', n::text, n = 1);
 
-  -- a second success for the same lesson must be impossible
+  /* v40: the fee is taken before the room opens, so a second success — after
+     the lesson, or from a retried prompt — must be impossible */
   begin
     insert into public.payments (booking_id, learner_id, tutor_id, amount_kes, msisdn_masked, status, mode, mpesa_receipt)
     values (bid, learner, tprof, amt, '2547•••678', 'success', 'mpesa', 'QK71ABC2XZ2');
@@ -554,8 +571,13 @@ begin
   values (learner, (select id from public.tutor_profiles where profile_id = tutor limit 1),
           'Mathematics', 'Sat', '9:00–11:00 AM', 'Online', 60)
   returning id into bid;
+  /* the tutor accepts, which is who the lifecycle says may: a learner confirming
+     their own request only ever passed here because a leaked pf.system flag made
+     every actor look like the system */
+  perform set_config('request.jwt.claim.sub', tutor::text, true);
   update public.bookings set status = 'Confirmed', minutes = 60 where id = bid;
   update public.bookings set status = 'Running' where id = bid;
+  perform set_config('request.jwt.claim.sub', learner::text, true);
   update public.bookings set status = 'Ended' where id = bid;
 
   /* a refund cannot be asked for before the session has ended */
@@ -617,11 +639,14 @@ begin
 
   /* the other decision: the tutor taught it, so it settles as Paid */
   /* the same session, paid first and then disputed */
-  perform set_config('request.jwt.claim.sub', learner::text, true);
+  perform set_config('request.jwt.claim.sub', tutor::text, true);
   update public.bookings set status = 'Confirmed' where id = early_bid;
+  perform set_config('request.jwt.claim.sub', learner::text, true);
   update public.bookings set status = 'Running' where id = early_bid;
   update public.bookings set status = 'Ended' where id = early_bid;
-  update public.bookings set status = 'Paid' where id = early_bid;
+  /* Paid is the system's word, not a page's: the money row is what says it */
+  insert into public.payments (booking_id, learner_id, tutor_id, amount_kes, msisdn_masked, status, mode, mpesa_receipt)
+  values (early_bid, learner, tprof, 600, '2547•••678', 'success', 'mpesa', 'QK70SECOND');
   b := public.pf_request_refund(early_bid, 'I do not think that was a full hour');
   perform set_config('request.jwt.claim.sub', admin::text, true);
   b := public.pf_resolve_refund(early_bid, 'pay_tutor', 'The tutor sent the recording.');
@@ -690,6 +715,123 @@ begin
       ('and a second visit keeps the first date', 'same',
        case when (select onboarded_at from public.profiles where id = learner) = first_at then 'same' else 'moved' end,
        (select onboarded_at from public.profiles where id = learner) = first_at);
+  end;
+
+  /* ---------- v40: the week's payout sheet, and recording it ----------
+     The console asks one question per week: what does each tutor get from the
+     sessions that were paid for? Money in minus the platform's cut, minus what
+     has already been sent. The expectations are read from the payments table
+     itself, so the check is about the arithmetic on the sheet, not about how
+     many lessons this file happens to have written by now. */
+  perform set_config('request.jwt.claim.sub', admin::text, true);
+  declare
+    wk_from  date := public.pf_week_start(current_date);
+    wk_in    integer;
+    wk_n     integer;
+    sheet    jsonb;
+    row_t    jsonb;
+    marked   jsonb;
+    pct      numeric;
+    send     integer;
+  begin
+    select coalesce(sum(p.amount_kes), 0), count(distinct p.booking_id)::int
+      into wk_in, wk_n
+      from public.payments p
+     where p.tutor_id = tprof
+       and p.status = 'success'
+       and p.created_at >= wk_from::timestamptz
+       and p.created_at <  (wk_from + 1)::timestamptz;
+
+    sheet := public.pf_admin_payouts(wk_from, wk_from + 6);
+    pct   := coalesce((sheet->>'commission_pct')::numeric, 10);
+    select t into row_t from jsonb_array_elements(sheet->'tutors') t
+     where (t->>'tutor_id')::uuid = tprof limit 1;
+
+    insert into results (step, want, got, ok) values
+      ('the payout sheet is for the week that was asked for', wk_from::text,
+       coalesce(sheet->>'from', 'null'), (sheet->>'from')::date = wk_from);
+    insert into results (step, want, got, ok) values
+      ('a tutor with paid lessons this week is on the sheet', 'y',
+       case when row_t is null then 'n' else 'y' end, row_t is not null);
+    insert into results (step, want, got, ok) values
+      ('the sessions counted are the ones paid for', wk_n::text,
+       coalesce(row_t->>'sessions', 'null'), coalesce((row_t->>'sessions')::int, -1) = wk_n);
+    insert into results (step, want, got, ok) values
+      ('the money in is what the learners actually paid', wk_in::text,
+       coalesce(row_t->>'gross', 'null'), coalesce((row_t->>'gross')::int, -1) = wk_in);
+    insert into results (step, want, got, ok) values
+      ('the platform keeps its cut', round(wk_in * pct / 100.0)::int::text,
+       coalesce(row_t->>'commission', 'null'),
+       coalesce((row_t->>'commission')::int, -1) = round(wk_in * pct / 100.0));
+    send := wk_in - round(wk_in * pct / 100.0)::int;
+    insert into results (step, want, got, ok) values
+      ('the tutor is owed the rest', send::text,
+       coalesce(row_t->>'payable', 'null'), coalesce((row_t->>'payable')::int, -1) = send);
+    insert into results (step, want, got, ok) values
+      ('nothing has been sent yet', '0',
+       coalesce(row_t->>'sent', '0'), coalesce((row_t->>'sent')::int, -1) = 0);
+    insert into results (step, want, got, ok) values
+      ('so the whole payable is due', send::text,
+       coalesce(row_t->>'due', 'null'), coalesce((row_t->>'due')::int, -1) = send);
+    insert into results (step, want, got, ok) values
+      ('and every lesson on the sheet can be opened', wk_n::text,
+       jsonb_array_length(coalesce(row_t->'lines', '[]'::jsonb))::text,
+       jsonb_array_length(coalesce(row_t->'lines', '[]'::jsonb)) = wk_n);
+
+    marked := public.pf_mark_payout(tprof, wk_from, wk_from + 6, 'HARNESS-REF-1');
+    insert into results (step, want, got, ok) values
+      ('recording the payout stores the payable amount', send::text,
+       coalesce(marked->>'amount', 'null'), coalesce((marked->>'amount')::int, -1) = send);
+    insert into results (step, want, got, ok) values
+      ('and the reference the admin was handed', 'HARNESS-REF-1',
+       coalesce(marked->>'reference', 'null'), marked->>'reference' = 'HARNESS-REF-1');
+
+    sheet := public.pf_admin_payouts(wk_from, wk_from + 6);
+    select t into row_t from jsonb_array_elements(sheet->'tutors') t
+     where (t->>'tutor_id')::uuid = tprof limit 1;
+    insert into results (step, want, got, ok) values
+      ('after it is recorded, nothing is due for that week', '0',
+       coalesce(row_t->>'due', 'null'), coalesce((row_t->>'due')::int, -1) = 0);
+    insert into results (step, want, got, ok) values
+      ('and what was sent is what was owed', send::text,
+       coalesce(row_t->>'sent', 'null'), coalesce((row_t->>'sent')::int, -1) = send);
+    insert into results (step, want, got, ok) values
+      ('the lessons are still on the sheet after paying', wk_in::text,
+       coalesce(row_t->>'gross', 'null'), coalesce((row_t->>'gross')::int, -1) = wk_in);
+
+    begin
+      perform public.pf_mark_payout(tprof, wk_from, wk_from + 6, 'HARNESS-REF-2');
+      insert into results (step, want, got, ok) values
+        ('the same week cannot be paid twice', 'refused', 'allowed', false);
+    exception when others then
+      insert into results (step, want, got, ok) values
+        ('the same week cannot be paid twice', 'refused', 'refused', true);
+    end;
+
+    /* a week with nothing paid in it has nothing to record */
+    begin
+      perform public.pf_mark_payout(tprof, wk_from + 7, wk_from + 13, 'HARNESS-REF-3');
+      insert into results (step, want, got, ok) values
+        ('a week with no paid lessons cannot be recorded', 'refused', 'allowed', false);
+    exception when others then
+      insert into results (step, want, got, ok) values
+        ('a week with no paid lessons cannot be recorded', 'refused', 'refused', true);
+    end;
+
+    /* a tutor reads their own payouts; and cannot read the whole sheet */
+    perform set_config('request.jwt.claim.sub', tutor::text, true);
+    insert into results (step, want, got, ok) values
+      ('a tutor can read their own payouts', 'y',
+       case when jsonb_array_length(public.pf_my_payouts(12)) >= 1 then 'y' else 'n' end,
+       jsonb_array_length(public.pf_my_payouts(12)) >= 1);
+    begin
+      perform public.pf_admin_payouts(wk_from, wk_from + 6);
+      insert into results (step, want, got, ok) values
+        ('a tutor cannot read the whole payout sheet', 'refused', 'allowed', false);
+    exception when others then
+      insert into results (step, want, got, ok) values
+        ('a tutor cannot read the whole payout sheet', 'refused', 'refused', true);
+    end;
   end;
 
   -- ---------- the room is closed to a bystander ----------

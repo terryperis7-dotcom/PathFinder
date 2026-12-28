@@ -31,6 +31,13 @@
 
 begin;
 
+/* ---------- 0. the columns this file writes ----------
+   A database built from schema.sql already has both. One built from the older
+   migrations may not have `verified_by` — and a silent "record new has no field"
+   error is a bad way to find that out. Adding them is a no-op when they exist. */
+alter table public.tutor_profiles add column if not exists verified_at timestamptz;
+alter table public.tutor_profiles add column if not exists verified_by uuid references public.profiles(id);
+
 -- ---------- 1. the stamp follows the checks ----------
 create or replace function public.stamp_tutor_verification() returns trigger
 language plpgsql security definer set search_path = public as $$
@@ -168,6 +175,9 @@ revoke all on public.v_tutor_listing from public, anon;
 grant select on public.v_tutor_listing to authenticated;
 
 commit;
+
+/* a new column and a new view: let PostgREST see them without a restart */
+notify pgrst, 'reload schema';
 
 -- ---------- checking it worked ----------
 -- Every account that teaches, and whether a learner can find them:

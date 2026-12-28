@@ -42,18 +42,128 @@ function apiHeaders(extra) {
   return h;
 }
 
-async function apiCall(path, options) {
+/* ---------- the access token, kept alive ----------
+   apiInit() reads the stored session once. An access token lasts an hour, and a
+   lesson runs longer than that often enough to matter: the room was open, the
+   video was running, and every write after the hour — a chat message, a raised
+   hand, the shared notes, the board save — came back "Sign in first" and was
+   shown as "that message did not reach the server". Nobody could talk to anybody
+   and nothing said why.
+
+   Three things fix that class of failure:
+     · read the stored session again before a call, so a token refreshed by
+       another tab is used instead of the stale copy this page captured;
+     · decode the token's own expiry and refresh it while there is still time;
+     · if a call comes back unauthorised, refresh once and repeat it once. */
+
+function apiSyncJwt() {
+  const s = storedSession();
+  const fresh = String((s && (s.token || s.access_token)) || "");
+  if (fresh) API.jwt = fresh;
+  return API.jwt;
+}
+
+/* Seconds since the epoch that this token stops working, or 0 if it is not a
+   JWT we can read. No signature check here — the server does that. */
+function apiJwtExpiry(jwt) {
+  const t = String(jwt || API.jwt || "");
+  const part = t.split(".")[1];
+  if (!part) return 0;
+  try {
+    const b64 = part.replace(/-/g, "+").replace(/_/g, "/");
+    const json = typeof atob === "function" ? atob(b64) : "";
+    const payload = JSON.parse(json || "{}");
+    return Number(payload.exp || 0);
+  } catch (e) {
+    return 0;
+  }
+}
+
+async function apiRefreshToken() {
+  const s = storedSession();
+  const refresh = s && (s.refresh || s.refresh_token);
+  if (!refresh || !API.url || !API.key) return false;
+  try {
+    const r = await fetch(API.url + "/auth/v1/token?grant_type=refresh_token", {
+      method: "POST",
+      headers: { apikey: API.key, "Content-Type": "application/json" },
+      body: JSON.stringify({ refresh_token: refresh })
+    });
+    if (!r.ok) return false;
+    const j = await r.json().catch(() => null);
+    if (!j || !j.access_token) return false;
+    const next = Object.assign({}, s, {
+      token: j.access_token,
+      refresh: j.refresh_token || refresh
+    });
+    try {
+      localStorage.setItem("pf-session-v1", JSON.stringify(next));
+    } catch (e) {}
+    API.jwt = j.access_token;
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+/* Called before a write and on a slow timer: only acts when the token is nearly
+   out, so a tab that sits idle never rotates anybody else's refresh token. */
+async function apiKeepFresh(withinSeconds) {
+  const margin = Number(withinSeconds) > 0 ? Number(withinSeconds) : 300;
+  apiSyncJwt();
+  const exp = apiJwtExpiry();
+  if (!exp) return false;
+  const secondsLeft = exp - Math.floor(Date.now() / 1000);
+  if (secondsLeft > margin) return false;
+  return apiRefreshToken();
+}
+
+/* One sentence for a person, out of whatever the server said. */
+function apiWhy(e, fallback) {
+  const m = e && e.message ? String(e.message) : "";
+  if (!m) return fallback || "The server did not take that.";
+  if (/failed to fetch|networkerror|load failed/i.test(m)) {
+    return "This device lost the connection. It will work again when it is back.";
+  }
+  return m;
+}
+
+async function apiCall(path, options, retried) {
   const o = options || {};
   if (!API.ready) {
     const err = new Error("This build has no Supabase URL or key, so a lesson cannot be opened.");
     err.code = "not_configured";
     throw err;
   }
-  const res = await fetch(API.url + path, {
-    method: o.method || "GET",
-    headers: apiHeaders(o.headers),
-    body: o.body === undefined ? undefined : JSON.stringify(o.body)
-  });
+  apiSyncJwt();
+  /* ten minutes of margin: refresh here, before the request, rather than after a
+     refusal that would have cost the person their sentence */
+  await apiKeepFresh(600);
+  /* A request that never answers must not pin the room. Chat is held by one flag
+     so a double press cannot send twice; if the first request hangs and nothing
+     times it out, that flag never clears and the room goes quiet for ever. */
+  const ctrl = typeof AbortController === "function" ? new AbortController() : null;
+  const ms = Number(o.timeout) > 0 ? Number(o.timeout) : 15000;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), ms) : null;
+  let res;
+  try {
+    res = await fetch(API.url + path, {
+      method: o.method || "GET",
+      headers: apiHeaders(o.headers),
+      body: o.body === undefined ? undefined : JSON.stringify(o.body),
+      signal: ctrl ? ctrl.signal : undefined
+    });
+  } catch (e) {
+    const err = new Error(
+      e && e.name === "AbortError"
+        ? "The server did not answer in " + Math.round(ms / 1000) + " seconds."
+        : "This device could not reach the server."
+    );
+    err.code = e && e.name === "AbortError" ? "timeout" : "offline";
+    throw err;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
   const text = await res.text();
   let body = null;
   try {
@@ -62,10 +172,19 @@ async function apiCall(path, options) {
     body = null;
   }
   if (!res.ok) {
-    const err = new Error(
-      (body && (body.message || body.error || body.msg)) || "The server answered " + res.status + "."
-    );
-    err.code = (body && (body.code || body.error_code)) || String(res.status);
+    const message =
+      (body && (body.message || body.error || body.msg)) || "The server answered " + res.status + ".";
+    const code = (body && (body.code || body.error_code)) || String(res.status);
+    const expired =
+      res.status === 401 ||
+      /jwt expired|token is expired|invalid claim/i.test(message) ||
+      (String(code) === "42501" && /sign in first/i.test(message));
+    if (expired && !retried) {
+      const renewed = await apiRefreshToken();
+      if (renewed) return apiCall(path, options, true);
+    }
+    const err = new Error(message);
+    err.code = code;
     err.status = res.status;
     err.body = body;
     throw err;

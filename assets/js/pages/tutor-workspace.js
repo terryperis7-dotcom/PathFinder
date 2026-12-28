@@ -690,7 +690,7 @@ function renderTspace() {
               ]),
               align: ["", "", "", "", "", "num"], empty: "No sessions yet." }
           ],
-          note: "The commission is set by PathFinder and shown to you on every session. Fees are what learners were asked to pay; payouts arrive three days after a session is settled.",
+          note: "The commission is set by PathFinder and shown to you on every session. Learners pay PathFinder before the room opens, and the admin sends you everything owed for a week at the end of that week, less the commission.",
           sign: true
         });
       });

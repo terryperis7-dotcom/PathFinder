@@ -71,15 +71,20 @@ export function configured(): boolean {
 
 /** Which secret is missing — for the setup screen, and only the name. */
 export function missing(): string[] {
-  return [
+  const out = [
     ["MPESA_CONSUMER_KEY", env("MPESA_CONSUMER_KEY")],
     ["MPESA_CONSUMER_SECRET", env("MPESA_CONSUMER_SECRET")],
     ["MPESA_SHORTCODE", env("MPESA_SHORTCODE")],
     ["MPESA_PASSKEY", env("MPESA_PASSKEY")],
-    ["MPESA_CALLBACK_URL", env("MPESA_CALLBACK_URL")],
   ]
     .filter(([, v]) => !v)
     .map(([k]) => k as string);
+  /* The callback address is often left unset — every Supabase project already
+     knows its own URL, so it is derived. What is still a deployment fault is an
+     address Safaricom cannot call (http, localhost, a port, a query string), and
+     that is named here like a missing secret so the console can say so. */
+  if (!callbackAddress().ok) out.push("MPESA_CALLBACK_URL");
+  return out;
 }
 
 /* Nairobi is UTC+3 all year and observes no daylight saving, so a fixed offset is
@@ -100,6 +105,110 @@ export function nairobiTimestamp(at: Date = new Date()): string {
 /** base64(shortcode + passkey + timestamp) — Daraja's STK password. */
 export function stkPassword(shortcode: string, passkey: string, timestamp: string): string {
   return btoa(shortcode + passkey + timestamp);
+}
+
+/* ---------- the callback address ----------
+ * Safaricom POSTs the result of a prompt to a URL this project gives it, and it
+ * is fussy: https only, a public host, no port, no query string, and short. Its
+ * own refusal is one line — "Bad Request - Invalid CallBackURL" — which says
+ * nothing about which rule was broken or what the URL even was. So the rules are
+ * checked here, in one place, and the reason is a sentence a person can act on.
+ *
+ * It also derives the URL when the secret is missing: every Supabase project
+ * already has SUPABASE_URL, and the callback is always the mpesa-callback
+ * function, so there is nothing for anybody to type unless they want to.
+ *
+ * The token goes in the PATH, not a query string: a project that never set
+ * MPESA_CALLBACK_URL used to send an empty address, and a URL with ?t=… is one
+ * more thing Daraja can decide it does not like. mpesa-callback accepts either.
+ */
+export interface CallbackAddress {
+  ok: boolean;
+  url: string;
+  why?: string;
+}
+
+const CALLBACK_PATH = "/functions/v1/mpesa-callback";
+const CALLBACK_MAX = 255; /* Daraja's own limit; the token is 32 chars */
+
+/** true for a host Safaricom could never reach (localhost, a bare IP, no dot) */
+function unreachable(host: string): boolean {
+  const h = host.toLowerCase();
+  if (!h) return true;
+  if (h === "localhost" || h.endsWith(".localhost") || h === "[::1]" || h === "::1") return true;
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(h)) {
+    /* a bare IPv4: private ranges and loopback are certainly unreachable, and a
+       public one is not a thing a Supabase project is served from */
+    const p = h.split(".").map((n) => Number(n));
+    if (p[0] === 10 || p[0] === 127 || p[0] === 0 || (p[0] === 192 && p[1] === 168)) return true;
+    if (p[0] === 172 && p[1] >= 16 && p[1] <= 31) return true;
+    return true;
+  }
+  if (h === "0.0.0.0" || h.endsWith(".local") || h.endsWith(".test") || h.endsWith(".internal")) return true;
+  return !/\./.test(h);
+}
+
+/**
+ * The address to hand Safaricom. `base` and `token` are injectable so the rules
+ * can be tested without the environment; in the functions they come from the
+ * secrets, with SUPABASE_URL as the fallback.
+ */
+export function callbackAddress(opts: {
+  base?: string;
+  token?: string;
+  supabaseUrl?: string;
+} = {}): CallbackAddress {
+  const token = (opts.token ?? env("MPESA_CALLBACK_TOKEN")).trim();
+  const given = (opts.base ?? env("MPESA_CALLBACK_URL")).trim();
+  const project = (opts.supabaseUrl ?? env("SUPABASE_URL")).trim().replace(/\/+$/, "");
+  const base = given || (project ? project + CALLBACK_PATH : "");
+
+  if (!base) {
+    return {
+      ok: false,
+      url: "",
+      why:
+        "This project has no callback address for M-Pesa. Set MPESA_CALLBACK_URL to https://<your-project>.supabase.co/functions/v1/mpesa-callback (Supabase → Edge functions → Secrets).",
+    };
+  }
+
+  let u: URL;
+  try {
+    u = new URL(base);
+  } catch {
+    return { ok: false, url: base, why: `MPESA_CALLBACK_URL is not a web address: ${base}` };
+  }
+
+  if (u.protocol !== "https:") {
+    return {
+      ok: false,
+      url: base,
+      why: `M-Pesa will only call an https address, and MPESA_CALLBACK_URL is ${base}. Use https://<your-project>.supabase.co/functions/v1/mpesa-callback.`,
+    };
+  }
+  if (u.port && u.port !== "443") {
+    return { ok: false, url: base, why: `M-Pesa will not call a port, and MPESA_CALLBACK_URL has :${u.port}. Remove it.` };
+  }
+  if (unreachable(u.hostname)) {
+    return {
+      ok: false,
+      url: base,
+      why: `M-Pesa cannot reach ${u.hostname} from outside your machine. Point MPESA_CALLBACK_URL at https://<your-project>.supabase.co/functions/v1/mpesa-callback.`,
+    };
+  }
+  if (u.search) {
+    return {
+      ok: false,
+      url: base,
+      why: `M-Pesa rejects a callback address with a query string, and MPESA_CALLBACK_URL has "${u.search}". Put the token in the path instead — the app adds it for you.`,
+    };
+  }
+
+  const url = token ? `${base.replace(/\/+$/, "")}/${encodeURIComponent(token)}` : base;
+  if (url.length > CALLBACK_MAX) {
+    return { ok: false, url, why: `That callback address is ${url.length} characters; M-Pesa accepts up to ${CALLBACK_MAX}.` };
+  }
+  return { ok: true, url };
 }
 
 /**
@@ -235,7 +344,18 @@ export async function stkPush(req: StkRequest, fetchImpl: typeof fetch = fetch):
   });
   const j = (await r.json().catch(() => ({}))) as StkResponse;
   if (!r.ok || (j.ResponseCode && j.ResponseCode !== "0")) {
-    throw new Error(j.errorMessage || j.ResponseDescription || j.CustomerMessage || `STK push failed (${r.status})`);
+    const said = j.errorMessage || j.ResponseDescription || j.CustomerMessage || `STK push failed (${r.status})`;
+    /* "Bad Request - Invalid CallBackURL" is Safaricom telling us nothing. Name
+       the address we sent and the rule it broke, so the console can be fixed
+       without reading the function's logs. */
+    if (/callback/i.test(said)) {
+      throw new Error(
+        `${said} — this project sent ${req.callbackUrl || "(an empty address)"}. ` +
+          "Set MPESA_CALLBACK_URL to https://<your-project>.supabase.co/functions/v1/mpesa-callback: " +
+          "https only, a public host, no port, no query string.",
+      );
+    }
+    throw new Error(said);
   }
   return j;
 }

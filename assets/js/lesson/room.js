@@ -23,6 +23,7 @@ const Room = {
   status: "idle",
   everJoined: false,
   seen: new Set(),
+  handTracked: null,
   on: {}
 };
 
@@ -69,6 +70,7 @@ function roomJoin(cfg) {
         hand: false,
         at: Date.now()
       });
+      Room.handTracked = false;
       /* a reconnect must not leave a hole in the conversation */
       if (Room.everJoined && typeof Room.on.resync === "function") Room.on.resync();
       Room.everJoined = true;
@@ -111,18 +113,37 @@ function roomPeople() {
   } catch (e) {
     state = {};
   }
-  const out = [];
+  /* One person, one row.
+     Realtime presence keeps every state a client has ever tracked for a key, not
+     only the last one: the track at join, the track when the hand went up, and
+     another after a reconnect. Reading presenceState() literally therefore paints
+     the same person two or three times — a People list with "Emmanuel Mwangi
+     (you)" three times and a count of "4 of 4" for a two-person lesson. Merge by
+     id: the newest meta gives the name and role, and any meta that had the hand
+     up keeps it up. */
+  const byId = new Map();
   Object.keys(state).forEach((key) => {
     (state[key] || []).forEach((meta) => {
       if (!meta) return;
-      out.push({
-        id: String(meta.id || key),
-        name: String(meta.name || "Someone"),
-        role: String(meta.role || ""),
-        hand: Boolean(meta.hand)
-      });
+      const id = String(meta.id || key);
+      const name = String(meta.name || "Someone");
+      const role = String(meta.role || "");
+      const hand = Boolean(meta.hand);
+      const at = Number(meta.at || 0);
+      const prev = byId.get(id);
+      if (!prev) {
+        byId.set(id, { id: id, name: name, role: role, hand: hand, at: at });
+        return;
+      }
+      prev.hand = prev.hand || hand;
+      if (at >= prev.at) {
+        prev.name = name;
+        prev.role = role;
+        prev.at = at;
+      }
     });
   });
+  const out = Array.from(byId.values());
   /* me first, then the tutor, then everyone else */
   out.sort((a, b) => {
     if (a.id === Room.me.id) return -1;
@@ -141,6 +162,10 @@ function roomPeopleChanged() {
 
 function roomSetHand(raised) {
   if (!Room.channel || typeof Room.channel.track !== "function") return false;
+  /* tracking the same state again is what filled presence with copies of one
+     person; a hand that has not moved says nothing new */
+  const want = Boolean(raised);
+  if (Room.handTracked === want) return true;
   try {
     Room.channel.track({
       id: Room.me.id,
@@ -149,6 +174,7 @@ function roomSetHand(raised) {
       hand: Boolean(raised),
       at: Date.now()
     });
+    Room.handTracked = want;
     return true;
   } catch (e) {
     return false;

@@ -597,20 +597,86 @@
 
   /* app.js reveals #liveScreen and adds .is-on; watch for it rather than
      assuming when it happens */
+  /* ---------- where the faces sit ----------
+     Two people in a call: the picture is the point and the board is beside it.
+     Full whiteboard: the board is the point, and the video used to be a floating
+     tile on top of it — covering the very corner the tutor was writing in. In
+     that view the faces move into the rail, under the messages: still visible,
+     costing the board nothing.
+
+     Both people are on screen in every view — the other person large, you small —
+     which is what a two-person call is meant to look like. On a phone the rail is
+     a sheet that can be closed, so the faces stay on the picture there. */
+  function placeVideos() {
+    const live = document.getElementById("liveScreen");
+    const canvas = document.getElementById("liveCanvas");
+    const rail = document.getElementById("railVideo");
+    const main = document.getElementById("mainVideoBox");
+    const tiles = document.getElementById("tileBox");
+    if (!live || !canvas || !rail || !main || !tiles) return false;
+
+    const view = live.getAttribute("data-view") || "split";
+    const narrow =
+      typeof window.matchMedia === "function" && window.matchMedia("(max-width: 1023px)").matches;
+    /* the rail slot lives in the chat pane, so it is only a home for the faces
+       while that pane is the one showing — on the Notes or People tab the slot is
+       display:none and the faces would vanish with it */
+    const paneChat = document.getElementById("paneChat");
+    const chatShown = !paneChat || paneChat.classList.contains("is-on");
+    const wanted = view === "board" && !narrow && live.classList.contains("is-panel") && chatShown;
+    const there = main.parentNode === rail;
+    if (wanted === there) return wanted;
+
+    if (wanted) {
+      rail.hidden = false;
+      rail.appendChild(main);
+      rail.appendChild(tiles);
+      main.classList.add("is-rail");
+      tiles.classList.add("is-rail");
+    } else {
+      /* back where the markup put them: in the canvas, before the board */
+      const board = canvas.querySelector(".lsn-board-wrap");
+      if (board && board.parentNode === canvas) {
+        canvas.insertBefore(main, board);
+        canvas.insertBefore(tiles, board);
+      } else {
+        canvas.appendChild(main);
+        canvas.appendChild(tiles);
+      }
+      rail.hidden = true;
+      main.classList.remove("is-rail");
+      tiles.classList.remove("is-rail");
+    }
+
+    /* Moving a node does not interrupt an Agora track — the <video> travels with
+       its box — but the canvas has changed width, so the board is measured again. */
+    if (typeof boardResize === "function") setTimeout(boardResize, 30);
+    return wanted;
+  }
+
   function watchRoom() {
     const live = document.getElementById("liveScreen");
     if (!live) return;
     const tick = () => {
+      placeVideos();
       if (live.classList.contains("is-on")) paintAll();
       else if (painted) painted = false;
     };
     tick();
     const mo = new MutationObserver(tick);
     mo.observe(live, { attributes: true, attributeFilter: ["class", "data-view"] });
+    /* the panel's tabs change which pane is showing, and a pane is not the live
+       screen — without this, opening Notes on the whiteboard would hide the faces */
+    const paneChat = document.getElementById("paneChat");
+    if (paneChat) {
+      const paneMo = new MutationObserver(() => placeVideos());
+      paneMo.observe(paneChat, { attributes: true, attributeFilter: ["class"] });
+    }
     /* a view switch changes the board's box, so the canvas has to be measured
        again — without this the board keeps the size of the view it was born in */
     mo.callback = null;
     const onView = () => {
+      placeVideos();
       if (typeof boardResize === "function") boardResize();
       if (typeof boardRepaint === "function") boardRepaint();
     };
@@ -647,6 +713,7 @@
     saveRevision,
     crumb,
     connectionSheet,
-    safetySheet
+    safetySheet,
+    placeVideos
   };
 })();

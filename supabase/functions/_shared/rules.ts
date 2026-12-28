@@ -176,27 +176,34 @@ export function canTransition(
 
 export type PayCheck = { ok: boolean; why?: string };
 
-/** Only the learner on that booking may pay, and only once it is Confirmed. */
+/** Only the learner on that booking may pay — and now they pay first.
+ *
+ * The money used to be collected after the lesson, from the learner straight to
+ * the tutor. PathFinder collects it instead: the learner pays the slot price
+ * when the tutor confirms, the room refuses to open until it is paid, and the
+ * tutor is paid out by the admin at the end of the week. So the gate is no
+ * longer "has it ended" but "has the tutor accepted it and is it still owed".
+ *
+ * Paying after the lesson is still allowed: a lesson that somehow ran unpaid, or
+ * that ran long and was signed off in the room, must still be settleable. */
 export function canPay(booking: BookingRow | null, userId: string, alreadyPaid: boolean): PayCheck {
   if (!booking) return { ok: false, why: "That session does not exist." };
   if (booking.learner_id !== userId) return { ok: false, why: "Only the learner on this session can pay for it." };
-  if (alreadyPaid) return { ok: false, why: "This session is already paid for." };
-  if (running(booking))
-    return { ok: false, why: "The session is still running — end it first, then pay for the minutes used." };
-  if (isPaid(booking.status)) return { ok: false, why: "This session is already paid for." };
-  if (!isFinished(booking.status))
+  if (alreadyPaid || isPaid(booking.status)) return { ok: false, why: "This session is already paid for." };
+  const phase = phaseOf(booking.status);
+  if (phase === "Requested")
     return {
       ok: false,
-      why:
-        phaseOf(booking.status) === "Requested"
-          ? "The tutor has not confirmed this session yet."
-          : "This session is " + phaseOf(booking.status).toLowerCase() + ", so there is nothing to pay yet."
+      why: "The tutor has not confirmed this session yet. You pay once they accept, and before the room opens."
     };
+  if (phase === "Declined" || phase === "Cancelled" || phase === "Completed")
+    return { ok: false, why: "This session is " + phase.toLowerCase() + ", so there is nothing to pay." };
   if (!booking.tutor_id) return { ok: false, why: "This session has no tutor record to pay." };
   return { ok: true };
 }
 
-/** Three prompts per ten minutes is plenty; a fourth is a stuck tap or a script. */
-export function tooManyAttempts(recentCount: number): boolean {
-  return Number(recentCount) >= 3;
-}
+/* There used to be an attempt limit here — three prompts in ten minutes — and it
+   was removed on request: a learner whose prompt timed out, or who mistyped their
+   number twice, was locked out of paying for their own lesson by their own good
+   behaviour. What actually stops a double charge is the database: one `success`
+   row per booking (`payments_paid_once`), and Safaricom's own prompt. */

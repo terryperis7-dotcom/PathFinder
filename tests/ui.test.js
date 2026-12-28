@@ -1908,21 +1908,29 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     check("inbox: clearing the search brings them back", $$(".ms-row", w).filter((r) => !r.hidden).length === 2);
     check("inbox: no errors", errs.length === 0, errs.join(" | "));
 
-    /* the session list */
+    /* the session calendar */
     const s2 = await load("student/sessions.html", STUDENT, BOOK);
     check(
-      "sessions page: the session is listed",
-      $$(".sess-card", s2.w).length === 1,
-      String($$(".sess-card", s2.w).length)
+      "sessions page: the session is on the calendar",
+      $$(".cal-pill", s2.w).length === 1,
+      String($$(".cal-pill", s2.w).length)
     );
     check(
-      "sessions page: status and slot are shown",
-      /Confirmed/.test(txt($("#sessionsBox", s2.w))) && /Sat · 9:00–11:00/.test(txt($("#sessionsBox", s2.w)))
+      "sessions page: the pill carries its colour",
+      /t-(green|amber|red)/.test(($(".cal-pill", s2.w) || {}).className || ""),
+      ($(".cal-pill", s2.w) || {}).className
     );
     check(
       "sessions page: KPI chips count them",
-      /1 confirmed/.test(txt($("#sessionsBox", s2.w))),
+      /1 to come/.test(txt($("#sessionsBox", s2.w))) && /0 complete/.test(txt($("#sessionsBox", s2.w))),
       txt($(".page-sub", s2.w))
+    );
+    /* the whole booking, and its verbs, are in the floating card */
+    click(s2.w, $(".cal-pill", s2.w));
+    check(
+      "sessions card: it opens with the whole booking",
+      /Sat · 9:00–11:00/.test(txt($("#sessSheet", s2.w))) && /Confirmed/.test(txt($("#sessSheet", s2.w))),
+      txt($("#sessSheet", s2.w)).slice(0, 120)
     );
     check("sessions page: a report action exists", Boolean($('[data-sess-report="900001"]', s2.w)));
     check("sessions page: no errors", s2.errs.length === 0, s2.errs.join(" | "));

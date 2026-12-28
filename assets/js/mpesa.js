@@ -134,10 +134,13 @@ function pfPayPanel(b) {
     return `<div class="pay-line"><span class="chip amber" style="font-size:9.5px">${ic("i-clock", "sm")} Refund asked</span>
       <span class="tiny">${esc(b.refundReason || "")} · an admin decides ${left === null ? "within 3 days" : left > 0 ? "in the next " + left + " hours" : "— the 3 days are up, it goes to a senior admin"}</span></div>`;
   }
-  if (pfIsPaid(b)) {
+  if (typeof pfPayPaid === "function" && pfPayPaid(b)) {
     const receipt = (row && row.receipt) || b.receipt || "";
-    return `<div class="pay-line ok"><span class="chip green" style="font-size:9.5px">${ic("i-check", "sm")} Paid</span>
-      <span class="tiny">${esc(price)}${receipt ? " · receipt " + esc(receipt) : ""}${b.receipt && String(b.receipt).indexOf("DEMO") === 0 ? " · DEMO" : ""}</span></div>`;
+    const inAdvance = !pfIsPaid(b);
+    return `<div class="pay-line ok"><span class="chip green" style="font-size:9.5px">${ic("i-check", "sm")} ${inAdvance ? "Paid · room unlocked" : "Paid"}</span>
+      <span class="tiny">${esc(price)}${receipt ? " · receipt " + esc(receipt) : ""}${b.receipt && String(b.receipt).indexOf("DEMO") === 0 ? " · DEMO" : ""}${
+        inAdvance ? " · the call opens when you both join; PathFinder pays the tutor at the end of the week." : ""
+      }</span></div>`;
   }
   if (state === "pending" || state === "sent") {
     return `<div class="pay-line"><span class="chip amber" style="font-size:9.5px">${ic("i-clock", "sm")} Waiting</span>
@@ -163,17 +166,21 @@ function pfPayPanel(b) {
     return `<div class="pay-line"><span class="chip lime" style="font-size:9.5px">${ic("i-clock", "sm")} In session · ${esc(left)}</span>
       <span class="tiny">The fee follows the minutes used: ${esc(pfSessUsedMin(b))} minute${pfSessUsedMin(b) === 1 ? "" : "s"} so far${pfSessFeeSoFar(b) ? " · KES " + esc(pfSessFeeSoFar(b)) : ""}. At the end you sign it complete or ask for a refund.</span></div>`;
   }
-  if (phase === "Confirmed" && mode === "live")
-    return `<div class="pay-line"><span class="chip lime" style="font-size:9.5px">${ic("i-coins", "sm")} ${esc(price)}</span>
-      <span class="tiny">Pay now to open the call. The prompt goes to your phone and the call unlocks when it is paid.</span>
-      <button class="btn btn-lime btn-sm" data-pay-start="${b.id}">${ic("i-coins", "sm")} Pay to start</button></div>`;
-  if (phase === "Confirmed" && mode !== "live")
-    return `<div class="pay-line"><span class="chip" style="font-size:9.5px">${ic("i-coins", "sm")} ${esc(price)} <b>DEMO</b></span>
-      <span class="tiny">In this build the prompt is simulated: the same three beats — asking, waiting, receipt — with no money moving.</span>
-      <button class="btn btn-lime btn-sm" data-pay-demo="${b.id}">${ic("i-coins", "sm")} Pay to start · demo</button></div>`;
-  if (phase === "Confirmed")
+  /* Confirmed: this is the moment the money moves. The learner pays PathFinder,
+     the room asks the database whether it has been paid, and the tutor is paid
+     out at the end of the week. */
+  if (phase === "Confirmed" || phase === "Running") {
+    if (mode === "live")
+      return `<div class="pay-line"><span class="chip lime" style="font-size:9.5px">${ic("i-coins", "sm")} ${esc(price)}</span>
+        <span class="tiny">The tutor has accepted. Pay now and the room opens — PathFinder holds it and pays the tutor at the end of the week.</span>
+        <button class="btn btn-lime btn-sm" data-pay-start="${b.id}">${ic("i-coins", "sm")} Pay ${esc(price)}</button></div>`;
+    if (mode === "demo")
+      return `<div class="pay-line"><span class="chip" style="font-size:9.5px">${ic("i-coins", "sm")} ${esc(price)} <b>DEMO</b></span>
+        <span class="tiny">The tutor has accepted. In this build the prompt is simulated — the same three beats, no money moving — and paying it is what unlocks the room.</span>
+        <button class="btn btn-lime btn-sm" data-pay-demo="${b.id}">${ic("i-coins", "sm")} Pay ${esc(price)} · demo</button></div>`;
     return `<div class="pay-line"><span class="chip" style="font-size:9.5px">${ic("i-coins", "sm")} ${esc(price)}</span>
-      <span class="tiny">Nothing is charged until the call runs.</span></div>`;
+      <span class="tiny">Checking how this deployment takes payments…</span></div>`;
+  }
 
   /* Ended: the money surface, and the two things a learner can actually say
      about the session they just sat through. Paying and signing are one press,
@@ -194,7 +201,7 @@ function pfPayPanel(b) {
 
   if (mode === "live")
     return `<div class="pay-line"><span class="chip lime" style="font-size:9.5px">${ic("i-coins", "sm")} ${esc(price)}</span>
-      <span class="tiny">Pay the tutor directly by M-Pesa. The receipt lands on this card.</span>
+      <span class="tiny">Pay by M-Pesa. The receipt lands on this card, and PathFinder pays the tutor at the end of the week.</span>
       <button class="btn btn-lime btn-sm" data-pay-start="${b.id}">${ic("i-coins", "sm")} Pay with M-Pesa</button></div>`;
   if (mode === "asking")
     return `<div class="pay-line"><span class="chip" style="font-size:9.5px">${ic("i-coins", "sm")} ${esc(price)}</span>
@@ -259,8 +266,11 @@ async function pfPayDemoStart(b, phoneRaw) {
   };
   const msisdn = pfPayNormalise(phoneRaw);
   if (!msisdn) return say("Enter a Safaricom number, for example 0712 345 678.");
-  if (pfPhase(b) !== "Ended")
-    return say("This session is " + pfPhaseWord(pfPhase(b)).toLowerCase() + " — finish it first.");
+  /* Before the room opens the learner pays; after it closes they settle what the
+     clock says. Anything else has nothing to pay. */
+  const ph = pfPhase(b);
+  if (ph !== "Ended" && ph !== "Confirmed" && ph !== "Running")
+    return say("This session is " + pfPhaseWord(ph).toLowerCase() + " — there is nothing to pay on it yet.");
   const amount = pfPayAmount(b);
   if (!amount) return say("This session has no price yet: the tutor's rate is missing.");
   const masked = pfPayMask(msisdn);
@@ -286,13 +296,7 @@ async function pfPayDemoStart(b, phoneRaw) {
   const receipt = pfPayReceipt();
   pfPaySet(b.id, { status: "success", receipt: receipt, amount: amount, message: "Demo payment." });
   pfPayRecord(b, amount, receipt, masked, "success");
-  if (typeof pfMove === "function") pfMove(b, "Paid", { receipt: receipt, by: "system" });
-  else {
-    b.status = "Paid";
-    b.paid = true;
-    b.receipt = receipt;
-    save();
-  }
+  pfPayMark(b, receipt);
   if (typeof pfEvent === "function") pfEvent("payment_success", { amount: amount });
   if (typeof pfNotify === "function")
     pfNotify({
@@ -422,7 +426,7 @@ function pfPayModal(b) {
   openModal(`<div style="display:flex;gap:12px;align-items:center;margin-bottom:8px">
       <span class="tile lime">${ic("i-coins", "lg")}</span>
       <div style="flex:1;min-width:0"><h3 style="font-size:18px">Pay ${esc(place)} with M-Pesa</h3>
-        <p class="tiny muted">Safaricom sends the prompt to the number below. The money goes to PathFinder's paybill — paying tutors out is a separate step that this build does not do, and it is not escrow.</p></div>
+        <p class="tiny muted">Safaricom sends the prompt to the number below. The money goes to PathFinder, not to the tutor: the admin pays each tutor at the end of the week for the sessions they actually taught.</p></div>
       <button class="modal-x" data-close>${ic("i-x")}</button></div>
     <label class="flab" for="payPhone">Safaricom number</label>
     <input class="input" id="payPhone" type="tel" inputmode="numeric" autocomplete="tel" placeholder="0712 345 678" />
@@ -514,10 +518,16 @@ async function pfPayStart(b, phoneRaw) {
     pfPayPoll(bid, r.checkout_request_id);
   } catch (e) {
     const code = e && e.code;
+    /* The three failures a learner can actually meet. A wrong callback address is
+       a deployment setting, and saying so stops the person retyping their number
+       for a fault that is not theirs. */
     const msg =
       code === "not_configured"
         ? "M-Pesa is not configured on this deployment yet."
-        : (e && e.message) || "Could not start the payment.";
+        : code === "callback_url"
+          ? "M-Pesa could not be started: this deployment's callback address is wrong, and that is a setting on the server, not something you did. " +
+            ((e && e.message) || "")
+          : (e && e.message) || "Could not start the payment.";
     pfPaySet(bid, { status: code === "not_configured" ? null : "failed", message: msg });
     say(msg);
     if (btn) btn.disabled = false;
@@ -576,18 +586,35 @@ function pfPayPoll(bid, checkoutId) {
 /* The local copy of "this session is paid" — a mirror of the server row, used by
    the card and by the tutor ledger. It is never the proof: the proof is the row
    the server wrote, with a receipt number. */
+/* A receipt has landed. What it means depends on where the session is:
+ *
+ *   Ended              the lesson is over — money moves it to Paid (the move the
+ *                      database makes itself in payments_settle)
+ *   Confirmed/Running  paid in advance — the row keeps its phase, because the
+ *                      lesson has not run, and carries the receipt instead. A
+ *                      Confirmed row marked "Paid" would lose its start.
+ */
+function pfPayMark(b, receipt) {
+  if (!b) return b;
+  const now = Date.now();
+  const done = typeof pfIsPaid === "function" && pfIsPaid(b);
+  if (done) return b;
+  const ended = b.endedAt || (typeof pfPhase === "function" && pfPhase(b) === "Ended");
+  if (ended && typeof pfMove === "function" && pfCanMove(b, "Paid", "system")) {
+    pfMove(b, "Paid", { receipt: receipt, by: "system" });
+    return b;
+  }
+  b.prepaid = true;
+  b.paidAt = b.paidAt || now;
+  if (receipt) b.receipt = receipt;
+  save();
+  return b;
+}
+
 function markBookingPaid(bid, receipt) {
   const b = (S.bookings || []).find((x) => String(x.id) === String(bid));
   if (!b) return;
-  /* a real receipt moves the phase too, so every page agrees with the database */
-  if (typeof pfMove === "function" && pfCanMove(b, "Paid", "system"))
-    pfMove(b, "Paid", { receipt: receipt, by: "system" });
-  else {
-    b.status = "Paid";
-    b.paid = true;
-    if (receipt) b.receipt = receipt;
-    save();
-  }
+  pfPayMark(b, receipt);
 }
 
 function pfPayWire(root) {

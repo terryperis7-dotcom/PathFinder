@@ -125,7 +125,7 @@ openssl rand -hex 24
 | `MPESA_CONSUMER_SECRET`  | from step 1                                             |                                                              |
 | `MPESA_SHORTCODE`        | `174379` in sandbox                                     | your paybill/till in production                              |
 | `MPESA_PASSKEY`          | sandbox value above                                     | in production, from Safaricom's email                        |
-| `MPESA_CALLBACK_URL`     | `https://<ref>.supabase.co/functions/v1/mpesa-callback` | **no** query string here; the token is added by the function |
+| `MPESA_CALLBACK_URL`     | `https://<ref>.supabase.co/functions/v1/mpesa-callback` | **optional** — left out, it is derived from `SUPABASE_URL`. If set: https, public host, no port, **no** query string |
 | `MPESA_CALLBACK_TOKEN`   | the 48-character string you just generated              |                                                              |
 | `MPESA_TRANSACTION_TYPE` | `PayBill` (default) or `TillNumber`                     | optional; `TillNumber` sends `CustomerBuyGoodsOnline`        |
 
@@ -226,6 +226,49 @@ cause is `MPESA_CALLBACK_URL` not being a full public HTTPS URL, or the callback
 not deployed with `--no-verify-jwt`. The page does not sit there forever — after
 about eight seconds `mpesa-status` queries Daraja directly and settles the row.
 
+## 6b. `Bad Request - Invalid CallBackURL`
+
+Safaricom refuses the whole STK push when the address it is told to call breaks one
+of its rules, and its answer is exactly that one line — no URL, no rule. The usual
+cause is that `MPESA_CALLBACK_URL` was never set, so the function sent an empty
+`CallBackURL`.
+
+It is checked before the request now, in `callbackAddress()` (`_shared/daraja.ts`):
+
+| Rule | What the page says instead |
+| --- | --- |
+| nothing configured | *"This project has no callback address for M-Pesa. Set MPESA_CALLBACK_URL to https://<your-project>.supabase.co/functions/v1/mpesa-callback…"* |
+| not `https` | *"M-Pesa will only call an https address…"* |
+| an explicit port | *"M-Pesa will not call a port…"* |
+| `localhost`, a bare IP, `.local`, no dot | *"M-Pesa cannot reach … from outside your machine."* |
+| a query string | *"M-Pesa rejects a callback address with a query string…"* |
+| longer than 255 characters | *"That callback address is N characters; M-Pesa accepts up to 255."* |
+
+So the secret is optional: with `SUPABASE_URL` present the function builds
+`<project>/functions/v1/mpesa-callback` itself. The callback token now rides in the
+**path** (`…/mpesa-callback/<token>`) rather than `?t=…`, because a query string is
+one of the things Daraja refuses; `mpesa-callback` accepts both, so a project already
+using `?t=` keeps working.
+
+If Safaricom still answers with a callback complaint, the thrown sentence names the
+address that was sent, so it can be compared with the project's URL character by
+character.
+
+**The console shows it too.** `mpesa-config` returns
+`callback: { ok, url, why }`, and the admin's **Deployment → M-Pesa** card prints the
+address Safaricom will POST to. When it is unusable the card reads *"callback refused"*
+in red with the rule that was broken, says nothing is charged meanwhile, and names
+`MPESA_CALLBACK_URL` — instead of the console cheerfully reporting "sandbox, prompts
+are on" while every prompt is guaranteed to fail.
+
+## 6c. There is no attempt limit
+
+Three prompts in ten minutes used to be the limit. It was removed: a learner whose
+prompt timed out, or who mistyped their number twice, was locked out of paying for
+their own lesson. Nothing can be paid twice — `payments_paid_once` is a unique index
+on `booking_id` for successful rows, and `mpesa-stk` refuses an already-paid session
+before it talks to Safaricom.
+
 ## 7. Going live
 
 1. Apply for **Go Live** on the Daraja portal with your paybill/till, the business
@@ -251,8 +294,8 @@ supabase secrets set MPESA_ENV=production MPESA_SHORTCODE=<paybill> MPESA_PASSKE
 | 401      | `unauthenticated` | no or expired Supabase JWT                                                                        |
 | 400      | `bad_phone`       | not a Safaricom number after normalising                                                          |
 | 409      | `not_payable`     | not your session, still running, not Confirmed/Completed, already paid, or the tutor is suspended |
-| 429      | `rate_limited`    | three prompts in ten minutes                                                                      |
-| 502      | `daraja_error`    | Safaricom refused; the message is Safaricom's own                                                 |
+| 500      | `callback_url`    | the address Safaricom is told to call is unusable; the sentence says which rule it broke           |
+| 502      | `daraja_error`    | Safaricom refused; the message is Safaricom's own, and a callback refusal names the URL            |
 
 Amounts are never taken from the request. `mpesa-stk` reads
 `tutor_profiles.rate_kes` — a column with a 350–600 check constraint — and the

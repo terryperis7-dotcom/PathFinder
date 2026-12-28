@@ -79,7 +79,15 @@ function load(page, session, state) {
     });
     const w = dom.window;
     w.addEventListener("error", (e) => errs.push("window.error: " + (e.message || "").slice(0, 200)));
-    setTimeout(() => resolve({ w, d: w.document, errs }), 300);
+    setTimeout(() => {
+      /* the sessions page opens on the calendar; these checks are about the
+         cards, so start from the list tab where the same cards live */
+      if (page === "student/sessions.html") {
+        const tab = w.document.querySelector('[data-cal-view="list"]');
+        if (tab) tab.dispatchEvent(new w.MouseEvent("click", { bubbles: true }));
+      }
+      resolve({ w, d: w.document, errs });
+    }, 300);
   });
 }
 
@@ -143,6 +151,20 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
       "state: a clock past its end reads as overtime",
       w.eval(`pfSessState(${JSON.stringify(booking({ startedAt: NOW - 90 * MIN }))})`) === "overtime"
     );
+
+    /* v41: an hour-long lesson left running for four hours read "+183:30 over"
+       and nothing said whether that was money or just a clock */
+    const longRun = booking({ startedAt: NOW - 243.5 * MIN });
+    const clock = w.eval(`pfSessClockText(${JSON.stringify(longRun)})`);
+    check("clock: an overrun says how far over it is", /^\+/.test(clock) && /over/.test(clock), clock);
+    check("clock: and says the charge has stopped, so the number cannot be read as money", /charge capped at 75 min/.test(clock), clock);
+    const inGrace = w.eval(`pfSessClockText(${JSON.stringify(booking({ startedAt: NOW - 70 * MIN }))})`);
+    check("clock: inside the grace it only says over — the meter is still running", /over/.test(inGrace) && !/capped/.test(inGrace), inGrace);
+    check(
+      "fee: four hours on a one-hour slot is billed to the cap (60 agreed + 15 grace), not to four hours",
+      w.eval(`pfSessFee(${JSON.stringify(longRun)})`) === 630,
+      String(w.eval(`pfSessFee(${JSON.stringify(longRun)})`))
+    );
   }
 
   /* ---------- v39: the call link carries the row's id, not the device's ----
@@ -151,7 +173,8 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
      the first, so it opened a lesson that did not exist and the tutor waited in
      a room on their own — the reason two people "could not see each other". */
   {
-    const b = booking({ serverId: 7 });
+    /* v40: the door only exists once the session is paid for */
+    const b = booking({ serverId: 7, prepaid: true, paidAt: NOW - 3600e3 });
     const { w, errs } = await load("student/sessions.html", STUDENT, { bookings: [b], msgs: {} });
     const door = $(w, `[data-session="${b.id}"] a[href*="lesson/index.html"]`);
     check("call link: the door is on the card", Boolean(door), door ? door.getAttribute("href") : "no link");
@@ -168,7 +191,7 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     check("call link: no page error", errs.length === 0, errs.slice(0, 2).join(" | "));
 
     /* a booking that was never written still opens its own room rather than none */
-    const local = booking({});
+    const local = booking({ prepaid: true, paidAt: NOW - 3600e3 });
     const { w: w2 } = await load("student/sessions.html", STUDENT, { bookings: [local], msgs: {} });
     const door2 = $(w2, `[data-session="${local.id}"] a[href*="lesson/index.html"]`);
     check(
@@ -186,22 +209,47 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     check("card: the session is on the page", Boolean(card));
     check("card: the agreed length is shown", /60 minutes? agreed/.test(txt(card)), txt(card).slice(0, 90));
     check(
-      "card: the door is the call",
-      Boolean($(w, `[data-session="${b.id}"] a[href*="lesson/index.html?b=${b.id}"]`)),
-      "no link to the call"
-    );
-    check(
       "card: nothing on a list page starts a clock",
       !$(w, `[data-sess-start="${b.id}"]`),
       "a start button is still on the page"
     );
-    check("card: it says who starts the clock", /clock starts when the first of you joins/.test(txt(card)));
-    /* v32: the learner now pays to open the call, so the promise changed from
-       "nothing is charged until the clock runs" to "pay now, the call unlocks" */
+    /* v40: the learner pays before the room opens, so a confirmed-but-unpaid
+       session offers the payment, not the door */
     check(
-      "card: paying is what opens the call",
-      /Pay now to open the call|prompt is simulated|Nothing is charged until the call runs/.test(txt(card)),
+      "card: unpaid, the card asks for the money",
+      /pay KES [\d,]+ to open the room/i.test(txt(card)),
       txt(card).slice(0, 160)
+    );
+    check(
+      "card: unpaid, there is no way into the room",
+      !$(w, `[data-session="${b.id}"] a[href*="lesson/index.html"]`),
+      "the join link is still offered on an unpaid session"
+    );
+    check(
+      "card: unpaid, paying is the one button",
+      Boolean($(w, `[data-session="${b.id}"] [data-pay-start], [data-session="${b.id}"] [data-pay-demo]`)),
+      "no pay button"
+    );
+    check("card: no page errors", errs.length === 0, errs.join(" · "));
+
+    /* paid in advance: the door is the call, and the clock starts on joining */
+    const r = booking({ prepaid: true, paidAt: NOW - 3600e3 });
+    const { w: wp } = await load("student/sessions.html", STUDENT, { bookings: [r], msgs: {} });
+    const paidCard = $(wp, `[data-session="${r.id}"]`);
+    check(
+      "card: paid, the door is the call",
+      Boolean($(wp, `[data-session="${r.id}"] a[href*="lesson/index.html?b=${r.id}"]`)),
+      "no link to the call on a paid session"
+    );
+    check(
+      "card: paid, it says who starts the clock",
+      /clock starts when the first of you joins/.test(txt(paidCard)),
+      txt(paidCard).slice(0, 160)
+    );
+    check(
+      "card: paid, it says the room is unlocked by the money",
+      /paid ·/.test(txt(paidCard)),
+      txt(paidCard).slice(0, 160)
     );
 
     /* the clock belongs to the call: a booking that is already running shows a

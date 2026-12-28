@@ -9,14 +9,13 @@
  */
 import { json, preflight } from "../_shared/http.ts";
 import { admin, caller } from "../_shared/supa.ts";
-import { configured, env, maskMsisdn, missing, mode, normaliseMsisdn, stkPush } from "../_shared/daraja.ts";
+import { callbackAddress, configured, maskMsisdn, missing, mode, normaliseMsisdn, stkPush } from "../_shared/daraja.ts";
 import {
   agreedMinutes,
   amountForSession,
   canPay,
   descriptionFor,
   referenceFor,
-  tooManyAttempts,
   usedMinutes,
   type BookingRow,
 } from "../_shared/rules.ts";
@@ -76,15 +75,21 @@ Deno.serve(async (req) => {
       .select("id")
       .single();
     if (insErr0 || !row0) return json({ error: "Could not record the test payment", code: "db_error" }, 500);
-    const token0 = env("MPESA_CALLBACK_TOKEN");
-    const cb0 = env("MPESA_CALLBACK_URL") + (token0 ? (env("MPESA_CALLBACK_URL").includes("?") ? "&" : "?") + "t=" + encodeURIComponent(token0) : "");
+    /* The address Safaricom is told to call. It is derived from the project when
+       no secret says otherwise, and checked here rather than learned from
+       Safaricom's one-line refusal. */
+    const cb0 = callbackAddress();
+    if (!cb0.ok) {
+      await db0.from("payments").update({ status: "failed", message: (cb0.why || "").slice(0, 300) }).eq("id", row0.id);
+      return json({ error: cb0.why, code: "callback_url" }, 500);
+    }
     try {
       const res0 = await stkPush({
         msisdn,
         amount: amount0,
         accountReference: "PFTEST",
         description: "PathFinder connection test",
-        callbackUrl: cb0,
+        callbackUrl: cb0.url,
       });
       const id0 = res0.CheckoutRequestID || "";
       if (!id0) throw new Error("Safaricom did not return a checkout id");
@@ -148,15 +153,11 @@ Deno.serve(async (req) => {
   );
   if (!amount) return json({ error: "The tutor's rate is not usable", code: "bad_rate" }, 409);
 
-  const tenAgo = new Date(Date.now() - 10 * 60 * 1000).toISOString();
-  const { count } = await db
-    .from("payments")
-    .select("id", { count: "exact", head: true })
-    .eq("learner_id", who.id)
-    .gte("created_at", tenAgo);
-  if (tooManyAttempts(count || 0)) {
-    return json({ error: "Three payment prompts in ten minutes is the limit. Try again shortly.", code: "rate_limited" }, 429);
-  }
+  /* No attempt limit. Three prompts in ten minutes was a guard against a stuck
+     tap, and it became a wall: a learner whose prompt timed out, or who typed
+     the wrong number twice, was locked out of paying for their own lesson. The
+     database's one-success-per-session index is what stops a double charge, and
+     Safaricom's own prompt does the rest. */
 
   const masked = maskMsisdn(msisdn);
   const { data: row, error: insErr } = await db
@@ -173,8 +174,10 @@ Deno.serve(async (req) => {
     .single();
   if (insErr || !row) return json({ error: "Could not start the payment", code: "db_error" }, 500);
 
-  const token = env("MPESA_CALLBACK_TOKEN");
-  const callbackUrl = env("MPESA_CALLBACK_URL") + (token ? (env("MPESA_CALLBACK_URL").includes("?") ? "&" : "?") + "t=" + encodeURIComponent(token) : "");
+  /* Checked before a row is written, so a broken address is a sentence on the
+     page rather than a failed payment nobody can explain. */
+  const cb = callbackAddress();
+  if (!cb.ok) return json({ error: cb.why, code: "callback_url" }, 500);
 
   try {
     const res = await stkPush({
@@ -182,7 +185,7 @@ Deno.serve(async (req) => {
       amount,
       accountReference: referenceFor(bookingId),
       description: descriptionFor(booking!.subject),
-      callbackUrl,
+      callbackUrl: cb.url,
     });
     const checkoutId = res.CheckoutRequestID || "";
     if (!checkoutId) throw new Error("Safaricom did not return a checkout id");

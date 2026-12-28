@@ -86,7 +86,19 @@ function load(page, session, st, answers, offline) {
         };
       }
     });
-    setTimeout(() => resolve({ w: dom.window, errs }), 500);
+    setTimeout(() => {
+      const w = dom.window;
+      /* The sessions page is a calendar now, and the payment card lives inside
+         the floating card it opens. These tests are about the money, not the
+         layout, so they start from the list tab — the same cards, the same
+         buttons, one tap away — and everything below reads the page exactly as
+         it did before the calendar. */
+      if (page === "student/sessions.html") {
+        const tab = w.document.querySelector('[data-cal-view="list"]');
+        if (tab) tab.dispatchEvent(new w.MouseEvent("click", { bubbles: true }));
+      }
+      resolve({ w, errs });
+    }, 500);
   });
 }
 
@@ -203,6 +215,55 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     check("cancel: it says nothing was charged", /Nothing was charged/.test(card));
     check("cancel: it offers another go", Boolean($(w, "[data-pay-start]")));
     check("cancel: the session is not marked paid", w.eval("!(S.bookings[0]||{}).paid"));
+  }
+
+  /* ---------- a deployment fault is not the learner's fault ----------
+     Safaricom answers "Bad Request - Invalid CallBackURL" and no more, which used
+     to land on the card as-is. The server now says which rule was broken, and the
+     card says whose problem it is. */
+  {
+    const { w } = await load("student/sessions.html", STU, state(), {
+      "mpesa-config": { configured: true, mode: "sandbox" },
+      "mpesa-stk": {
+        __status: 500,
+        error:
+          "M-Pesa will only call an https address, and MPESA_CALLBACK_URL is http://localhost:54321/functions/v1/mpesa-callback. Use https://<your-project>.supabase.co/functions/v1/mpesa-callback.",
+        code: "callback_url"
+      }
+    });
+    await wait(300);
+    click(w, $(w, "[data-pay-start]"));
+    $(w, "#payPhone").value = "0712345678";
+    click(w, $(w, "#payGo"));
+    await wait(400);
+    const said = txt($(w, "#payErr"));
+    check("callback: the reason is shown, not hidden", /https address/i.test(said), said.slice(0, 160));
+    check("callback: it says the fault is the server's", /not something you did/i.test(said), said.slice(0, 160));
+    check("callback: the phone number is not blamed", /Safaricom number/.test(said) === false, said.slice(0, 120));
+    check("callback: nothing is marked paid", w.eval("!(S.bookings[0]||{}).paid"));
+    /* and the person can try again with no limit in the way */
+    check("callback: the button is offered again", Boolean($(w, "[data-pay-start]")));
+  }
+
+  /* ---------- no attempt limit: a learner can keep trying ---------- */
+  {
+    const { w } = await load("student/sessions.html", STU, state(), {
+      "mpesa-config": { configured: true, mode: "sandbox" },
+      "mpesa-stk": { __status: 502, error: "The phone did not answer the prompt.", code: "daraja_error" }
+    });
+    await wait(300);
+    let opened = 0;
+    for (let i = 0; i < 4; i++) {
+      const btn = $(w, "[data-pay-start]");
+      if (!btn) break;
+      click(w, btn);
+      if ($(w, "#payPhone")) opened++;
+      $(w, "#payPhone").value = "0712345678";
+      click(w, $(w, "#payGo"));
+      await wait(250);
+    }
+    check("retry: four attempts are all allowed", opened === 4, String(opened));
+    check("retry: nothing was rate-limited", !/ten minutes|rate limit|too many/i.test(txt($(w, "#payErr"))), txt($(w, "#payErr")).slice(0, 120));
   }
 
   /* ---------- not configured: the simulator, clearly labelled ---------- */
@@ -382,6 +443,45 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     /* opening it from the app puts the same sheet on screen */
     w.eval("pfReceiptModal(S.bookings[0])");
     check("receipt: opening it fills the modal", /rcpt/.test(w.document.getElementById("modalBox").innerHTML));
+  }
+
+  /* ---------- v40: the learner pays before the room opens ----------
+     The money used to be collected after the lesson, for the tutor. PathFinder
+     collects it instead: the learner pays the slot price as soon as the tutor
+     accepts, the room will not open until it is paid, and the admin pays the
+     tutor at the end of the week. */
+  {
+    const { w, errs } = await load("student/sessions.html", STU, state({ startedAt: null, endedAt: null, status: "Confirmed" }), {
+      "mpesa-config": { configured: true, mode: "sandbox", shortcode_tail: "4379" }
+    });
+    await wait(300);
+    const box = txt($(w, "#sessionsBox"));
+    check("prepay: a confirmed session is payable", Boolean($(w, "[data-pay-start]")), box.slice(0, 90));
+    check("prepay: the card asks for the money, not for a signature", /pay KES 500 to open the room/i.test(box), box.slice(0, 140));
+    check("prepay: and the room is not offered yet", !$(w, 'a[href*="lesson/index.html"]'));
+    check("prepay: no page errors", errs.length === 0, errs.join(" | "));
+
+    /* the receipt lands: the row keeps its phase, because the lesson has not run */
+    const before = w.eval("pfPhase(S.bookings[0])");
+    w.eval("markBookingPaid(42, 'QK70LIVE')");
+    check("prepay: paying does not pretend the lesson ran", w.eval("pfPhase(S.bookings[0])") === before, String(before));
+    check("prepay: the money is recorded on the row", w.eval("pfPayPaid(S.bookings[0])") === true);
+    check("prepay: but the phase is not Paid", w.eval("pfIsPaid(S.bookings[0])") === false);
+    check("prepay: the receipt is kept", w.eval("S.bookings[0].receipt") === "QK70LIVE");
+    check("prepay: nothing was invented about the clock", w.eval("Boolean(S.bookings[0].startedAt)") === false);
+
+    if (typeof w.renderMySessions === "function") w.renderMySessions();
+    const after = txt($(w, "#sessionsBox"));
+    check("prepay: paid, the room is offered", Boolean($(w, 'a[href*="lesson/index.html"]')), after.slice(0, 120));
+    check("prepay: and the card says the room is unlocked", /room unlocked|Paid ·/i.test(after) || /paid ·/i.test(after), after.slice(0, 160));
+
+    /* a lesson that ended before the money arrived still settles the old way */
+    const e = await load("student/sessions.html", STU, state(), {
+      "mpesa-config": { configured: true, mode: "sandbox", shortcode_tail: "4379" }
+    });
+    await wait(300);
+    e.w.eval("markBookingPaid(42, 'QK70AFTER')");
+    check("settle: a finished lesson is still moved to Paid by its receipt", e.w.eval("pfPhase(S.bookings[0])") === "Paid", String(e.w.eval("pfPhase(S.bookings[0])")));
   }
 
   let bad = 0;

@@ -135,6 +135,32 @@ tutor button; admin access is the only role it changes; **Delete** asks once, ta
 a reason, and calls `pf_ban_user`; and the Verification panel now writes each check
 through `pf_record_check()`, taking the tick back off if the database refuses.
 
+## 1e-bis. Money before minutes, and the Friday payout (v40)
+
+One file. It finishes the change from "the learner pays the tutor afterwards" to
+"the learner pays PathFinder first, and PathFinder pays the tutors once a week".
+
+| File | What it does |
+| --- | --- |
+| `20261227150000_pay_before_the_lesson.sql` | `pf_session_paid(booking)`; **`lesson_start()` refuses an unpaid lesson** (`This lesson has not been paid for yet. The learner pays before the room opens.`); `pf_actor_role()` reads a profile role of `student` as `learner` (before this, a learner could not end their own lesson); `guard_payment()` accepts a payment before the class, priced at the booked slot, and still prices an ended one from the clock; `payments_settle()` stamps `paid_at` on a prepayment without moving the phase, and clears the `pf.system` flag it sets; `pf_commission_pct()` (optional `platform_settings.commission_pct`, default 10); table `tutor_payouts` (unique per tutor per week, no writes from a browser); `pf_admin_payouts(from, to)` — per-tutor sessions, minutes, gross, commission, payable, sent, due and the lesson lines behind them; `pf_mark_payout(tutor, from, to, reference, note)` — records the week, refuses an empty week, a week with nothing due, or the same week twice; `pf_my_payouts(limit)` for the tutor's own page |
+
+Apply it last; it replaces functions defined in `20261119090300`, `…090500` and
+`schema.sql`, so a project that has not brought those up to date will get a
+"function does not exist" from `verify.sql` first.
+
+Check the week in the console (Payments → the week's sheet), or by hand:
+
+```sql
+select public.pf_week_start(current_date) as monday;
+select public.pf_admin_payouts(public.pf_week_start(current_date),
+                               public.pf_week_start(current_date) + 6);
+```
+
+`due` is `payable − sent` for that exact week, so the sheet is the answer to the
+only question the admin has on a Friday. Recording a payout does **not** move
+money: the admin sends it (M-Pesa, or the B2C function later) and types the code
+in, which is what makes the row checkable afterwards.
+
 ## 1f. The live project's own state
 
 What has already been applied to the real Supabase project, and what lives there
@@ -152,6 +178,12 @@ It is written to be re-runnable: `create table if not exists`, `create or replac
 function`, `drop policy if exists` before every `create policy`, `alter table … add
 column if not exists`. Running it on an up-to-date database changes nothing; running
 it on an old one brings it up to date. No table is dropped, no row is touched.
+
+`schema.sql` is the base. It does **not** contain the changes that live only in a
+migration — tutor sign-up and the ban (v38), the owner account and verification
+(v39), and paid-before-the-room with the weekly payout (v40). After running it,
+apply the newest delta files from the list below in filename order; they are
+written to be re-runnable too, so applying one twice is harmless.
 
 ### Option B — the delta files, in order
 
@@ -174,6 +206,7 @@ supabase/migrations/20261119121500_session_board.sql              ← v37, sessi
 supabase/migrations/20261227134111_tutor_signup_and_ban.sql        ← v38, tutor sign-up + delete
 supabase/migrations/20261227134236_restore_owner_guard_and_message_rule.sql  ← v39, the owner account
 supabase/migrations/20261227140000_verification_is_recorded.sql    ← v39, verification reaches the directory
+supabase/migrations/20261227150000_pay_before_the_lesson.sql       ← v40, paid before the room, paid out on Friday
 ```
 
 `20261119090250_booking_status_values.sql` adds values to an enum. Postgres will

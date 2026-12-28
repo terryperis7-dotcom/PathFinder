@@ -890,6 +890,120 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     check("payments: its amount is the signed fee", /KES 500/.test($(w, "#adBox").textContent));
   }
 
+  /* ---------- v40: the week's payout sheet (what the admin actually sends) ----
+     The learner pays PathFinder before the room opens, so the money a tutor is
+     owed is money the platform already holds. Once a week the admin is asked one
+     question — how much to send each tutor — and the answer is worked out from
+     the sessions that were paid for (public.pf_admin_payouts). */
+  {
+    const { w } = await load("admin/payments.html", ADMIN, SEED);
+    check("sheet: a week starts on Monday", w.eval("adPayDayKey(adPayWeekStart(new Date('2026-11-19T10:00:00')))") === "2026-11-16");
+    check("sheet: a Sunday belongs to the week that began on Monday", w.eval("adPayDayKey(adPayWeekStart(new Date('2026-11-22T23:00:00')))") === "2026-11-16");
+    check(
+      "sheet: the week is written as a range a person reads",
+      /16 Nov – 22 Nov/.test(w.eval("adPayWeekLabel('2026-11-16','2026-11-22')")),
+      String(w.eval("adPayWeekLabel('2026-11-16','2026-11-22')"))
+    );
+
+    /* the shape the database returns, as the page reads it. The week is pinned
+       so the test says the same thing in any month. */
+    w.__adSheetWeek = new Date("2026-11-16T00:00:00");
+    w.__adSheet = {
+      live: true,
+      from: "2026-11-16",
+      to: "2026-11-22",
+      data: {
+        from: "2026-11-16",
+        to: "2026-11-22",
+        commission_pct: 10,
+        totals: { tutors: 2, sessions: 3, gross: 1800, commission: 180, payable: 1620, sent: 500, due: 1120 },
+        tutors: [
+          { tutor_id: "t-1", name: "Brian Otieno", sessions: 2, minutes: 120, gross: 1200, commission: 120, payable: 1080, sent: 0, due: 1080, lines: [] },
+          { tutor_id: "t-2", name: "Amina Yusuf", sessions: 1, minutes: 60, gross: 600, commission: 60, payable: 540, sent: 540, due: 0, lines: [] }
+        ]
+      }
+    };
+    const t1 = w.eval("adSheetTutors(window.__adSheet)");
+    check("sheet: one row per tutor with work", t1.length === 2, String(t1.length));
+    check("sheet: the sessions counted are the ones paid for", t1[0].sessions === 2 && t1[0].minutes === 120);
+    check("sheet: the money in is what the learners paid", t1[0].gross === 1200);
+    check("sheet: the cut is taken before the tutor is paid", t1[0].payable === 1080);
+    check("sheet: a tutor already paid has nothing due", t1[1].due === 0);
+
+    const html = String(w.eval("adSheetBlock()"));
+    check("sheet: the page shows the week", /16 Nov – 22 Nov/.test(html), html.slice(0, 120));
+    check("sheet: each tutor is on it", /Brian Otieno/.test(html) && /Amina Yusuf/.test(html));
+    check("sheet: the amount to send is a figure, not a guess", /1,080/.test(html), html.slice(0, 400));
+    check("sheet: it says what is still to send", /still to send/i.test(html));
+    check("sheet: a tutor with nothing due has no Record button", (html.match(/sheet-pay:/g) || []).length === 1);
+    check("sheet: the week can be stepped back and forward", /sheet-week:/.test(html));
+
+    /* recording a payout: the modal asks for the code, the call is the database's */
+    let rpcCall = null;
+    w.eval("sb.rpc = function (n, a) { window.__rpc = [n, a]; return Promise.resolve({ amount: 1080, reference: 'QK1' }); };");
+    /* the sheet is only drawn on a live console, so the rendered panel is put in
+       place here — the click still goes through the page's own dispatcher */
+    w.document.querySelector("#adBox").innerHTML = html;
+    const rec = $(w, '[data-adact="sheet-pay:t-1"]');
+    check("sheet: there is a Record button on a due row", Boolean(rec));
+    if (rec) {
+      fire(w, rec);
+      const modal = w.document.body.innerHTML;
+      check("sheet: recording names the tutor and the week", /Brian Otieno/.test(modal) && /16 Nov – 22 Nov/.test(modal));
+      check("sheet: it shows what is being sent", /1,080/.test(modal));
+      const ref = $(w, "#sheetRef");
+      check("sheet: it asks for the M-Pesa code", Boolean(ref));
+      if (ref) {
+        fire(w, $(w, "#sheetGo"));
+        await new Promise((r) => setTimeout(r, 30));
+        check("sheet: a blank code does not record a payment", !w.__rpc || w.__rpc[0] !== "pf_mark_payout", String(w.__rpc));
+        ref.value = "QK70SENT";
+        fire(w, $(w, "#sheetGo"));
+        await new Promise((r) => setTimeout(r, 40));
+        rpcCall = w.__rpc;
+        check("sheet: the code is sent with the tutor and the week", rpcCall && rpcCall[0] === "pf_mark_payout", JSON.stringify(rpcCall));
+        check(
+          "sheet: the arguments are the database's names",
+          rpcCall && rpcCall[1] && rpcCall[1].p_tutor === "t-1" && rpcCall[1].p_from === "2026-11-16" && rpcCall[1].p_reference === "QK70SENT",
+          JSON.stringify(rpcCall && rpcCall[1])
+        );
+      }
+    }
+  }
+
+  /* ---------- v40: the callback address, on the deployment tab ----------
+     Safaricom refuses a whole STK push with "Bad Request - Invalid CallBackURL"
+     and nothing else, so the one string that decides whether a prompt ever
+     reaches a phone is shown on the console rather than left in the logs. */
+  {
+    const { w } = await load("admin/deployment.html", ADMIN, SEED);
+
+    /* a deployment that can take money: the address is named */
+    w.eval(`PF_PAY.cfg = { configured: true, mode: "sandbox", shortcode_tail: "4379",
+      callback: { ok: true, url: "https://abcdefgh.supabase.co/functions/v1/mpesa-callback/QK70", why: null } };`);
+    const good = String(w.eval("adMoney()"));
+    check("callback: a usable address is shown", /mpesa-callback\/QK70/.test(good), good.slice(0, 200));
+    check("callback: and it is called accepted", /accepted shape/i.test(good), good.slice(0, 200));
+    check("callback: payments read as on", /STK prompts are on/.test(good.replace(/<[^>]+>/g, " ")));
+
+    /* a deployment that cannot: the rule that was broken, in words */
+    w.eval(`PF_PAY.cfg = { configured: true, mode: "sandbox", shortcode_tail: "4379",
+      callback: { ok: false, url: "http://localhost:54321/functions/v1/mpesa-callback",
+        why: "M-Pesa will only call an https address, and MPESA_CALLBACK_URL is http://localhost:54321/functions/v1/mpesa-callback." } };`);
+    const bad = String(w.eval("adMoney()"));
+    check("callback: a refused address says so", /callback refused/i.test(bad), bad.slice(0, 200));
+    check("callback: it quotes the reason", /only call an https address/i.test(bad), bad.slice(0, 240));
+    check("callback: it says nothing is charged meanwhile", /Nothing is charged/i.test(bad));
+    check("callback: it names the secret to fix", /MPESA_CALLBACK_URL/.test(bad));
+    check("callback: it does not claim payments are on", !/STK prompts are on/.test(bad));
+
+    /* an older deployment that does not report the address at all still renders */
+    w.eval(`PF_PAY.cfg = { configured: true, mode: "sandbox", shortcode_tail: "4379" };`);
+    const plain = String(w.eval("adMoney()"));
+    check("callback: an old config still draws the card", /STK prompts are on/.test(plain.replace(/<[^>]+>/g, " ")));
+    check("callback: and invents no address", !/mpesa-callback\//.test(plain));
+  }
+
   /* ---------- payments: an empty ledger says so, and stays read-only ---------- */
   {
     const { w } = await load("admin/payments.html", ADMIN, SEED);

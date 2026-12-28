@@ -26,7 +26,12 @@ Deno.serve(async (req) => {
 
   const expected = env("MPESA_CALLBACK_TOKEN");
   if (expected) {
-    const got = new URL(req.url).searchParams.get("t") || "";
+    /* Two shapes, one secret. Daraja refuses a callback address with a query
+       string, so the STK function puts the token in the path; a project that
+       only ever sent ?t=… keeps working. */
+    const u = new URL(req.url);
+    const tail = u.pathname.split("/").filter(Boolean).pop() || "";
+    const got = u.searchParams.get("t") || (tail !== "mpesa-callback" ? decodeURIComponent(tail) : "");
     if (got !== expected) {
       /* 401 tells a prober the token matters; the body says nothing else */
       return json({ error: "Bad callback token" }, 401);

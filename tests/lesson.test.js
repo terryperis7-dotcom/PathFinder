@@ -49,7 +49,9 @@ function brief(extra) {
       my_name: "Wanjiku Muthoni",
       people_total: 2,
       fee_label: "KSh 500",
-      paid: false
+      /* v40: the room opens on payment, so the default fixture is a paid
+         lesson; the unpaid path has its own block below */
+      paid: true
     },
     extra || {}
   );
@@ -68,7 +70,7 @@ function page() {
 }
 
 const STUBS = `
-window.__calls = { fetch: [], publish: [], join: [], leave: 0, channels: [], sent: [], unsubscribed: 0 };
+window.__calls = { fetch: [], publish: [], join: [], leave: 0, channels: [], sent: [], unsubscribed: 0, tracked: 0 };
 
 function track(kind) {
   return {
@@ -155,7 +157,11 @@ window.supabase = {
           name: name, config: config, tracked: null, handler: null,
           on(_type, filter, fn) { if (filter && filter.event === "lesson") chan.handler = fn; return chan; },
           subscribe(cb) { window.__calls.channels.push(name); if (cb) cb("SUBSCRIBED"); return chan; },
-          track(meta) { chan.tracked = meta; return Promise.resolve(); },
+          track(meta) {
+            chan.tracked = meta;
+            window.__calls.tracked = (window.__calls.tracked || 0) + 1;
+            return Promise.resolve();
+          },
           untrack() { return Promise.resolve(); },
           send(msg) { window.__calls.sent.push(msg.payload); return Promise.resolve(); },
           presenceState() { return { 'demo-stu': [{ id: 'demo-stu', name: 'Wanjiku Muthoni', role: 'learner', hand: false }] }; }
@@ -462,6 +468,76 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     check("stranger: nothing throws on the way", errs.length === 0, errs.join(" | "));
   }
 
+  /* ---------- 2b. v40: the room opens on payment ----------
+     The learner pays PathFinder before the class; PathFinder pays the tutor at
+     the end of the week. The database refuses lesson_start() on an unpaid
+     booking, so the page must not open a room with a clock that never runs: the
+     brief already says whether the money is in, and the answer arrives before a
+     camera or a token is touched. */
+  {
+    const { w, errs } = await open({ brief: brief({ paid: false }) });
+    check(
+      "unpaid: the learner is told to pay, not to join",
+      /not paid for yet/i.test(text(w, "#stateTitle")),
+      text(w, "#stateTitle")
+    );
+    check(
+      "unpaid: it says who holds the money",
+      /PathFinder takes the payment|pays your tutor at the end of the week/i.test(text(w, "#stateText")),
+      text(w, "#stateText")
+    );
+    check(
+      "unpaid: the way out is the payment, not the phone",
+      /Pay KSh 500/.test(text(w, "#stateText") + " " + (w.document.querySelector("#stateExtra") || {}).textContent),
+      text(w, "#stateExtra")
+    );
+    check("unpaid: no camera is opened", w.__tracks.length === 0, String(w.__tracks.length));
+    check("unpaid: no token is minted", fetches(w, "agora-token").length === 0);
+    check("unpaid: no channel is joined", calls(w, "channels").length === 0);
+    check("unpaid: the clock is not started", fetches(w, "lesson_start").length === 0);
+    check("unpaid: nothing throws on the way", errs.length === 0, errs.join(" | "));
+
+    /* the tutor cannot open it either: there is nothing on their side to chase */
+    const t = await open({
+      session: TUTOR,
+      brief: brief({ role: "tutor", my_id: "demo-tut", my_name: "Brian Otieno", paid: false })
+    });
+    check(
+      "unpaid tutor: waiting for the learner, in those words",
+      /Waiting for the learner to pay/i.test(text(t.w, "#stateTitle")),
+      text(t.w, "#stateTitle")
+    );
+    check(
+      "unpaid tutor: they are paid by the admin, not by the learner's phone",
+      /paid by the admin at the end of the week/i.test(text(t.w, "#stateText")),
+      text(t.w, "#stateText")
+    );
+    check("unpaid tutor: the room does not open", calls(t.w, "channels").length === 0);
+  }
+
+  /* a database that still refuses the clock is not allowed to look like a room */
+  {
+    const { w } = await open({ brief: brief({ paid: true }) });
+    /* the page believes the brief; the server disagrees. The refusal must land on
+       the same card, not in a console nobody reads. */
+    w.eval(`
+      window.apiStart = function () {
+        var e = new Error("This lesson has not been paid for yet. The learner pays before the room opens.");
+        e.code = "unpaid";
+        return Promise.reject(e);
+      };
+    `);
+    w.eval("lessonJoin()");
+    await new Promise((r) => setTimeout(r, 500));
+    check(
+      "refused clock: the unpaid card is what the person sees",
+      /not paid for yet/i.test(text(w, "#stateTitle")),
+      text(w, "#stateTitle")
+    );
+    check("refused clock: the room is not marked joined", w.eval("LSN.joined") === false, String(w.eval("LSN.joined")));
+    check("refused clock: no channel is left open", w.eval("Boolean(Room.channel)") === false);
+  }
+
   /* ---------- 3. the lobby, as a learner ---------- */
   {
     const { w, errs } = await open({ brief: brief() });
@@ -514,6 +590,105 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     check("no media: no tracks were published", calls(w, "publish").length === 0);
     check("no media: the room is still joined", calls(w, "join").length === 1);
     check("no media: no page error", errs.length === 0, errs.join(" | "));
+  }
+
+  /* ---------- 5c. two people in a call ----------
+     What a person asked for after a real lesson: in the ordinary call you could
+     not tell whether both of you were on screen, and on the full whiteboard the
+     other person's video sat on top of the drawing. Both are pinned here, in a
+     live room, with somebody else publishing a camera. */
+  {
+    const { w, errs } = await open({});
+    click(w, $(w, "#joinBtn"));
+    await settle(w, 320);
+    const mainBox = $(w, "#mainVideoBox");
+    const tileBox = $(w, "#tileBox");
+    const rail = $(w, "#railVideo");
+    const canvas = $(w, "#liveCanvas");
+    const live = $(w, "#liveScreen");
+
+    /* the other person turns their camera on */
+    const play = { called: 0 };
+    const remote = {
+      uid: 7777,
+      videoTrack: {
+        play() {
+          play.called += 1;
+        },
+        stop() {},
+        enabled: true
+      }
+    };
+    check("two people: the room has a client", Boolean(w.__client), "no Agora client");
+    if (w.__client && w.__client.handlers["user-published"]) {
+      w.__client.handlers["user-published"](remote, "video");
+      await settle(w, 250);
+    }
+    check("two people: their picture is played on the stage", play.called > 0, String(play.called));
+    const mainVideo = $(w, "#mainVideo");
+    check(
+      "two people: and the stage is showing, not hidden",
+      mainVideo.style.visibility === "visible",
+      String(mainVideo.style.visibility)
+    );
+    const selfTile = tileBox.querySelector('.lsn-tile[data-key="self"]');
+    check("two people: your own camera is a tile beside them", Boolean(selfTile), "no self tile");
+    check(
+      "two people: the tile carries your name, not theirs",
+      Boolean(selfTile) && /Wanjiku|you/i.test(selfTile.textContent || ""),
+      selfTile ? selfTile.textContent : "no tile"
+    );
+
+    /* full whiteboard: the faces leave the stage for the rail */
+    live.classList.add("is-panel");
+    click(w, $(w, '#viewSwitch [data-view="board"]'));
+    await settle(w, 250);
+    check(
+      "whiteboard: both faces move under the messages",
+      mainBox.parentNode === rail && tileBox.parentNode === rail,
+      mainBox.parentNode ? mainBox.parentNode.id : "nowhere"
+    );
+    check("whiteboard: the rail is showing them", rail.hidden === false);
+    check(
+      "whiteboard: the stage has no video left on it",
+      !canvas.querySelector("#mainVideoBox") && !canvas.querySelector("#tileBox")
+    );
+    check(
+      "whiteboard: their picture is still played, not blanked",
+      play.called > 0 && $(w, "#mainVideo").style.visibility === "visible",
+      String($(w, "#mainVideo").style.visibility)
+    );
+    /* the board is the thing being drawn on, so it is the thing that must be free */
+    const boardWrap = canvas.querySelector(".lsn-board-wrap");
+    check("whiteboard: the board still owns the stage", Boolean(boardWrap) && boardWrap.parentNode === canvas);
+
+    /* the Notes tab has no rail slot, so the faces go back to the picture
+       rather than disappearing with a hidden pane */
+    click(w, $(w, "#tabNotes"));
+    await settle(w, 250);
+    check(
+      "whiteboard, Notes tab: the faces return to the picture",
+      mainBox.parentNode === canvas && tileBox.parentNode === canvas,
+      mainBox.parentNode ? mainBox.parentNode.id : "nowhere"
+    );
+    check("whiteboard, Notes tab: nothing is hidden behind a closed pane", rail.hidden === true);
+    click(w, $(w, "#tabChat"));
+    await settle(w, 250);
+    check(
+      "whiteboard, back on Chat: the faces are under the messages again",
+      mainBox.parentNode === rail && rail.hidden === false,
+      mainBox.parentNode ? mainBox.parentNode.id : "nowhere"
+    );
+
+    /* back to the call */
+    click(w, $(w, '#viewSwitch [data-view="split"]'));
+    await settle(w, 200);
+    check(
+      "call: both faces come back to the stage",
+      mainBox.parentNode === canvas && tileBox.parentNode === canvas
+    );
+    check("call: and both are still yours to see", Boolean(tileBox.querySelector('.lsn-tile[data-key="self"]')));
+    check("two people: no page error on the way", errs.length === 0, errs.join(" | "));
   }
 
   /* ---------- 6. joining ---------- */
@@ -614,6 +789,159 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
       "chat: and broadcast to the other person",
       calls(w, "sent").some((p) => p && p.t === "chat")
     );
+  }
+
+  /* ---------- 7b. a message the server refused, said honestly ----------
+     "It did not reach the server" was true and useless: a token that expired an
+     hour into the lesson, a rule the message broke, and a dead connection all
+     produced that one sentence, and none of them let the person carry on. Two
+     things are pinned here — the token is renewed and the message goes, and a
+     refusal is repeated in the server's own words with the row marked. */
+  {
+    const { w } = await open({ session: Object.assign({}, STUDENT, { refresh: "ref-1" }) });
+    click(w, $(w, "#joinBtn"));
+    await settle(w, 260);
+
+    const behind = w.fetch;
+    const seen = [];
+    let first = true;
+    w.fetch = (url, opts) => {
+      const u = String(url);
+      const auth = (opts && opts.headers && (opts.headers.Authorization || opts.headers.authorization)) || "";
+      seen.push({ url: u, auth: auth });
+      if (u.indexOf("/rpc/lesson_chat") >= 0 && first) {
+        first = false;
+        return Promise.resolve(w.__reply(u, { message: "JWT expired", code: "PGRST301" }, 401));
+      }
+      if (u.indexOf("/auth/v1/token") >= 0) {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: () => Promise.resolve({ access_token: "jwt-new", refresh_token: "ref-2" })
+        });
+      }
+      return behind(url, opts);
+    };
+
+    const input = $(w, "#chatInput");
+    input.value = "Are we doing fractions today?";
+    input.dispatchEvent(new w.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    await settle(w, 250);
+
+    const chats = seen.filter((r) => r.url.indexOf("/rpc/lesson_chat") >= 0);
+    check("chat: an expired token is noticed, not just reported", chats.length === 2, String(chats.length));
+    check("chat: the second try carries a fresh token", /^Bearer jwt-new$/.test(chats[1] ? chats[1].auth : ""), chats[1] ? chats[1].auth : "no second try");
+    check(
+      "chat: the message is on the screen and not marked unsent",
+      !$(w, "#chatList .lsn-msg.is-unsent"),
+      "an unsent mark is on a message that arrived"
+    );
+    check(
+      "chat: the renewed session is kept for the next call",
+      /jwt-new/.test(w.localStorage.getItem("pf-session-v1") || ""),
+      w.localStorage.getItem("pf-session-v1")
+    );
+  }
+
+  {
+    /* the message breaks a rule: the server's sentence is the one shown */
+    const { w } = await open();
+    click(w, $(w, "#joinBtn"));
+    await settle(w, 260);
+    const behind = w.fetch;
+    w.fetch = (url, opts) => {
+      const u = String(url);
+      if (u.indexOf("/rpc/lesson_chat") >= 0) {
+        return Promise.resolve(
+          w.__reply(u, { message: "That message was not sent: it looks like it shares a phone number" }, 400)
+        );
+      }
+      return behind(url, opts);
+    };
+    const input = $(w, "#chatInput");
+    input.value = "call me on 0712345678";
+    input.dispatchEvent(new w.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    await settle(w, 250);
+    check(
+      "chat: the refusal repeats the server's reason",
+      /shares a phone number/i.test(text(w, "#toasts")),
+      text(w, "#toasts")
+    );
+    const row = $(w, "#chatList .lsn-msg.is-unsent");
+    check("chat: and the row says it is not saved", Boolean(row), "no unsent row");
+    check(
+      "chat: the words are still readable on screen",
+      /0712345678/.test(text(w, "#chatList")),
+      text(w, "#chatList")
+    );
+    check(
+      "chat: the row says so in words, not only in colour",
+      /not saved/i.test(row ? row.textContent : ""),
+      row ? row.textContent : "no row"
+    );
+    /* the next message is not blocked by the failed one */
+    const again = $(w, "#chatInput");
+    again.value = "sorry, let me try again";
+    again.dispatchEvent(new w.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    await settle(w, 250);
+    check(
+      "chat: a refused message does not lock the box for the next one",
+      $(w, "#chatList").children.length >= 2,
+      String($(w, "#chatList").children.length)
+    );
+  }
+
+  /* ---------- 7c. one person is one row in the People list ----------
+     Seen in a real lesson: three rows of "Emmanuel Mwangi (you)", one of them
+     marked hand raised, and a header that read "4 of 4" for two people. Presence
+     keeps every state a client ever tracked for a key, so reading it literally
+     paints one person several times. */
+  {
+    const { w } = await open();
+    click(w, $(w, "#joinBtn"));
+    await settle(w, 280);
+    check("people: the room joined a channel", Boolean(w.__channel), "no channel");
+
+    /* the shape presence really holds after a join, a hand and a reconnect */
+    if (w.__channel) {
+      w.__channel.presenceState = () => ({
+        "demo-stu": [
+          { id: "demo-stu", name: "Emmanuel Mwangi", role: "tutor", hand: false, at: 1 },
+          { id: "demo-stu", name: "Emmanuel Mwangi", role: "tutor", hand: true, at: 2 },
+          { id: "demo-stu", name: "Emmanuel Mwangi", role: "tutor", hand: false, at: 3 }
+        ],
+        "t-1": [{ id: "t-1", name: "TREVOR", role: "learner", hand: false, at: 1 }]
+      });
+    }
+    w.eval("uiPeople(roomPeople())");
+    await settle(w, 80);
+
+    const rows = Array.from(w.document.querySelectorAll("#peopleList li"));
+    check("people: three states of one person is one row", rows.length === 2, String(rows.length));
+    check(
+      "people: the count is the number of people, not of presence states",
+      /2 of 2/.test(text(w, "#peoplePillText")),
+      text(w, "#peoplePillText")
+    );
+    const handRows = rows.filter((r) => /hand raised/i.test(r.textContent || ""));
+    check("people: a hand that was raised is still shown", handRows.length === 1, String(handRows.length));
+    check(
+      "people: and only once, on the person who raised it",
+      handRows.length === 1 && /Emmanuel/.test(handRows[0].textContent || ""),
+      handRows.length ? handRows[0].textContent : "none"
+    );
+
+    /* raising a hand twice in the same state must not add another presence copy */
+    const before = w.__calls.tracked;
+    w.eval("roomSetHand(true)");
+    w.eval("roomSetHand(true)");
+    check(
+      "people: the same hand state is not tracked twice",
+      w.__calls.tracked === before + 1,
+      String(w.__calls.tracked - before)
+    );
+    w.eval("roomSetHand(false)");
+    check("people: a changed hand state is tracked", w.__calls.tracked === before + 2, String(w.__calls.tracked - before));
   }
 
   /* ---------- 8. a reconnect does not duplicate anything ---------- */
@@ -1235,6 +1563,74 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
         (b) => (b.getAttribute("aria-label") || "").length > 2
       )
     );
+
+    /* ---- where the faces sit, and who can see whom ----
+       Two things a person asked for after a real lesson: in full whiteboard the
+       other person's video was a floating tile sitting on the corner of the
+       drawing, and in the ordinary call you could not tell whether both of you
+       were on screen. */
+    {
+      const mainBox = $(w, "#mainVideoBox");
+      const tileBox = $(w, "#tileBox");
+      const rail = $(w, "#railVideo");
+      const canvas = $(w, "#liveCanvas");
+
+      check("faces: there is a rail slot for the board view", Boolean(rail), "no #railVideo");
+
+      /* full whiteboard, panel open: the faces move under the messages */
+      live.classList.add("is-panel");
+      click(w, $(w, '#viewSwitch [data-view="board"]'));
+      await settle(w, 200);
+      check(
+        "whiteboard: the video leaves the stage",
+        mainBox.parentNode === rail && tileBox.parentNode === rail,
+        mainBox.parentNode ? mainBox.parentNode.id : "nowhere"
+      );
+      check("whiteboard: the rail slot is shown", rail.hidden === false);
+      check(
+        "whiteboard: and the board is not covered by a tile",
+        !canvas.querySelector("#mainVideoBox") && !canvas.querySelector("#tileBox"),
+        "a video box is still in the canvas"
+      );
+      check(
+        "whiteboard: both boxes are marked as rail boxes",
+        mainBox.classList.contains("is-rail") && tileBox.classList.contains("is-rail")
+      );
+
+      /* back to the call: the picture returns to the stage, in order */
+      click(w, $(w, '#viewSwitch [data-view="split"]'));
+      await settle(w, 200);
+      check(
+        "call: the video comes back to the stage",
+        mainBox.parentNode === canvas && tileBox.parentNode === canvas,
+        mainBox.parentNode ? mainBox.parentNode.id : "nowhere"
+      );
+      check("call: and the rail slot is empty again", rail.hidden === true);
+      const kids = Array.from(canvas.children).map((el) => el.id || el.className);
+      check(
+        "call: the video sits before the board, not over it",
+        kids.indexOf("mainVideoBox") >= 0 &&
+          kids.indexOf("mainVideoBox") < kids.findIndex((k) => String(k).indexOf("lsn-board-wrap") >= 0),
+        kids.join(" | ")
+      );
+      check(
+        "call: the rail marking is taken off again",
+        !mainBox.classList.contains("is-rail") && !tileBox.classList.contains("is-rail")
+      );
+
+      /* a closed panel has no rail to put faces in, so they stay on the picture */
+      live.classList.remove("is-panel");
+      click(w, $(w, '#viewSwitch [data-view="board"]'));
+      await settle(w, 200);
+      check(
+        "whiteboard with the panel closed: the faces stay on the picture",
+        mainBox.parentNode === canvas && rail.hidden === true,
+        mainBox.parentNode ? mainBox.parentNode.id : "nowhere"
+      );
+      live.classList.add("is-panel");
+      click(w, $(w, '#viewSwitch [data-view="split"]'));
+      await settle(w, 150);
+    }
 
     /* the invite link: copied, and it does not claim to have sent anything */
     const invite = $(w, "#inviteBtn");

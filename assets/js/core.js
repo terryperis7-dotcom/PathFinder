@@ -73,6 +73,12 @@ let S = Object.assign(
        One number, read through pfCommission(), so the tutor's page, the
        learner's quote, the M-Pesa amount and the admin's payouts agree. */
     commission: 0.1,
+    /* What is kept when a learner cancels and the money goes back: 0.15 = 15%
+       of the amount refunded. A different question from the commission and a
+       different number on purpose — the commission is taken from a lesson that
+       ran, this is taken from one that did not. Editable in the console, read
+       everywhere through pfRefundFee(). */
+    refundFee: 0.15,
     /* A tutor's own hourly rate, by tutor id: { t1: 600 }. Their edit wins over
        the shipped number, and pfApplyRates() writes it back into PF_TUTORS so
        every reader — list, profile, checkout, fee, M-Pesa amount — is the same. */
@@ -817,15 +823,61 @@ const findTutor = (id) => allTutors().find((t) => String(t.id) === String(id)) |
    Those used to sit in state and go nowhere: checkout read a fixed list baked
    into the sample record, so a tutor could publish ten hours and a learner would
    still see the same six slots. This is the one place both sides read. */
+/* A week, in the order a Kenyan timetable is read: Monday first. */
+const PF_WEEK = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+
+/* Where a band starts, as a number, so 8 AM sorts before 2 PM. The published
+   bands come from SCHED_BANDS, so the usual case is a lookup; the parse is for
+   anything typed or imported that is not one of the five. */
+function pfBandStart(band) {
+  const s = String(band || "").trim();
+  const known = typeof SCHED_BANDS !== "undefined" ? SCHED_BANDS.indexOf(s) : -1;
+  if (known >= 0) return known * 60;
+  const m = s.match(/(\d{1,2})(?::(\d{2}))?\s*([AaPp][Mm])?/);
+  if (!m) return 24 * 60 + 1;
+  let h = Number(m[1]);
+  const mins = Number(m[2] || 0);
+  const mer = (m[3] || (/pm/i.test(s) ? "PM" : "AM")).toUpperCase();
+  if (mer === "PM" && h < 12) h += 12;
+  if (mer === "AM" && h === 12) h = 0;
+  return h * 60 + mins;
+}
+
+/* One slot, one row: no duplicates, and the week reads Mon → Sun then morning →
+   evening. The grid used to hand slots back in the order they were clicked, so
+   a learner saw Sun, Fri, Tue, Wed, Thu, Mon, Sat and had to hunt for Monday. */
+function pfSlotOrder(slots) {
+  const seen = {};
+  const list = [];
+  (Array.isArray(slots) ? slots : []).forEach((slot) => {
+    if (!slot) return;
+    const d = String(slot.d || "").replace(/\.$/, "");
+    const t = String(slot.t || "");
+    const key = d + "|" + t;
+    if (seen[key]) return;
+    seen[key] = true;
+    list.push({ d, t, key: slot.key || key });
+  });
+  list.sort((a, b) => {
+    const da = PF_WEEK.indexOf(String(a.d).slice(0, 3).toLowerCase());
+    const db = PF_WEEK.indexOf(String(b.d).slice(0, 3).toLowerCase());
+    if (da !== db) return (da < 0 ? 99 : da) - (db < 0 ? 99 : db);
+    return pfBandStart(a.t) - pfBandStart(b.t);
+  });
+  return list;
+}
+
 function pfTutorSlots(t) {
   const published = (t && S.tutorSlots && S.tutorSlots[t.id]) || null;
   if (published && published.length) {
-    return published.map((k) => {
-      const [d, ...rest] = String(k).split("|");
-      return { d, t: rest.join("|"), key: k };
-    });
+    return pfSlotOrder(
+      published.map((k) => {
+        const [d, ...rest] = String(k).split("|");
+        return { d, t: rest.join("|"), key: String(k) };
+      })
+    );
   }
-  return (t && t.slots) || [];
+  return pfSlotOrder((t && t.slots) || []);
 }
 /* A tutor's name, whichever list holds them: a real deployment reads the
    directory (findTutor), a demo build reads the samples. Pages that print a
@@ -1110,6 +1162,48 @@ function pfSetCommission(fraction) {
 /* What a tutor keeps out of a given gross figure. */
 function pfTutorNet(gross) {
   return Math.max(0, Math.round(Number(gross) || 0) * (1 - pfCommission()));
+}
+
+/* ---------- the refund fee ----------
+   A learner may cancel, and a cancellation is a *partial* refund by design: the
+   tutor lost the slot, so the platform keeps a slice of what goes back. The
+   slice is a setting, not a constant, because it is the kind of number a
+   business changes between terms — 15% today, editable in the console.
+
+   It is deliberately NOT pfCommission(): the commission is the platform's cut
+   of a lesson that ran, this is the fee on money that goes back. Keeping one
+   number for both would make a change to one silently move the other, so the
+   two live apart and the console prints both. */
+const PF_REFUND_FEE_DEFAULT = 0.15;
+const PF_REFUND_FEE_MIN = 0;
+const PF_REFUND_FEE_MAX = 0.5;
+
+function pfRefundFee() {
+  const n = Number(S && S.refundFee);
+  if (!Number.isFinite(n) || n < 0) return PF_REFUND_FEE_DEFAULT;
+  return Math.min(PF_REFUND_FEE_MAX, Math.max(PF_REFUND_FEE_MIN, n));
+}
+/* 15, 12.5 … for a human to read */
+function pfRefundFeePct() {
+  return Math.round(pfRefundFee() * 1000) / 10;
+}
+function pfSetRefundFee(fraction) {
+  const n = Number(fraction);
+  if (!Number.isFinite(n) || n < 0) return pfRefundFee();
+  S.refundFee = Math.min(PF_REFUND_FEE_MAX, Math.max(PF_REFUND_FEE_MIN, n));
+  save();
+  return S.refundFee;
+}
+/* The arithmetic of one refund, in one place, so the learner's sheet, the
+   booking record and the console's refund list cannot disagree:
+     gross — what the learner actually paid
+     fee   — the platform's slice of that, at the fee in force
+     net   — what goes back to the learner                        */
+function pfRefundOf(gross) {
+  const paid = Math.max(0, Math.round(Number(gross) || 0));
+  const pct = pfRefundFeePct();
+  const fee = Math.round((paid * pct) / 100);
+  return { gross: paid, feePct: pct, fee: fee, net: Math.max(0, paid - fee) };
 }
 
 /* A tutor's published hourly rate. Their own edit wins; otherwise the rate they

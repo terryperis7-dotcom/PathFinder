@@ -532,7 +532,16 @@ function sessCardHTML(b) {
       : st === "running" || st === "overtime"
         ? `<a class="btn btn-dark btn-sm" href="${call}">${ic("i-video", "sm")} Return to the call</a>`
         : st === "idle" && pfSessCanStart(b)
-          ? `<a class="btn btn-lime btn-sm" href="${call}">${ic("i-video", "sm")} Join the call</a>`
+          ? /* v40: the room opens on payment. Agreed but unpaid, the door is the
+               payment — the database refuses to start an unpaid lesson, so this
+               button would open a room with a clock that never runs. */
+            (typeof pfPayPaid === "function" ? pfPayPaid(b) : pfIsPaid(b))
+            ? `<a class="btn btn-lime btn-sm" href="${call}">${ic("i-video", "sm")} Join the call</a>`
+            : role === "student"
+              ? `<button class="btn btn-lime btn-sm" type="button" ${
+                  typeof pfPayMode === "function" && pfPayMode() !== "live" ? "data-pay-demo" : "data-pay-start"
+                }="${b.id}">${ic("i-coins", "sm")} Pay KES ${esc(typeof pfSessFee === "function" ? pfSessFee(b) : t.rate)}</button>`
+              : ""
           : "";
 
   return `<article class="sess-card" data-session="${b.id}">
@@ -598,8 +607,18 @@ function sessionGroups() {
     ["closed", "Closed", closed, "Declined or cancelled. Nothing is due."]
   ];
 }
+/* The learner's page is a calendar now (calendar.js); a tutor's page stays the
+   list below, because a tutor is looking at a queue of requests, not a diary.
+   One entry point either way: every repaint in the app calls this. */
 function renderMySessions() {
   const box = $("#sessionsBox");
+  if (!box) return;
+  const role = meRole();
+  if (role !== "tutor" && typeof pfCalendarRender === "function") return pfCalendarRender(box);
+  return renderMySessionsList(box);
+}
+function renderMySessionsList(box) {
+  box = box || $("#sessionsBox");
   if (!box) return;
   const role = meRole();
   const all = myBookings();
@@ -630,7 +649,7 @@ function renderMySessions() {
         <p class="small" style="max-width:420px;margin:0 auto 16px">${role === "tutor" ? "Accept a request and the call opens here." : "Ask a verified tutor for a session and it appears here, ready to join on the day."}</p>
         <button class="btn btn-lime" data-nav="${role === "tutor" ? "tutor-students" : "tutors"}">${role === "tutor" ? "See requests" : "Find a tutor"}</button></div>`
     }`;
-  wireSessionBox($("#sessionsBox"));
+  wireSessionBox(box);
   reveal();
 }
 
