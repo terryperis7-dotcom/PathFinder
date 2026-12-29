@@ -10,6 +10,7 @@ import {
 } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import {
   callbackAddress,
+  configured,
   humanState,
   maskMsisdn,
   missing,
@@ -264,29 +265,28 @@ Deno.test("the callback address is derived, checked, and named when refused", ()
   /* nothing configured: the project's own URL is enough */
   const derived = callbackAddress({ base: "", token: "", supabaseUrl: proj });
   assertEquals(derived.ok, true);
-  /* `pay-callback`, not `mpesa-callback`: Daraja's refusal names nothing, so the
-     address stops saying "mpesa" three times over. */
-  assertEquals(derived.url, proj + "/functions/v1/pay-callback");
+  /* one function, `pay`: Daraja's refusal names nothing, so the address it is
+     given says as little as possible. */
+  assertEquals(derived.url, proj + "/functions/v1/pay");
 
   /* the token rides in the path, because Daraja refuses a query string */
   const withToken = callbackAddress({
-    base: proj + "/functions/v1/pay-callback",
+    base: proj + "/functions/v1/pay",
     token: "abc123",
     supabaseUrl: proj,
   });
   assertEquals(withToken.ok, true);
-  assertEquals(withToken.url, proj + "/functions/v1/pay-callback/abc123");
+  assertEquals(withToken.url, proj + "/functions/v1/pay/abc123");
   assert(!withToken.url.includes("?"));
 
-  /* a project still pointing at the old function keeps the address it set: the
-     old function is still deployed, and a cut-over must not break a live payer. */
+  /* a project that still names an address keeps the address it set */
   const legacy = callbackAddress({
-    base: proj + "/functions/v1/mpesa-callback",
+    base: proj + "/functions/v1/pay",
     token: "",
     supabaseUrl: proj,
   });
   assertEquals(legacy.ok, true);
-  assertEquals(legacy.url, proj + "/functions/v1/mpesa-callback");
+  assertEquals(legacy.url, proj + "/functions/v1/pay");
 
   /* what Safaricom will not call, said in words */
   const noProject = callbackAddress({ base: "", token: "", supabaseUrl: "" });
@@ -294,35 +294,35 @@ Deno.test("the callback address is derived, checked, and named when refused", ()
   assert((noProject.why || "").includes("MPESA_CALLBACK_URL"));
 
   const plain = callbackAddress({
-    base: "http://abcdefgh.supabase.co/functions/v1/mpesa-callback",
+    base: "http://abcdefgh.supabase.co/functions/v1/pay",
   });
   assertEquals(plain.ok, false);
   assert((plain.why || "").includes("https"), plain.why);
 
   const local = callbackAddress({
-    base: "https://localhost:54321/functions/v1/mpesa-callback",
+    base: "https://localhost:54321/functions/v1/pay",
   });
   assertEquals(local.ok, false);
 
   const ip = callbackAddress({
-    base: "https://127.0.0.1/functions/v1/mpesa-callback",
+    base: "https://127.0.0.1/functions/v1/pay",
   });
   assertEquals(ip.ok, false);
   assert((ip.why || "").includes("cannot reach"), ip.why);
 
   const port = callbackAddress({
-    base: "https://abcdefgh.supabase.co:8443/functions/v1/mpesa-callback",
+    base: "https://abcdefgh.supabase.co:8443/functions/v1/pay",
   });
   assertEquals(port.ok, false);
 
   const query = callbackAddress({
-    base: "https://abcdefgh.supabase.co/functions/v1/mpesa-callback?t=x",
+    base: "https://abcdefgh.supabase.co/functions/v1/pay?t=x",
   });
   assertEquals(query.ok, false);
   assert((query.why || "").includes("query string"), query.why);
 
   const long = callbackAddress({
-    base: "https://abcdefgh.supabase.co/functions/v1/mpesa-callback",
+    base: "https://abcdefgh.supabase.co/functions/v1/pay",
     token: "x".repeat(300),
   });
   assertEquals(long.ok, false);
@@ -340,11 +340,14 @@ Deno.test("an unset callback URL is not a missing secret, a broken one is", () =
   Deno.env.delete("MPESA_CALLBACK_URL");
   Deno.env.set("SUPABASE_URL", "https://abcdefghijkl.supabase.co");
   assertEquals(missing(), []);
+  /* the whole point: with the secret deleted the deployment is still configured,
+     because the address is derived. This is the state the setup guide asks for. */
+  assertEquals(configured(), true);
 
   /* an address Safaricom will refuse is a fault worth naming */
   Deno.env.set(
     "MPESA_CALLBACK_URL",
-    "http://localhost:54321/functions/v1/mpesa-callback",
+    "http://localhost:54321/functions/v1/pay",
   );
   assertEquals(missing(), ["MPESA_CALLBACK_URL"]);
   Deno.env.delete("MPESA_CALLBACK_URL");
@@ -403,7 +406,7 @@ function stubEnv() {
   Deno.env.set("MPESA_PASSKEY", "pass789");
   Deno.env.set(
     "MPESA_CALLBACK_URL",
-    "https://example.supabase.co/functions/v1/mpesa-callback",
+    "https://example.supabase.co/functions/v1/pay",
   );
   reset2();
 }
@@ -436,7 +439,7 @@ Deno.test("the STK push is shaped exactly as Daraja expects", async () => {
       amount: 500,
       accountReference: "PF7",
       description: "PathFinder Physics",
-      callbackUrl: "https://example.supabase.co/functions/v1/mpesa-callback",
+      callbackUrl: "https://example.supabase.co/functions/v1/pay",
     },
     fake,
   );

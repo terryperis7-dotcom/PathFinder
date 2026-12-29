@@ -39,7 +39,7 @@ Nothing in this stack is the second kind.
 | Base database (`profiles`, `bookings`, `tutor_profiles`)                                                                                                                                                                                | **exists**            | REST answers `200 []`                                      |
 | Lesson-room migration (`lesson_messages`, `lesson_notes`, `lesson_boards`, `lesson_hands`, `lesson_role`, `lesson_brief`, `lesson_state`, `lesson_chat`, `lesson_notes_save`, `lesson_hand`, `lesson_board_save`, `lesson_board_clear`) | **never applied**     | every table and RPC answers `404`                          |
 | `agora-token` edge function                                                                                                                                                                                                             | **not deployed**      | `POST /functions/v1/agora-token` → `{"code":"NOT_FOUND"}`  |
-| `mpesa-config` and the rest of the `mpesa-*` functions                                                                                                                                                                                  | **not deployed**      | same `NOT_FOUND`                                           |
+| the `pay` function                                                                                                                                                                                  | **not deployed**      | same `NOT_FOUND`                                           |
 | Agora secrets (`AGORA_APP_ID`, `AGORA_APP_CERTIFICATE`)                                                                                                                                                                                 | **not set**           | the function that reads them does not exist yet            |
 
 **So: the real two-person video call does not work yet.** Three things are
@@ -62,10 +62,7 @@ supabase secrets set AGORA_APP_ID=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx \
 
 # 3. the functions (a saved secret that nothing reads does nothing)
 supabase functions deploy agora-token
-supabase functions deploy mpesa-stk
-supabase functions deploy mpesa-status
-supabase functions deploy mpesa-config
-supabase functions deploy mpesa-callback --no-verify-jwt
+supabase functions deploy pay
 
 # 4. the site
 vercel --prod

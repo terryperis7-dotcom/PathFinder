@@ -1277,7 +1277,7 @@ function adSignals() {
 /* ---------- money ----------
    One panel that answers the only two questions worth asking: can this deployment
    take money, and where is the record of what it took? The answer comes from the
-   mpesa-config function, so the console cannot claim a paybill it does not have. */
+   pay function, so the console cannot claim a paybill it does not have. */
 /* ---------- payments: money in from learners, money out to tutors ----------
    Two directions, one page:
      · in  — every settled lesson, with its M-Pesa code (read-only ledger)
@@ -2192,7 +2192,7 @@ function adMoney() {
         <div class="ac-mid"><b>Safaricom calls back to <span class="chip ${cb.ok ? "green" : "red"}" style="font-size:9.5px">${cb.ok ? "accepted shape" : "refused"}</span></b>
         <span>${cb.ok
           ? `The address the prompt result is posted to: <code>${esc(cb.url || "")}</code>`
-          : esc(cb.why || "") + " Set MPESA_CALLBACK_URL to https://&lt;your-project&gt;.supabase.co/functions/v1/mpesa-callback (no port, no query string), or clear it and let the project's own URL be used."}</span></div></div>`
+          : esc(cb.why || "") + " Delete the MPESA_CALLBACK_URL secret and the address is built from SUPABASE_URL as https://&lt;your-project&gt;.supabase.co/functions/v1/pay (https, no port, no query string)."}</span></div></div>`
     : "";
   return `<div class="ac-panel" style="margin-bottom:10px"><h3>M-Pesa</h3>
     <div class="ac-list">
@@ -2205,7 +2205,7 @@ function adMoney() {
       <div class="ac-li"><span class="ac-dot sky">${ic("i-file")}</span><div class="ac-mid"><b>Every attempt is kept</b>
         <span>pending → sent → success / failed / cancelled / timeout, with the receipt, in <code>payments</code>. Refunds are <b>not</b> automated: they are done in the M-Pesa portal and noted here by hand.</span></div></div>
     </div>
-    <p class="tiny muted" style="margin:8px 0 0">Setup, secret names and the sandbox test: <code>docs/MPESA.md</code>.</p>
+    <p class="tiny muted" style="margin:8px 0 0">One function, four secrets, one URL: <code>docs/MPESA.md</code>.</p>
   </div>`;
 }
 
@@ -2248,11 +2248,11 @@ function adDeploy() {
             ["Assign admin in the database", "update profiles set role='admin' where email=…"],
             [
               "Deploy the M-Pesa functions",
-              "supabase functions deploy mpesa-stk mpesa-status mpesa-config, and mpesa-callback with --no-verify-jwt."
+              "supabase functions deploy pay — one function, one URL, one deploy. config.toml answers the JWT question for it."
             ],
             [
               "Set the Daraja secrets",
-              "MPESA_ENV, CONSUMER_KEY, CONSUMER_SECRET, SHORTCODE, PASSKEY, CALLBACK_URL, CALLBACK_TOKEN — docs/MPESA.md lists each one."
+              "Four: MPESA_CONSUMER_KEY, MPESA_CONSUMER_SECRET, MPESA_SHORTCODE, MPESA_PASSKEY. Delete MPESA_CALLBACK_URL — the address is derived. docs/MPESA.md is the whole checklist."
             ]
           ]
             .map(

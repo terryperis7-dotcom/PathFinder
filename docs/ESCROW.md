@@ -147,12 +147,12 @@ amount always read from the server, `pf.system` set when the app moves a row its
 
 ### Edge functions (`supabase/functions/`)
 
-`mpesa-stk` currently asks for the amount of an _ended_ session. In escrow it asks for
+`pay` currently asks for the amount of an _ended_ session. In escrow it asks for
 the **quote** of a _confirmed_ one:
 
-- `mpesa-quote` (new, or a mode on `mpesa-stk`): rate × agreed minutes, rounded, plus a
+- a quote mode on `pay`: rate × agreed minutes, rounded, plus a
   stated tolerance. This is the number shown on the checkout screen.
-- `pay-callback` (was `mpesa-callback`): `ResultCode 0` → write `escrow='held'`, `held_at=now()`,
+- `pay`: `ResultCode 0` → write `escrow='held'`, `held_at=now()`,
   `release_at = slot_end + release_window`; announce "your slot is held" to both sides.
 - `mpesa-b2c` (new): pays the tutor from the working account; writes `payout_ref`,
   `released_at`, `commission_kes`; on failure keeps the money `held` and alerts admin —

@@ -310,7 +310,7 @@ extension, and the figure both people sign before any money moves. It runs after
 | `lesson_brief()` / `lesson_state()`      | replaced: they also carry `started_at`, `ends_at`, `extra_minutes`, `rate_kes`, `fee_kes` and the settlement              |
 | `bookings_lifecycle()`                   | replaced: one addition, `pf.quiet`, so the lesson room's two-step move does not send three notifications                  |
 
-The amount is never sent from the browser. `mpesa-stk` charges the pinned
+The amount is never sent from the browser. `pay` charges the pinned
 `fee_kes` when there is one, and `amountForSession()` prefers it over its own
 arithmetic — the signature, not the clock, is the last word.
 
@@ -348,7 +348,7 @@ Do these once, in this order:
 | **Authentication → URL configuration** | Site URL = your deployed origin. Redirect URLs: your deployed `https://…/reset.html` **and** `http://localhost:8000/reset.html` | the recovery link is built as `<origin>/reset.html`; a mismatch silently falls back to the Site URL                     |
 | **Authentication → Email templates**   | _Reset password_ switched on, pointing at `{{ .ConfirmationURL }}`                                                              | it is the only mail this build sends                                                                                    |
 | **Authentication → Providers → Email** | confirmation **off**                                                                                                            | deliberate: sign-up signs straight in; the reset link is the only mail this build sends                                 |
-| **Edge Functions**                     | deploy `mpesa-stk`, `mpesa-status`, `mpesa-config`, and `mpesa-callback` **with `--no-verify-jwt`**                             | Safaricom cannot present a Supabase JWT                                                                                 |
+| **Edge Functions**                     | deploy `pay` (one function; `config.toml` sets `verify_jwt = false`)                                                          | Safaricom cannot present a Supabase JWT                                                                                 |
 | **Edge Functions → Secrets**           | the seven `MPESA_*` values                                                                                                      | `docs/MPESA.md` §4; `supabase/secrets list` shows names only                                                            |
 | **Database → Realtime**                | leave off                                                                                                                       | nothing in this build subscribes; leaving it on only costs you                                                          |
 | **Storage**                            | nothing to create                                                                                                               | the paperclip records a name and size; **no upload exists**, so no bucket is needed and none should be made yet         |
@@ -359,7 +359,7 @@ Do these once, in this order:
 
 1. **SQL** — Option A or B above, then `notify pgrst, 'reload schema';`
 2. **Verify** — paste `supabase/verify.sql`; every row should say `ok`.
-3. **Functions** — deploy the four, `mpesa-callback` with `--no-verify-jwt`.
+3. **Functions** — `supabase functions deploy pay`. One function does the whole M-Pesa path.
 4. **Secrets** — `supabase secrets set --env-file supabase/.env.mpesa`.
 5. **App check** — Admin → Deployment centre: "M-Pesa ready" should be green, and
    the M-Pesa panel should say `sandbox` or `live`, not "not configured".

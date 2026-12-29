@@ -77,8 +77,17 @@ function load(page, session, st, answers, offline) {
           const u = String(url);
           w.__calls.push({ url: u, opts: init || {} });
           const fnName = (u.match(/functions\/v1\/([\w-]+)/) || [])[1];
+          /* One function does four jobs now, so a mock is chosen by what the
+             request asks for: "pay:health", "pay:status", "pay:stk". A plain
+             "pay" answers all three. */
+          let op = "stk";
+          try {
+            const sent = JSON.parse((init && init.body) || "{}");
+            op = sent.op || (sent.checkout_request_id && !sent.phone && !sent.booking_id ? "status" : "stk");
+          } catch (e) {}
           let body = {};
-          if (fnName && answers && answers[fnName]) body = answers[fnName];
+          if (fnName && answers && answers[fnName + ":" + op]) body = answers[fnName + ":" + op];
+          else if (fnName && answers && answers[fnName]) body = answers[fnName];
           else if (fnName) body = { error: "not configured in this test", code: "not_configured" };
           const ok = !(body && body.__status && body.__status >= 400);
           const status = (body && body.__status) || 200;
@@ -107,6 +116,16 @@ const txt = (n) => (n ? n.textContent.replace(/\s+/g, " ").trim() : "");
 const click = (w, el) => el && el.dispatchEvent(new w.MouseEvent("click", { bubbles: true }));
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const fnCalls = (w, name) => w.__calls.filter((c) => c.url.indexOf("/functions/v1/" + name) >= 0);
+/* one function, three jobs: these two say which job a call was */
+const opOf = (c) => {
+  try {
+    const b = JSON.parse((c.opts && c.opts.body) || "{}");
+    return b.op || (b.checkout_request_id && !b.booking_id && !b.phone ? "status" : "stk");
+  } catch (e) {
+    return "stk";
+  }
+};
+const callsOf = (w, op) => fnCalls(w, "pay").filter((c) => opOf(c) === op);
 const results = [];
 const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra || "" });
 
@@ -114,7 +133,7 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
   /* ---------- configured: the real button ---------- */
   {
     const { w, errs } = await load("student/sessions.html", STU, state(), {
-      "mpesa-config": { configured: true, mode: "sandbox", shortcode_tail: "4379" }
+      "pay:health": { configured: true, mode: "sandbox", shortcode_tail: "4379" }
     });
     await wait(300);
     check(
@@ -134,14 +153,14 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     await wait(120);
     check(
       "modal: a bad number is refused before any request",
-      /Safaricom number/.test(txt($(w, "#payErr"))) && fnCalls(w, "mpesa-stk").length === 0,
+      /Safaricom number/.test(txt($(w, "#payErr"))) && callsOf(w, "stk").length === 0,
       txt($(w, "#payErr"))
     );
 
     $(w, "#payPhone").value = "0712 345 678";
     click(w, $(w, "#payGo"));
     await wait(200);
-    const stk = fnCalls(w, "mpesa-stk")[0];
+    const stk = callsOf(w, "stk")[0];
     check("request: it goes to the stk function", Boolean(stk), stk ? stk.url : "no call");
     const sent = stk ? JSON.parse(stk.opts.body) : {};
     check(
@@ -169,14 +188,14 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
   /* ---------- the prompt is answered ---------- */
   {
     const { w } = await load("student/sessions.html", STU, state(), {
-      "mpesa-config": { configured: true, mode: "sandbox" },
-      "mpesa-stk": {
+      "pay:health": { configured: true, mode: "sandbox" },
+      "pay:stk": {
         checkout_request_id: "ws_CO_42",
         amount_kes: 500,
         masked: "2547•••678",
         message: "Check your phone"
       },
-      "mpesa-status": { status: "success", receipt: "NLJ7RT61SV", amount_kes: 500, message: "Paid." }
+      "pay:status": { status: "success", receipt: "NLJ7RT61SV", amount_kes: 500, message: "Paid." }
     });
     await wait(300);
     click(w, $(w, "[data-pay-start]"));
@@ -189,7 +208,7 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     check("status: the receipt is kept with it", /NLJ7RT61SV/.test(w.eval("(S.bookings[0]||{}).receipt || ''")));
     check(
       "status: it asks the status function, not the table",
-      fnCalls(w, "mpesa-status").length > 0 && w.__calls.every((c) => c.url.indexOf("/rest/v1/payments") < 0)
+      callsOf(w, "stk").length > 0 && w.__calls.every((c) => c.url.indexOf("/rest/v1/payments") < 0)
     );
     check("status: the polling stops once it is settled", w.eval("Object.keys(PF_PAY.timers).length === 0"));
   }
@@ -197,9 +216,9 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
   /* ---------- a cancelled prompt ---------- */
   {
     const { w } = await load("student/sessions.html", STU, state(), {
-      "mpesa-config": { configured: true, mode: "sandbox" },
-      "mpesa-stk": { checkout_request_id: "ws_CO_43", amount_kes: 500, masked: "2547•••678" },
-      "mpesa-status": {
+      "pay:health": { configured: true, mode: "sandbox" },
+      "pay:stk": { checkout_request_id: "ws_CO_43", amount_kes: 500, masked: "2547•••678" },
+      "pay:status": {
         status: "cancelled",
         receipt: null,
         message: "You cancelled the M-Pesa prompt. Nothing was charged — you can try again."
@@ -223,11 +242,11 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
      card says whose problem it is. */
   {
     const { w } = await load("student/sessions.html", STU, state(), {
-      "mpesa-config": { configured: true, mode: "sandbox" },
-      "mpesa-stk": {
+      "pay:health": { configured: true, mode: "sandbox" },
+      "pay:stk": {
         __status: 500,
         error:
-          'M-Pesa will not call a port, and MPESA_CALLBACK_URL is "https://abcdefgh.supabase.co:8443/functions/v1/pay-callback" with :8443 in it. Clear that secret and the address is built from SUPABASE_URL automatically.',
+          'M-Pesa will not call a port, and MPESA_CALLBACK_URL is "https://abcdefgh.supabase.co:8443/functions/v1/pay" with :8443 in it. Clear that secret and the address is built from SUPABASE_URL automatically.',
         code: "callback_url"
       }
     });
@@ -249,11 +268,39 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     check("callback: the button is offered again", Boolean($(w, "[data-pay-start]")));
   }
 
+  /* ---------- sandbox is called sandbox, on every screen ----------
+     The test card used to say "Live Daraja" whenever the deployment was
+     configured, which on Safaricom's sandbox reads as real money. It is a test
+     system: say so, and say what to do with it. */
+  {
+    const { w } = await load("student/checkout.html", STU, state(), {
+      "pay:health": { configured: true, mode: "sandbox", shortcode_tail: "4379" }
+    });
+    await wait(400);
+    const sand = w.eval('PF_PAY.cfg = {configured:true, mode:"sandbox"}; pfPayTestPanel()');
+    check("sandbox: the test card says which Safaricom this is", /Sandbox/.test(sand), sand.slice(0, 120));
+    check("sandbox: it does not call itself live", !/Live Daraja/.test(sand), sand.slice(0, 120));
+    check("sandbox: and it says no real money moves", /no real money moves/i.test(sand), sand.slice(0, 200));
+    check("sandbox: it says where the prompt is approved", /simulator/i.test(sand), sand.slice(0, 200));
+
+    const prod = w.eval('PF_PAY.cfg = {configured:true, mode:"production"}; pfPayTestPanel()');
+    check("production: the same card says live", /Live Daraja/.test(prod), prod.slice(0, 120));
+    check("production: and does not mention the sandbox", !/sandbox/i.test(prod), prod.slice(0, 160));
+
+    /* the pay sheet tells the truth about which system it is talking to */
+    const sheet = w.eval(
+      'PF_PAY.cfg = {configured:true, mode:"sandbox"}; pfPayModal(S.bookings[0]); ' +
+        '(document.querySelector("#modalBox")||{}).innerHTML || ""'
+    );
+    check("sandbox: the payment sheet says the sandbox moves no money", /sandbox/i.test(sheet) && /no real money/i.test(sheet), sheet.slice(0, 200));
+    w.eval('typeof closeModal === "function" && closeModal()');
+  }
+
   /* ---------- no attempt limit: a learner can keep trying ---------- */
   {
     const { w } = await load("student/sessions.html", STU, state(), {
-      "mpesa-config": { configured: true, mode: "sandbox" },
-      "mpesa-stk": { __status: 502, error: "The phone did not answer the prompt.", code: "daraja_error" }
+      "pay:health": { configured: true, mode: "sandbox" },
+      "pay:stk": { __status: 502, error: "The phone did not answer the prompt.", code: "daraja_error" }
     });
     await wait(300);
     let opened = 0;
@@ -273,7 +320,7 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
   /* ---------- not configured: the simulator, clearly labelled ---------- */
   {
     const { w } = await load("student/sessions.html", STU, state(), {
-      "mpesa-config": { configured: false, mode: "sandbox", missing: ["MPESA_PASSKEY"] }
+      "pay:health": { configured: false, mode: "sandbox", missing: ["MPESA_PASSKEY"] }
     });
     await wait(300);
     const card = txt($(w, "#sessionsBox"));
@@ -336,7 +383,7 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
       STU,
       state({ status: "Requested", startedAt: null, endedAt: null }),
       {
-        "mpesa-config": { configured: true, mode: "sandbox" }
+        "pay:health": { configured: true, mode: "sandbox" }
       }
     );
     await wait(300);
@@ -352,7 +399,7 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
   /* ---------- a declined session ---------- */
   {
     const { w } = await load("student/sessions.html", STU, state({ status: "Declined" }), {
-      "mpesa-config": { configured: true, mode: "sandbox" }
+      "pay:health": { configured: true, mode: "sandbox" }
     });
     await wait(300);
     check("declined: there is no payment line at all", !/Pay with M-Pesa/.test(txt($(w, "#sessionsBox"))));
@@ -375,7 +422,7 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
       ]
     };
     const { w } = await load("tutor/sessions.html", TUT, tutState, {
-      "mpesa-config": { configured: true, mode: "sandbox" }
+      "pay:health": { configured: true, mode: "sandbox" }
     });
     await wait(300);
     check("tutor: no pay button on their own session", !$(w, "[data-pay-start]"));
@@ -456,7 +503,7 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
      tutor at the end of the week. */
   {
     const { w, errs } = await load("student/sessions.html", STU, state({ startedAt: null, endedAt: null, status: "Confirmed" }), {
-      "mpesa-config": { configured: true, mode: "sandbox", shortcode_tail: "4379" }
+      "pay:health": { configured: true, mode: "sandbox", shortcode_tail: "4379" }
     });
     await wait(300);
     const box = txt($(w, "#sessionsBox"));
@@ -481,7 +528,7 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
 
     /* a lesson that ended before the money arrived still settles the old way */
     const e = await load("student/sessions.html", STU, state(), {
-      "mpesa-config": { configured: true, mode: "sandbox", shortcode_tail: "4379" }
+      "pay:health": { configured: true, mode: "sandbox", shortcode_tail: "4379" }
     });
     await wait(300);
     e.w.eval("markBookingPaid(42, 'QK70AFTER')");
@@ -491,7 +538,7 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
   /* ---------- v42: the sentence a learner reads when a prompt fails ---------- */
   {
     const { w } = await load("student/sessions.html", STU, state(), {
-      "mpesa-config": { configured: true, mode: "sandbox", shortcode_tail: "4379" }
+      "pay:health": { configured: true, mode: "sandbox", shortcode_tail: "4379" }
     });
     await wait(300);
     const why = (e) => w.eval(`pfPayWhy(${JSON.stringify(e)})`);
@@ -503,7 +550,7 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
 
     const configured = why({
       code: "callback_url",
-      message: 'M-Pesa will only call an https address, and MPESA_CALLBACK_URL is "http://abc.supabase.co/functions/v1/pay-callback".',
+      message: 'M-Pesa will only call an https address, and MPESA_CALLBACK_URL is "http://abc.supabase.co/functions/v1/pay".',
       status: 500
     });
     /* v43: the payer gets the address and the verdict, never the server's note */
@@ -511,7 +558,7 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     check("why: and keeps the setting name out of the payer's way", /MPESA_CALLBACK_URL|SUPABASE_URL/.test(configured) === false, configured);
 
     const gateway = why({ status: 502 });
-    check("why: a 502 with no body is a deploy problem, said plainly", /502/.test(gateway) && /mpesa-stk/.test(gateway), gateway);
+    check("why: a 502 with no body is a deploy problem, said plainly", /502/.test(gateway) && /deploy pay/.test(gateway), gateway);
 
     const off = why({ code: "not_configured" });
     check("why: an unconfigured deployment says so instead of blaming the learner", /not switched on/i.test(off), off);

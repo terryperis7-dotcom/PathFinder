@@ -125,8 +125,7 @@ Bugs found *by* the walkthrough and fixed in the same pass:
    clock, the tiles, the settings and the 16:9 shape are all in place, but a
    call needs four things that are not in this repository: the migrations
    pushed to your Supabase project, the Agora app ID and its app certificate
-   set as secrets, `agora-token` (and `mpesa-stk`, `mpesa-status`,
-   `mpesa-config`) deployed, and the site served over https. Until then it
+   set as secrets, `agora-token` and `pay` deployed, and the site served over https. Until then it
    cannot be called working, and I will not pretend otherwise.
 2. **Run the new SQL** — `20261119090800_session_refunds.sql`, alone, after
    `090700_admin_roles.sql`. It adds `Refund requested` / `Refunded`, the 72-hour

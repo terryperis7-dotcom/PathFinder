@@ -5,8 +5,8 @@
    here against the number the network hands it: when they differ, the device is
    running old JavaScript against new HTML — which is exactly the failure that
    looks like "the buttons are dead and the page will not scroll". */
-const PF_BUILD = "43";
-const PF_BUILD_NOTE = "a tutor's own conversations, own face, and a callback named pay-callback";
+const PF_BUILD = "45";
+const PF_BUILD_NOTE = "one payment function, one URL, four secrets";
 /* ---------- DOM shortcuts ---------- */
 const $ = (s, r = document) => r.querySelector(s),
   $$ = (s, r = document) => [...r.querySelectorAll(s)];

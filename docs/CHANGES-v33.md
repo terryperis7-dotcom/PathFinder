@@ -72,7 +72,7 @@ The required-subject honesty line stays.
 (`pfSubjectCardHTML`), the stage is taken from sign-up (`doSignUp` now stores it),
 the quiz no longer asks for it again, and the profile editor owns both afterwards.
 
-**Demo M-Pesa can be tested without a session.** `mpesa-stk` accepts
+**Demo M-Pesa can be tested without a session.** the payment function accepts
 `{ test: true }` and sends a fixed KES 1 prompt, recording it as a payment with no
 booking — it can never mark a session paid. In demo mode the whole round trip is
 simulated and labelled "simulated". The panel for it sits on the checkout page.

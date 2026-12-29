@@ -12,7 +12,7 @@
  *   MPESA_CONSUMER_SECRET  Daraja app secret
  *   MPESA_SHORTCODE        paybill / till (sandbox: 174379)
  *   MPESA_PASSKEY          the STK passkey for that shortcode
- *   MPESA_CALLBACK_URL     https://<project>.supabase.co/functions/v1/mpesa-callback
+ *   MPESA_CALLBACK_URL     https://<project>.supabase.co/functions/v1/pay  (optional)
  *   MPESA_CALLBACK_TOKEN   a random string added to the callback URL (?t=…)
  *   MPESA_TRANSACTION_TYPE PayBill (default) | TillNumber
  */
@@ -58,14 +58,20 @@ export function baseUrl(m: Env = mode()): string {
   return m === "production" ? "https://api.safaricom.co.ke" : "https://sandbox.safaricom.co.ke";
 }
 
-/** True when every secret the STK push needs is present. Never returns them. */
+/** True when every secret the STK push needs is present. Never returns them.
+ *
+ * The last check is on the *address*, not on the secret that may have set it.
+ * It used to be `env("MPESA_CALLBACK_URL")`, which made the documented setup —
+ * "delete MPESA_CALLBACK_URL and the address is derived from SUPABASE_URL" —
+ * report the deployment as unconfigured, so a learner who had done everything
+ * right was told M-Pesa was switched off. A derived address is configured. */
 export function configured(): boolean {
   return Boolean(
     env("MPESA_CONSUMER_KEY") &&
       env("MPESA_CONSUMER_SECRET") &&
       env("MPESA_SHORTCODE") &&
       env("MPESA_PASSKEY") &&
-      env("MPESA_CALLBACK_URL"),
+      callbackAddress().ok,
   );
 }
 
@@ -128,13 +134,11 @@ export interface CallbackAddress {
   why?: string;
 }
 
-/* The function Safaricom is told to call. It is `pay-callback` because Daraja's
-   refusal — "Bad Request - Invalid CallBackURL" — gives nobody a way to tell a
-   real fault from a word it does not like in the path, and `mpesa` appears in
-   this address three times otherwise. `mpesa-callback` is still deployed and
-   still accepts these calls, so a project whose secret names the old function
-   keeps working; only the derived default moved. */
-const CALLBACK_PATH = "/functions/v1/pay-callback";
+/* The address Safaricom is told to call: the one function, `pay`.
+   It says nothing about M-Pesa on purpose — Daraja answers an address it dislikes
+   with the same eleven words for every cause, so the only part of the URL we
+   control is kept as plain as it can be. */
+const CALLBACK_PATH = "/functions/v1/pay";
 const CALLBACK_MAX = 255; /* Daraja's own limit; the token is 32 chars */
 
 /** true for a host Safaricom could never reach (localhost, a bare IP, no dot) */
@@ -189,7 +193,7 @@ export function callbackAddress(opts: {
     return {
       ok: false,
       url: base,
-      why: `M-Pesa will only call an https address, and MPESA_CALLBACK_URL is "${base}". Clear that secret and the address is https://<your-project>.supabase.co/functions/v1/pay-callback automatically.`,
+      why: `M-Pesa will only call an https address, and MPESA_CALLBACK_URL is "${base}". Clear that secret and the address is https://<your-project>.supabase.co/functions/v1/pay automatically.`,
     };
   }
   if (u.port && u.port !== "443") {
@@ -357,7 +361,7 @@ export async function stkPush(req: StkRequest, fetchImpl: typeof fetch = fetch):
     if (/callback/i.test(said)) {
       throw new Error(
         `${said} — this project sent ${req.callbackUrl || "(an empty address)"}. ` +
-          "Set MPESA_CALLBACK_URL to https://<your-project>.supabase.co/functions/v1/mpesa-callback: " +
+          "Fix MPESA_CALLBACK_URL, or delete it so the address is https://<your-project>.supabase.co/functions/v1/pay: " +
           "https only, a public host, no port, no query string.",
       );
     }

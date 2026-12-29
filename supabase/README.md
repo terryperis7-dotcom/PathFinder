@@ -225,7 +225,6 @@ function holding the service key. Setup, the seven secret names and the sandbox
 walkthrough are in **`docs/MPESA.md`** — start there rather than here.
 
 ```bash
-supabase functions deploy mpesa-stk mpesa-status mpesa-config
-supabase functions deploy mpesa-callback --no-verify-jwt   # Safaricom cannot send a JWT
+supabase functions deploy pay    # the whole M-Pesa path; config.toml sets verify_jwt=false
 npm run test:functions                                      # the money rules, without a phone
 ```

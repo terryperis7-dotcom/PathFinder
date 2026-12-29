@@ -65,6 +65,14 @@ function pfPayMode() {
   if (!cfg) return "asking";
   return cfg.configured ? "live" : "demo";
 }
+/* Safaricom's test system or the real one. The two behave the same and charge
+   differently, and a screen that says "live" on a sandbox is a screen that makes
+   somebody nervous about a shilling that does not exist. `sandbox` is the answer
+   whenever anything is unclear: it is the safe assumption to show. */
+function pfPayEnv() {
+  const cfg = PF_PAY.cfg;
+  return cfg && cfg.mode === "production" ? "production" : "sandbox";
+}
 /* the demo receipt: unmistakable, and useless anywhere else */
 function pfPayReceipt() {
   return (
@@ -104,7 +112,7 @@ async function pfPayConfig(force) {
   if (!sb.enabled()) return { configured: false, mode: "demo" };
   if (!force && PF_PAY.cfg && Date.now() - PF_PAY.cfgAt < 60000) return PF_PAY.cfg;
   try {
-    const cfg = await sb.fn("mpesa-config", {});
+    const cfg = await sb.fn("pay", { op: "health" });
     PF_PAY.cfg = cfg && typeof cfg.configured === "boolean" ? cfg : { configured: false, mode: "unknown" };
   } catch (e) {
     PF_PAY.cfg = { configured: false, mode: "unreachable" };
@@ -362,7 +370,9 @@ function pfPayTestPanel() {
   return `<section class="card" id="payTestCard">
     <div class="sec-head"><div><h3>Test the M-Pesa connection</h3>
       <p class="tiny muted">One shilling, no session attached. This is how you find out whether the prompt reaches a phone before trusting a real lesson payment.</p></div>
-      <span class="chip ${mode === "live" ? "green" : "amber"}">${mode === "live" ? "Live Daraja" : "Simulated"}</span></div>
+      <span class="chip ${mode === "live" && pfPayEnv() === "production" ? "green" : "amber"}">${
+        mode !== "live" ? "Simulated" : pfPayEnv() === "production" ? "Live Daraja" : "Sandbox"
+      }</span></div>
     <div class="paytest-row">
       <input class="input" id="payTestPhone" type="tel" inputmode="numeric" placeholder="0712 345 678" aria-label="Safaricom number" style="max-width:220px">
       <button class="btn btn-lime" id="payTestGo">${ic("i-send", "sm")} Send KES 1</button>
@@ -370,9 +380,11 @@ function pfPayTestPanel() {
     </div>
     <div id="payTestOut" class="paytest-out" role="status"></div>
     <p class="tiny muted" style="margin-top:8px">${ic("i-shield", "sm")} ${
-      mode === "live"
-        ? "The amount is fixed at KES 1 on the server; this button cannot ask for any other figure."
-        : "Nothing is sent anywhere in this build — the same screens and the same words, driven by a simulator. Deploy the mpesa-stk function and this button becomes a real prompt."
+      mode !== "live"
+        ? "Nothing is sent anywhere in this build — the same screens and the same words, driven by a simulator. Deploy the pay function and this button becomes a real prompt."
+        : pfPayEnv() === "sandbox"
+          ? "Safaricom's sandbox: no real money moves. The prompt does not ring a phone — approve it in the Daraja portal's simulator, and the callback comes back to this deployment exactly as it would in production. The amount is fixed at KES 1 on the server."
+          : "The amount is fixed at KES 1 on the server; this button cannot ask for any other figure."
     }</p>
   </section>`;
 }
@@ -407,7 +419,7 @@ async function pfPayTest() {
     return;
   }
   try {
-    const r = await sb.fn("mpesa-stk", { phone: msisdn, test: true });
+    const r = await sb.fn("pay", { phone: msisdn, test: true });
     S.payTest = { masked, state: "sent", at: Date.now(), mode: "live" };
     save();
     say("Sent. Check the phone for the M-Pesa prompt (KES 1).", false);
@@ -430,7 +442,7 @@ async function pfPayTest() {
 function pfPayWhy(e) {
   const code = (e && e.code) || "";
   const said = String((e && e.message) || "");
-  const deploy = "supabase functions deploy mpesa-config mpesa-stk pay-callback";
+  const deploy = "supabase functions deploy pay";
   if (code === "not_configured") {
     return "M-Pesa is not switched on for this deployment yet — the server has no Daraja keys. Nothing was charged.";
   }
@@ -473,7 +485,11 @@ function pfPayModal(b) {
   openModal(`<div style="display:flex;gap:12px;align-items:center;margin-bottom:8px">
       <span class="tile lime">${ic("i-coins", "lg")}</span>
       <div style="flex:1;min-width:0"><h3 style="font-size:18px">Pay ${esc(place)} with M-Pesa</h3>
-        <p class="tiny muted">Safaricom sends the prompt to the number below. The money goes to PathFinder, not to the tutor: the admin pays each tutor at the end of the week for the sessions they actually taught.</p></div>
+        <p class="tiny muted">${
+          pfPayEnv() === "sandbox" && pfPayMode() === "live"
+            ? "This deployment is on Safaricom's <b>sandbox</b>: no real money moves. Approve the prompt in the Daraja portal's simulator."
+            : "Safaricom sends the prompt to the number below."
+        } The money goes to PathFinder, not to the tutor: the admin pays each tutor at the end of the week for the sessions they actually taught.</p></div>
       <button class="modal-x" data-close>${ic("i-x")}</button></div>
     <label class="flab" for="payPhone">Safaricom number</label>
     <input class="input" id="payPhone" type="tel" inputmode="numeric" autocomplete="tel" placeholder="0712 345 678" />
@@ -551,7 +567,7 @@ async function pfPayStart(b, phoneRaw) {
   pfPaySet(bid, { status: "pending", message: "Asking Safaricom…", masked: pfPayMask(msisdn) });
   if (typeof renderMySessions === "function") renderMySessions();
   try {
-    const r = await sb.fn("mpesa-stk", { booking_id: bid, phone: msisdn });
+    const r = await sb.fn("pay", { booking_id: bid, phone: msisdn });
     pfPaySet(bid, {
       status: "sent",
       masked: r.masked || pfPayMask(msisdn),
@@ -583,7 +599,7 @@ function pfPayPoll(bid, checkoutId) {
   const tick = async () => {
     n++;
     try {
-      const r = await sb.fn("mpesa-status", { checkout_request_id: checkoutId });
+      const r = await sb.fn("pay", { op: "status", checkout_request_id: checkoutId });
       const st = r && r.status;
       if (st && st !== "pending" && st !== "sent") {
         clearInterval(PF_PAY.timers[k]);
@@ -694,7 +710,7 @@ function pfPayWire(root) {
       if (!row || !row.checkout) return toast("Nothing to check for this session", "i-info");
       btn.disabled = true;
       try {
-        const r = await sb.fn("mpesa-status", { checkout_request_id: row.checkout });
+        const r = await sb.fn("pay", { op: "status", checkout_request_id: row.checkout });
         pfPaySet(bid, { status: r.status, receipt: r.receipt || "", message: r.message || "" });
         if (r.status === "success") markBookingPaid(bid, r.receipt || "");
         toast(r.message || "Checked", r.status === "success" ? "i-check" : "i-info");

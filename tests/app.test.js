@@ -731,27 +731,63 @@ group("institution photographs");
   ok("and it offers the same fix as ?reset=1", /pfHardReset/.test(js));
 
   const core = fs.readFileSync(path.join(ROOT, "assets/js/core.js"), "utf8");
-  ok("core.js says which build it is", /const PF_BUILD = "43"/.test(core));
+  ok("core.js says which build it is", /const PF_BUILD = "45"/.test(core));
   ok("a build has a date-free name, so two builds never read the same", /const PF_BUILD_NOTE = /.test(core));
 }
 
-group("v43 — the callback has a name Safaricom cannot object to");
+group("v45 — one payment function, and no way to mismatch it with itself");
 
 {
-  /* ---- the function exists, and is the one the app points at ---- */
-  const fnPath = path.join(ROOT, "supabase/functions/pay-callback/index.ts");
-  ok("pay-callback exists", fs.existsSync(fnPath));
-  const fn = fs.existsSync(fnPath) ? fs.readFileSync(fnPath, "utf8") : "";
-  ok("pay-callback takes the token from ?t= when it is set", /MPESA_CALLBACK_TOKEN/.test(fn) && /searchParams\.get\("t"\)/.test(fn));
-  ok("pay-callback still accepts the token in the path", /tail !== SELF/.test(fn) || /pathname\.split/.test(fn));
-  ok("pay-callback matches on the checkout id", /checkout_request_id/.test(fn));
-  ok("pay-callback writes a receipt on success", /mpesa_receipt/.test(fn));
-  ok("pay-callback records why it failed", /result_desc/.test(fn));
-  ok("pay-callback ignores a payment that already succeeded", /status === "success"/.test(fn) && /neq\("status", "success"\)/.test(fn));
-  ok("pay-callback answers Daraja in Daraja's own envelope", /ResultCode: 0, ResultDesc: "Accepted"/.test(fn));
-  ok("pay-callback needs no Supabase JWT", !/Authorization/.test(fn));
+  /* ---- there is exactly one money function ---- */
+  const dirs = fs
+    .readdirSync(path.join(ROOT, "supabase/functions"), { withFileTypes: true })
+    .filter((d) => d.isDirectory() && !d.name.startsWith("_"))
+    .map((d) => d.name)
+    .sort();
+  ok("functions: only `pay` and the room's token function are deployed", JSON.stringify(dirs) === JSON.stringify(["agora-token", "pay"]), dirs.join(","));
+  ["mpesa-stk", "mpesa-config", "mpesa-status", "mpesa-callback", "pay-callback", "payment-callback"].forEach((gone) =>
+    ok("functions: " + gone + " is gone", !fs.existsSync(path.join(ROOT, "supabase/functions", gone)))
+  );
 
-  /* ---- and the platform is told not to demand one ---- */
+  const fn = fs.readFileSync(path.join(ROOT, "supabase/functions/pay/index.ts"), "utf8");
+
+  /* ---- the one function does all four jobs, under one URL ---- */
+  ok("pay: answers GET as the configuration report", /if \(req.method === "GET"\)/.test(fn) && /function health\(\)/.test(fn));
+  ok("pay: answers ?checkout= as the status question", /searchParams\.get\("checkout"\)/.test(fn));
+  ok("pay: recognises Safaricom by the shape of the body", /stkCallback/.test(fn));
+  ok("pay: starts a prompt", /async function start\(/.test(fn));
+  ok("pay: keeps the KES 1 test", /body\.test === true/.test(fn));
+
+  /* ---- the callback contract survives the merge ---- */
+  ok("pay: the token is checked when it is set", /MPESA_CALLBACK_TOKEN/.test(fn) && /searchParams\.get\("t"\)/.test(fn));
+  ok("pay: the token may also ride in the path", /tail !== SELF/.test(fn));
+  ok("pay: matches on the checkout id", /checkout_request_id/.test(fn));
+  ok("pay: writes a receipt on success", /mpesa_receipt/.test(fn));
+  ok("pay: records why it failed", /result_desc/.test(fn));
+  ok("pay: ignores a payment that already succeeded", /row\.status === "success"/.test(fn) && /neq\("status", "success"\)/.test(fn));
+  ok("pay: answers Daraja in Daraja's own envelope", /ResultCode: 0, ResultDesc: "Accepted"/.test(fn));
+  ok("pay: still refuses an amount that does not match", /Amount mismatch/.test(fn));
+  ok("pay: logs what Safaricom refused, without a secret", /console\.error\("pay: Safaricom refused the prompt"/.test(fn) && !/console\.error\([\s\S]{0,200}MPESA_(CONSUMER|PASSKEY|SHORTCODE)/.test(fn));
+  ok("pay: a crash answers in words, never a bare 502", /code: "crashed"/.test(fn));
+
+  /* ---- a person is still proved, on every path that is not Safaricom's ---- */
+  ok("pay: every human path asks who is asking", (fn.match(/await caller\(req\)/g) || []).length >= 1);
+  ok(
+    "pay: the callback path does not require a caller",
+    /stkCallback\)\s*\{\s*\n\s*return await callback/.test(fn),
+    fn.slice(fn.indexOf("envelope.Body.stkCallback"), fn.indexOf("envelope.Body.stkCallback") + 90)
+  );
+
+  /* ---- no price ever arrives from the browser ---- */
+  ok("pay: the amount comes from the stored rate", /amountForSession\(/.test(fn));
+  ok("pay: a request may not name its own amount", !/body\.amount/.test(fn));
+
+  /* ---- the single URL is what Safaricom is given ---- */
+  const daraja = fs.readFileSync(path.join(ROOT, "supabase/functions/_shared/daraja.ts"), "utf8");
+  ok("callback: the derived address is the one function", /CALLBACK_PATH = "\/functions\/v1\/pay"/.test(daraja));
+  ok("callback: and it says nothing about M-Pesa", !/functions\/v1\/mpesa/.test(daraja));
+
+  /* ---- the platform must not demand a JWT Safaricom cannot send ---- */
   const cfgPath = path.join(ROOT, "supabase/config.toml");
   ok("supabase/config.toml exists", fs.existsSync(cfgPath));
   const cfg = fs.existsSync(cfgPath) ? fs.readFileSync(cfgPath, "utf8") : "";
@@ -759,24 +795,38 @@ group("v43 — the callback has a name Safaricom cannot object to");
     const m = cfg.match(new RegExp("\\[functions\\." + name + "\\]([\\s\\S]*?)(?=\\[|$)"));
     return m ? m[1] : "";
   };
-  ok("config.toml lets Safaricom post to pay-callback", /verify_jwt\s*=\s*false/.test(block("pay-callback")), block("pay-callback").trim());
-  ok("config.toml keeps the old callback reachable during the cut-over", /verify_jwt\s*=\s*false/.test(block("mpesa-callback")));
-  ok("config.toml does not loosen mpesa-stk", !/verify_jwt\s*=\s*false/.test(block("mpesa-stk")));
+  ok("config.toml lets Safaricom post to pay", /verify_jwt\s*=\s*false/.test(block("pay")), block("pay").trim());
+  ok("config.toml names one function and no ghosts", !/\[functions\.(mpesa|payment|pay-)/.test(cfg), cfg.replace(/\s+/g, " ").slice(0, 160));
   ok("config.toml names the project the deploy targets", /wldyjursbrdfdhtcrorc/.test(cfg));
 
-  /* ---- the app now derives the new name ---- */
-  const daraja = fs.readFileSync(path.join(ROOT, "supabase/functions/_shared/daraja.ts"), "utf8");
-  ok("the derived callback address is pay-callback", /CALLBACK_PATH = "\/functions\/v1\/pay-callback"/.test(daraja));
-  ok("the old function is not deleted", fs.existsSync(path.join(ROOT, "supabase/functions/mpesa-callback/index.ts")));
+  /* ---- the bundled copy is what a hand-deploy would paste ---- */
+  {
+    const { bundle, NAMES } = require(path.join(ROOT, "tools/bundle_functions.js"));
+    ok("bundle: one copy, for one function", JSON.stringify(NAMES) === JSON.stringify(["pay"]));
+    const file = path.join(ROOT, "supabase/functions/_bundled/pay.ts");
+    ok("bundle: pay has a self-contained copy", fs.existsSync(file));
+    if (fs.existsSync(file)) {
+      const onDisk = fs.readFileSync(file, "utf8");
+      ok("bundle: it is in step with its source", onDisk === bundle("pay"), "run npm run build:functions");
+      ok("bundle: it carries no ../_shared import", !/^import[\s\S]*?\.\.\/_shared\//m.test(onDisk));
+      ok("bundle: it still speaks to Supabase", /esm\.sh\/@supabase\/supabase-js/.test(onDisk));
+    }
+  }
 
-  /* ---- the failure is logged where a person can read it ---- */
-  const stk = fs.readFileSync(path.join(ROOT, "supabase/functions/mpesa-stk/index.ts"), "utf8");
-  ok("mpesa-stk logs the refusal in words", /console\.error\("mpesa-stk: Safaricom refused the prompt"/.test(stk));
-  ok("mpesa-stk does not print a secret while it does", !/console\.error\([\s\S]{0,200}MPESA_(CONSUMER|PASSKEY|SHORTCODE)/.test(stk));
+  /* ---- deleting the callback secret cannot switch M-Pesa off ---- */
+  {
+    const conf = daraja.slice(daraja.indexOf("export function configured"));
+    const body = conf.slice(0, conf.indexOf("\n}"));
+    ok("configured(): the derived address counts as configured", /callbackAddress\(\)\.ok/.test(body), body.slice(0, 160));
+    ok("configured(): a deleted MPESA_CALLBACK_URL is not a missing secret", !/env\("MPESA_CALLBACK_URL"\)/.test(body));
+  }
 
-  /* ---- nothing about the money changed ---- */
-  ok("the amount is still the stored amount", /amount_kes/.test(stk));
-  ok("the callback still refuses an amount that does not match", /Amount mismatch/.test(fn));
+  /* ---- the client talks to that one function and nothing else ---- */
+  const client = fs.readFileSync(path.join(ROOT, "assets/js/mpesa.js"), "utf8");
+  const called = [...client.matchAll(/sb\.fn\("([^"]+)"/g)].map((m) => m[1]);
+  ok("client: every payment call goes to `pay`", called.length > 0 && called.every((n) => n === "pay"), called.join(","));
+  ok("client: the status question names its op", /op: "status"/.test(client));
+  ok("client: the deploy sentence names the one command", /supabase functions deploy pay/.test(client));
 }
 
 /* ============================================================ */

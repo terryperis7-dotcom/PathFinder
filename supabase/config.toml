@@ -1,22 +1,15 @@
-# Supabase CLI configuration for this project.
+# Supabase CLI configuration.
 #
-# `verify_jwt = false` on the two PUBLIC endpoints is the point of this file.
-# Safaricom calls these; it has no Supabase JWT and never will. With the platform
-# default (true) the request is refused at the edge before the function runs, and
-# Daraja's only explanation is "Bad Request - Invalid CallBackURL" — which says
-# nothing about a JWT. mpesa-stk keeps the default: only a signed-in browser may
-# ask for a prompt, and the function checks the caller itself as well.
+# The payment function is one endpoint that does four jobs — starting a prompt,
+# answering "has it gone through", reporting whether it is configured, and
+# receiving Safaricom's callback. Because Safaricom cannot present a Supabase JWT,
+# the platform must not ask for one; the function proves identity itself on every
+# path a person uses (`caller(req)`), and the callback is guarded by the checkout
+# id and the amount.
+#
+# This only takes effect at deploy time: change it, deploy again.
 
 project_id = "wldyjursbrdfdhtcrorc"
 
-[functions.pay-callback]
-verify_jwt = false
-
-[functions.mpesa-callback]
-verify_jwt = false
-
-[functions.mpesa-config]
-verify_jwt = false
-
-[functions.mpesa-status]
+[functions.pay]
 verify_jwt = false

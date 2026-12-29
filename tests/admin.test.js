@@ -980,16 +980,16 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
 
     /* a deployment that can take money: the address is named */
     w.eval(`PF_PAY.cfg = { configured: true, mode: "sandbox", shortcode_tail: "4379",
-      callback: { ok: true, url: "https://abcdefgh.supabase.co/functions/v1/mpesa-callback/QK70", why: null } };`);
+      callback: { ok: true, url: "https://abcdefgh.supabase.co/functions/v1/pay/QK70", why: null } };`);
     const good = String(w.eval("adMoney()"));
-    check("callback: a usable address is shown", /mpesa-callback\/QK70/.test(good), good.slice(0, 200));
+    check("callback: a usable address is shown", /functions\/v1\/pay\/QK70/.test(good), good.slice(0, 200));
     check("callback: and it is called accepted", /accepted shape/i.test(good), good.slice(0, 200));
     check("callback: payments read as on", /STK prompts are on/.test(good.replace(/<[^>]+>/g, " ")));
 
     /* a deployment that cannot: the rule that was broken, in words */
     w.eval(`PF_PAY.cfg = { configured: true, mode: "sandbox", shortcode_tail: "4379",
-      callback: { ok: false, url: "http://localhost:54321/functions/v1/mpesa-callback",
-        why: "M-Pesa will only call an https address, and MPESA_CALLBACK_URL is http://localhost:54321/functions/v1/mpesa-callback." } };`);
+      callback: { ok: false, url: "http://localhost:54321/functions/v1/pay",
+        why: "M-Pesa will only call an https address, and MPESA_CALLBACK_URL is http://localhost:54321/functions/v1/pay." } };`);
     const bad = String(w.eval("adMoney()"));
     check("callback: a refused address says so", /callback refused/i.test(bad), bad.slice(0, 200));
     check("callback: it quotes the reason", /only call an https address/i.test(bad), bad.slice(0, 240));
@@ -1001,7 +1001,7 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     w.eval(`PF_PAY.cfg = { configured: true, mode: "sandbox", shortcode_tail: "4379" };`);
     const plain = String(w.eval("adMoney()"));
     check("callback: an old config still draws the card", /STK prompts are on/.test(plain.replace(/<[^>]+>/g, " ")));
-    check("callback: and invents no address", !/mpesa-callback\//.test(plain));
+    check("callback: and invents no address", !/functions\/v1\/pay\//.test(plain));
   }
 
   /* ---------- payments: an empty ledger says so, and stays read-only ---------- */

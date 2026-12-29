@@ -26,6 +26,8 @@
     "test:mpesa": "node tests/mpesa.test.js",
     "test:session": "node tests/session.test.js",
     "test:functions": "deno test --allow-env supabase/functions/_shared/",
+    "build:functions": "node tools/bundle_functions.js",
+    "check:functions": "node tools/bundle_functions.js --check",
     "test:lesson": "node tests/lesson.test.js",
     "test:theme": "node tests/theme.test.js",
     "test:sw": "node tests/sw.test.js",

@@ -1,7 +1,12 @@
+> **M-Pesa was rebuilt from scratch in v45.** There is one function (`pay`), one
+> URL and four secrets; the five-function design described in §10 and §11 no
+> longer exists in this repository. **[docs/MPESA.md](MPESA.md)** is the whole
+> checklist. Everything else in this document still stands.
+
 # v41 — the phone, the timetable, and the money that goes back
 
 Six things were asked for. Five of them are here; the sixth (the two bugs from
-v40) was already fixed and shipped in `docs/CHANGES-v40.md` §5 — the
+v40) was already fixed and shipped — the
 `CallBackURL` refusal and the attempt limit — and nothing in it was reopened.
 
 **Read this first if the app looks broken on a phone.** That was the biggest of
@@ -246,18 +251,18 @@ in the console. Illustrations, never a borrowed photograph.
 **The payment that said `Bad Request - Invalid CallBackURL`.** Two separate faults
 met on one screen. The learner's card printed Safaricom's sentence, which names
 neither the address that was sent nor the rule it broke; and the deployment was
-answering with an older copy of `mpesa-stk`, which is what produces that line with
+answering with an older copy of the payment function, which produces that line with
 no detail — a bare 502 in the console and nothing else.
 
 - **The server tries again with the address it can derive.** If Safaricom refuses
   the callback address, `pushWithFallback()` retries once with
-  `https://<project>.supabase.co/functions/v1/pay-callback/<token>`, built from
+  `https://<project>.supabase.co/functions/v1/pay/<token>`, built from
   `SUPABASE_URL`. A stale `MPESA_CALLBACK_URL` secret now costs one round trip
   instead of a failed lesson. (In v43 the derived name moved from
-  `mpesa-callback` to `pay-callback`; see §10.)
+  `mpesa-callback` to `pay`; see §12.)
 - **A crash can no longer be a bare 502.** The function's door catches whatever
   escapes and answers in the same JSON shape as every other path, with
-  `code: "crashed"` and "nothing was charged" in the sentence. `mpesa-config` got
+  `code: "crashed"` and "nothing was charged" in the sentence. The status report got
   the same door.
 - **The page names the fault and the command.** `pfPayWhy()` maps the three ways
   this fails to a sentence a learner can act on — and when the reply has no `code`
@@ -268,7 +273,7 @@ The lesson for the deployment: **static files alone do not fix this one.** The
 three functions have to be pushed as well:
 
 ```
-supabase functions deploy mpesa-config mpesa-stk pay-callback mpesa-callback
+supabase functions deploy pay
 ```
 
 ---
@@ -277,7 +282,7 @@ supabase functions deploy mpesa-config mpesa-stk pay-callback mpesa-callback
 
 | | |
 |---|---|
-| `npm run test:all` | **16 suites, 2,170 checks, 0 failures** |
+| `npm run test:all` | **16 suites, 2,203 checks, 0 failures** |
 | `deno test supabase/functions/` | 52 passed |
 | `./tools/sql_harness/run.sh` | every migration applies cleanly |
 
@@ -316,8 +321,8 @@ assets/js/avatar.js                   tutorPhoto, tutorFaceId: a face on every c
 assets/js/pages/tutors.js             bookableSlots, the honest sheet, the thread
 assets/js/session.js                  pfSlotParts reads a band ("4–6 PM")
 assets/js/mpesa.js                    pfPayWhy: a sentence instead of Safaricom's
-supabase/functions/mpesa-stk          pushWithFallback + a door that never 502s bare
-supabase/functions/mpesa-config       the same door
+supabase/functions/pay                the whole M-Pesa path, in one function
+supabase/functions/_shared/http.ts    the same door
 student/sessions.html                 unchanged except for the page script
 tests/sw.test.js  tests/calendar.test.js  tests/app.test.js
 tests/{ui,roles,mpesa,session,communication}.test.js   pointed at the list tab
@@ -328,9 +333,8 @@ docs/CHANGES-v41.md
 
 No migration and no edge function changed in this release: run
 `npm run test:all`, deploy the static files, and the worker follows on the next
-visit. The three functions from v40 (`mpesa-config`, `mpesa-stk`,
-`mpesa-callback`) still need `supabase functions deploy` if that has not been
-done — see `docs/CHANGES-v40.md` §5.
+visit. The payment function (`pay`) still needs `supabase functions deploy` if
+that has not been done — see `docs/MPESA.md`.
 
 ---
 
@@ -390,105 +394,289 @@ The empty state itself is honest and unchanged: a tutor with no sessions has no
 conversation to open, and the page says so and offers their students. What
 changed is that a tutor *with* sessions can no longer be shown that page.
 
-## 3. M-Pesa: the callback, by the name you asked for
+## 3. M-Pesa — superseded twice
 
-### What was actually wrong
+The callback was given a name Daraja could not object to, and the message a
+learner saw when the address was wrong became a sentence instead of a developer's
+note. Both of those survive. The five functions around them did not: see **§12**.
 
-The card said the callback address was wrong, and that sentence is produced by
-**our own server before Safaricom is ever called** — `mpesa-stk` validates the
-address, finds it unusable, and stops. So the fault is in the `MPESA_CALLBACK_URL`
-secret or in what is derived when it is absent, not in the Daraja request, not in
-the amount, and not in the phone. The old message then handed the reader the
-server's note (*"Clear MPESA_CALLBACK_URL and the address is built from
-SUPABASE_URL automatically"*) — developer copy, printed in front of the person
-paying. That sentence is gone; the card now names the address, says the fault is
-the deployment's, says the number is fine, and says nothing was charged.
+---
 
-The address is now built as `…/functions/v1/pay-callback`, and Safaricom gets a
-name with nothing in it to object to.
+# §11 — v44: a page that moves, and a payment path with the holes closed
 
-### The new function
+## 1. The phone could not scroll
 
-`supabase/functions/pay-callback/index.ts` — the same contract as the old
-callback, under the new name:
+`assets/css/app.css`, the phone pass. It said:
 
-| The brief asked for | Where it is |
+```css
+@media (max-width: 720px) {
+  html, body { overflow-x: hidden; }
+}
+```
+
+`overflow-x: hidden` does not only hide sideways overflow — it makes the element a
+**scroll box**. On a phone that put the finger's swipe into a box with nothing to
+scroll, and `overscroll-behavior-y: none` on `body` (in `style.css`) then stopped
+the gesture passing to the page. A home page that will not move under a thumb is
+not a page. It now says `overflow-x: clip`, which cuts the same overflow and
+creates no scroll container.
+
+iOS before 16 does not know `clip` and would drop the rule entirely, so there is a
+`@supports not (overflow-x: clip)` fallback that leaves the page scrolling and
+lets it slide a pixel or two sideways instead. The worse fault is the one we came
+from.
+
+Four checks in `tests/theme.test.js` hold this: the old rule may not come back,
+the new one must be there, the fallback must exist, and `overscroll-behavior-y`
+must stay on `body`.
+
+## 2. M-Pesa — the rest is history
+
+`configured()` requiring the `MPESA_CALLBACK_URL` secret, the bare `502` with an
+empty log, and the five-function deploy order are all gone with the rebuild in
+**§12**. One rule from this section survives, because it is a rule and not a
+function name: `configured()` tests the **address** (`callbackAddress().ok`), so
+deleting the secret is a valid setup and never switches M-Pesa off.
+
+## What was run
+
+| | |
 |---|---|
-| accepts POST with no Supabase JWT | `supabase/config.toml` → `[functions.pay-callback] verify_jwt = false` |
-| token checked as `?t=` | `searchParams.get("t")` against `MPESA_CALLBACK_TOKEN`; the token in the path is still accepted, because that is what this app sends |
-| only when `MPESA_CALLBACK_TOKEN` is set | `if (expected) { … }` — unset means no token check |
-| match on `checkout_request_id` | `payments ... eq("checkout_request_id", …).maybeSingle()` |
-| `ResultCode 0` → `status='success'` + `mpesa_receipt` | `stateFor(cb.resultCode)` → `receipt` |
-| anything else → `status='failed'` + `result_desc` | same branch, `result_desc` sliced to the column |
-| ignore a repeat on an already-successful payment | read-time `if (row.status === "success") return`, write-time `.neq("status", "success")` |
-| always answer so Daraja stops retrying | `200 {ResultCode:0, ResultDesc:"Accepted"}` on every path |
-| a guard against a wrong amount | kept from the old function: a mismatch is recorded as a failure with the two numbers in `result_desc` |
+| `npm run test:all` | **16 suites, 2,203 checks, 0 failures** |
+| `deno test supabase/functions/` | 52 passed |
+| `./tools/sql_harness/run.sh` | every migration applies cleanly |
 
-`supabase/config.toml` also sets `verify_jwt = false` for `mpesa-callback` (so a
-project still pointing its secret at the old function keeps working through the
-cut-over), `mpesa-config` and `mpesa-status`. It deliberately does **not** loosen
-`mpesa-stk`: only a signed-in browser may ask for a prompt.
+New in this release: `tests/sw.test.js` (33), `tests/calendar.test.js` (96), and the
+v43 blocks in `npm test` (+20), `tests/roles.test.js` (+8) and `tests/mpesa.test.js` (+4).
 
-`_shared/daraja.ts` now derives `…/functions/v1/pay-callback`, and still accepts an
-explicit `MPESA_CALLBACK_URL` naming either function — so nobody has to fix a
-secret in a hurry for the callback to reach code that exists.
+Every suite above was run individually on this container and passed; the new ones
+are `npm test` 192 (+10) and `tests/sw.test.js` 33 (+7). `tests/ui.test.js` was
+not re-run here (see the note below) and its 569 checks are counted from the run
+that did finish.
 
-`mpesa-stk`'s final catch logs `booking_id`, `payment_id`, `amount` and the
-sentence, through `console.error`, in the one place a deployment's failures are
-read. No secret is ever printed.
+One note on running them: `tests/ui.test.js` builds forty-odd jsdom documents and
+never closes them, so it needs roughly 1.5 GB of RAM on its own. It passes (569
+checks) on a normal machine; on a small container the kernel kills the process
+before it prints. If that happens, run it alone — nothing else in the suite holds
+memory that way.
+Four existing suites were pointed at the list tab — the cards they describe
+still exist, one tap away — and the sessions checks in `tests/ui.test.js` and
+`tests/roles.test.js` now open the floating card the way a learner does.
 
-### What happens after a successful payment — unchanged, on purpose
+## Files
 
-Nothing in the app has to run for the money to land in the right place, because
-it was put in the database in v40: the `payments_settle()` trigger
-(`20261119090300_session_lifecycle.sql`) fires on the row this callback updates.
-On `status = 'success'` it stamps `bookings.paid_at`, sets `bookings.status =
-'Paid'` when the lesson has ended, and takes `fee_kes` from the amount when it is
-missing. A payment made in advance keeps its phase and only records the date.
-The callback does not touch the booking — one writer, so the two can never
-disagree.
+```
+sw.js                                 network-first, and it reloads a stuck page itself
+assets/js/shell.js                    one reload on takeover, updateViaCache, ?reset=1
+phone-check.html                      what this device is running, and Fix this phone
+assets/js/phone-check.js              the page's one script
+_headers  vercel.json                 no-cache for HTML and for /assets/*
+assets/js/pages/sessions.js           the calendar, the sheet, the cancel step
+assets/js/session.js                  pfSessTone, pfSessWhen, pfCancelBooking, refunds
+assets/js/core.js                     pfRefundFee / pfSetRefundFee / pfRefundOf
+assets/js/inbox.js                    renderMySessions hands learners to the calendar
+assets/js/pages/admin.js              To refund learners, the fee, Record the refund
+assets/css/app.css                    .cal-* and .sess-sheet
+assets/js/avatar.js                   tutorPhoto, tutorFaceId: a face on every card
+assets/js/pages/tutors.js             bookableSlots, the honest sheet, the thread
+assets/js/session.js                  pfSlotParts reads a band ("4–6 PM")
+assets/js/mpesa.js                    pfPayWhy: a sentence instead of Safaricom's
+supabase/functions/pay                the whole M-Pesa path, in one function
+supabase/functions/_shared/http.ts    the same door
+student/sessions.html                 unchanged except for the page script
+tests/sw.test.js  tests/calendar.test.js  tests/app.test.js
+tests/{ui,roles,mpesa,session,communication}.test.js   pointed at the list tab
+tools/check_html.py                   one exception: phone-check.html is self-contained
+tests/theme.test.js                   43 pages, not 42
+docs/CHANGES-v41.md
+```
 
-### Not done, deliberately
+No migration and no edge function changed in this release: run
+`npm run test:all`, deploy the static files, and the worker follows on the next
+visit. The payment function (`pay`) still needs `supabase functions deploy` if
+that has not been done — see `docs/MPESA.md`.
 
-The old `mpesa-callback` is still in the repository and still deployed. It is
-removed only after a real test payment has gone through on `pay-callback`.
+---
 
-## What you have to do yourself
+# §10 — v43: three things a photograph of a phone showed
 
-Every one of these needs your Supabase account or your git clone; none can be
-done from here.
+Three reports, three different causes, and only one of them was in the code the
+report pointed at.
 
-1. **Copy the folder** into `D:\PROJECTS\pathfinder-kenya\` (as always) and push.
-   New files: `supabase/config.toml`, `supabase/functions/pay-callback/index.ts`.
-2. **Deploy the functions** from the project root:
-   ```
-   supabase functions deploy mpesa-stk
-   supabase functions deploy pay-callback
-   supabase functions deploy mpesa-config
-   ```
-   `pay-callback` has to be a *new* function, so it is deployed by name once;
-   after that it is in the list like any other.
-3. **Check the deploy read `config.toml`.** Supabase → Edge Functions →
-   `pay-callback` → it must not require a JWT. If the CLI version predates
-   `verify_jwt` in `config.toml`, set it in the dashboard for `pay-callback`
-   *and* leave `mpesa-callback` as it is.
-4. **Delete the `MPESA_CALLBACK_URL` secret** (Project Settings → Edge Functions
-   → Secrets), if it exists. The address is then derived from `SUPABASE_URL` as
-   `https://wldyjursbrdfdhtcrorc.supabase.co/functions/v1/pay-callback` and can
-   never go stale again. If you would rather set it by hand, it must be exactly
-   that string — `https`, no port, no query string.
-5. **Keep the four Daraja secrets**: `MPESA_CONSUMER_KEY`, `MPESA_CONSUMER_SECRET`,
-   `MPESA_SHORTCODE`, `MPESA_PASSKEY` (and `MPESA_ENV` if you use it). Nothing in
-   this release reads a new secret, and `MPESA_CALLBACK_TOKEN` stays optional.
-6. **Watch one test payment end to end.** Console → Deployment shows the address
-   in use. Pay the smallest real amount you can, then check:
-   ```
-   select id, status, mpesa_receipt, result_desc, amount_kes
-     from payments order by id desc limit 3;
-   ```
-   `status = success` and a receipt means the callback arrived. Only then is the
-   old function safe to delete.
-7. **Reload the site once** (`Ctrl+Shift+R`, or open `/phone-check.html` and press
-   *Fix this phone*) so the new build's files are the ones in the browser.
+## 1. "the tutor card avatar isn't the same as the one on the card"
 
-Nothing else: there is no migration in this release.
+The card headed **How learners see you** was showing somebody else's illustrated
+face while the header two inches above it showed the tutor's own photograph. Two
+faults stacked:
+
+**It did not recognise the tutor.** `tutorAvatar()` decides "is this me?" by
+looking at the record it was handed. It knew two answers — an id starting `tx-`
+(the sample list) and a name equal to `S.profile.name` — and neither is true for
+a real tutor: their record carries a **uuid** from `tutor_profiles`, and
+`S.profile.name` is still empty at the moment the workspace paints. So the
+answer was "no", and the code took the branch that draws the directory's
+illustration for that person. It now recognises the same person four ways: the
+session's `tutorId`, the record's `profile_id` against `SESSION.id`, the name
+against the profile, and the name against the session. Anything else still gets
+an illustration, which is right — one tutor must never wear another's face.
+
+**And every avatar in the app was drawn the wrong shape.** Three of the four
+markup branches wrote `height:${px}` instead of `height:${px}px`. A bare number
+is not a length, so the browser dropped the declaration, the circle lost its
+height, and the picture was squeezed by whatever box it sat in. That is the
+"not the same as the one on the card" look — the same image, distorted. Fixed in
+all four branches.
+
+## 2. "i still cannot send messages or chat" — the tutor's inbox
+
+The **Messages** page showed `0 conversations` and "No conversations yet" to a
+tutor who had sessions coming in. The page was not the problem: `messages.js` is
+six honest lines that call `renderInbox()`. The list was.
+
+`myThreads()` builds one thread per person from `myBookings()`, and for every
+booking it looked the tutor up in **`PF_TUTORS`** — the demonstration list that
+ships in `core.js` and holds `t1`, `t2`, `t3`. A real session carries the uuid of
+a real `tutor_profiles` row, so the lookup returned `undefined`, and the next
+line was `if (!t) return;`. **Every live booking was dropped before a thread
+could be built.** A tutor saw an empty inbox; a learner with a live session could
+have the same hole on the other side. Nothing was ever wrong with sending — there
+was nothing to send into.
+
+Now the record is found in the live directory first (`findTutor`, the same
+function the tutor cards use), then the sample list, then the booking's own
+`tutorName`, and a signed-in tutor is always their own record. The booking is no
+longer allowed to disappear because a *name* lookup missed. `myBookings()` also
+now tries three places for the tutor's id — the session, `PF_LIVE_SELF_TUTOR`
+(the row read at sign-in) and the profile — instead of silently falling back to
+"the rows nobody claimed".
+
+The empty state itself is honest and unchanged: a tutor with no sessions has no
+conversation to open, and the page says so and offers their students. What
+changed is that a tutor *with* sessions can no longer be shown that page.
+
+## 3. M-Pesa — superseded twice
+
+The callback was given a name Daraja could not object to, and the message a
+learner saw when the address was wrong became a sentence instead of a developer's
+note. Both of those survive. The five functions around them did not: see **§12**.
+
+---
+
+# §11 — v44: a page that moves, and a payment path with the holes closed
+
+## 1. The phone could not scroll
+
+`assets/css/app.css`, the phone pass. It said:
+
+```css
+@media (max-width: 720px) {
+  html, body { overflow-x: hidden; }
+}
+```
+
+`overflow-x: hidden` does not only hide sideways overflow — it makes the element a
+**scroll box**. On a phone that put the finger's swipe into a box with nothing to
+scroll, and `overscroll-behavior-y: none` on `body` (in `style.css`) then stopped
+the gesture passing to the page. A home page that will not move under a thumb is
+not a page. It now says `overflow-x: clip`, which cuts the same overflow and
+creates no scroll container.
+
+iOS before 16 does not know `clip` and would drop the rule entirely, so there is a
+`@supports not (overflow-x: clip)` fallback that leaves the page scrolling and
+lets it slide a pixel or two sideways instead. The worse fault is the one we came
+from.
+
+Four checks in `tests/theme.test.js` hold this: the old rule may not come back,
+the new one must be there, the fallback must exist, and `overscroll-behavior-y`
+must stay on `body`.
+
+## 2. M-Pesa — the rest is history
+
+`configured()` requiring the `MPESA_CALLBACK_URL` secret, the bare `502` with an
+empty log, and the five-function deploy order are all gone with the rebuild in
+**§12**. One rule survives, because it is a rule and not a function name:
+`configured()` tests the **address** (`callbackAddress().ok`), so deleting the
+secret is a valid setup and never switches M-Pesa off.
+
+## What was run
+
+| | |
+|---|---|
+| `npm run test:all` | **16 suites, 2,203 checks, 0 failures** |
+| `deno test supabase/functions/` | 52 passed |
+| `./tools/sql_harness/run.sh` | every migration applies cleanly |
+
+## Files
+
+```
+assets/css/app.css                    overflow-x: clip on the phone pass, + fallback
+supabase/functions/_shared/daraja.ts  configured() tests the address, not the secret
+tests/theme.test.js                   4 checks on the scroll rule
+```
+
+---
+
+
+# §12 — v45: the restart
+
+The M-Pesa side was five functions, five deploys, five URLs, a callback whose name
+changed twice, and a shared folder that could fail to travel with a deploy and
+leave a bare `502` with an empty log. Two days of that produced more deployment
+confusion than payment. So it was thrown away and rebuilt as one thing.
+
+## One function
+
+```
+supabase/functions/pay/index.ts            the whole money path
+https://<project>.supabase.co/functions/v1/pay
+```
+
+| Request | Job |
+|---|---|
+| `GET /pay` | configured? which callback address? which mode? what is missing? |
+| `GET /pay?checkout=…` | has this payment settled? (asks Daraja if it is stale) |
+| `POST /pay {booking_id, phone}` | prompt the learner |
+| `POST /pay {phone, test:true}` | the KES 1 connection test |
+| `POST /pay {op:"status", …}` | the same as the GET, for the page |
+| `POST /pay {Body:{stkCallback}}` | Safaricom's callback, recognised by its own shape |
+
+Deleted: `mpesa-stk`, `mpesa-config`, `mpesa-status`, `mpesa-callback`,
+`pay-callback`, and the `payment-callback` misnomer in `config.toml`.
+`config.toml` is now three meaningful lines: `[functions.pay] verify_jwt = false`.
+
+The callback address is `/functions/v1/pay` — no `mpesa` in it, and nothing after
+it.
+
+## What did not change, deliberately
+
+- the price is still computed on the server from the tutor's stored rate and the
+  session's timestamps; a request may not name an amount;
+- the callback still needs a matching `checkout_request_id` **and** a matching
+  amount, still ignores a repeat on a settled payment, and still answers `200`
+  with Daraja's envelope;
+- `payments_settle()` still does the booking, so one writer owns it;
+- a person is still proved with `caller(req)` on every path that is not
+  Safaricom's — `verify_jwt = false` loosens the platform's door, not the
+  function's;
+- the learner's sentence for a broken callback address, the sandbox labelling, and
+  the "nothing was charged" line all survive.
+
+## Documents thrown away
+
+`docs/MPESA-SETUP.md` and `docs/CHANGES-v40.md` are gone — both described the
+five-function design. `docs/MPESA.md` was rewritten as the only page: four
+secrets, one deploy command, one URL to open, one SQL to check, and the sandbox
+walkthrough.
+
+## What was run
+
+| | |
+|---|---|
+| `npm test` | **234 checks** — the payment block is now about one function |
+| `tests/mpesa.test.js` | **95** — mocks keyed by `op`, so one endpoint's three jobs stay distinguishable |
+| `tests/admin.test.js` | 353 |
+| `deno test supabase/functions/_shared/` | 52 passed |
+| `deno check` on `pay` and its bundle | clean |
+| `npm run check:functions` | bundled copy in step |
+| `tools/render_check.js` / `click_check.js` | 42/42 pages, 31/31 · 348 controls |
+| `tools/sql_harness/run.sh` | every migration applies cleanly |

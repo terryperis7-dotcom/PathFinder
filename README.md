@@ -394,7 +394,7 @@ pathfinder/
 │   │   pages/        one module per page: the page owns its own markup
 │   └── icons/        app icon + maskable icon
 ├── supabase/         schema.sql (31 tables, 56 policies, triggers) · seed.sql · README
-│   └── functions/    mpesa-stk · mpesa-callback · mpesa-status · mpesa-config (Deno)
+│   └── functions/    pay (the whole M-Pesa path: prompt, status, callback) · agora-token
 ├── tests/            app · admin · ui · roles · onboarding · auth · signals · mpesa · session
 │                     (behaviour; jsdom for the DOM, plain node for the rest)
 ├── tools/            check_html · check_sql · click_check · render_check · gen_seed

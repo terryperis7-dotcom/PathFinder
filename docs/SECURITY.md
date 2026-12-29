@@ -238,9 +238,9 @@ the shape of the trust is worth spelling out:
 
 | Decision                  | Where it is made                                    | Why there                                                                                    |
 | ------------------------- | --------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| May this session be paid? | `mpesa-stk` (service role, after `auth.getUser`)    | the browser could otherwise pay for someone else's session                                   |
+| May this session be paid? | `pay` (service role, after `auth.getUser`)    | the browser could otherwise pay for someone else's session                                   |
 | **How much?**             | `tutor_profiles.rate_kes` in the database           | an amount in a request body is a suggestion, not a price                                     |
-| Did it succeed?           | `mpesa-callback`, then `mpesa-status` as a fallback | the page only reads the row                                                                  |
+| Did it succeed?           | `pay` — Safaricom's callback, then the status query as a fallback | the page only reads the row                                                                  |
 | Can it be faked?          | no                                                  | `insert`, `update` and `delete` are **revoked** on `payments` for `authenticated` and `anon` |
 
 The callback is a public URL — Safaricom cannot present a Supabase JWT — so it is

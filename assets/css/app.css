@@ -4138,9 +4138,26 @@
    Rules here win over the earlier media blocks by coming last.
    ============================================================ */
 @media (max-width: 720px) {
+  /* `hidden` here was a trap on a phone. It turns html and body into their own
+     scroll boxes; a finger's swipe lands on the box, which has nothing to
+     scroll, and `overscroll-behavior-y: none` on body (style.css) then stops the
+     gesture reaching the page. A page that will not move under a finger looks
+     broken in a way no amount of content can excuse. `clip` cuts the same
+     sideways overflow and creates no scroll box, so the page keeps scrolling
+     exactly as it should. */
   html,
   body {
-    overflow-x: hidden;
+    overflow-x: clip;
+  }
+  /* A browser that has never heard of `clip` (iOS before 16) drops the rule
+     above and is left with no sideways clipping at all. That is the right trade
+     on purpose: an old iPhone may slide a pixel or two sideways, where the old
+     rule left it unable to move the page at all. */
+  @supports not (overflow-x: clip) {
+    html,
+    body {
+      overflow-x: visible;
+    }
   }
   .view {
     padding: 16px 13px calc(28px + env(safe-area-inset-bottom));

@@ -338,6 +338,34 @@ const sw = read(path.join(ROOT, "sw.js"));
     );
   }
 
+  /* ---------- v43: a page that has to move under a finger ---------- */
+  {
+    const appCss = fs.readFileSync(path.join(ROOT, "assets/css/app.css"), "utf8");
+    const styleCss = fs.readFileSync(path.join(ROOT, "assets/css/style.css"), "utf8");
+    const phone = appCss.slice(appCss.indexOf("@media (max-width: 720px)"));
+    check(
+      "phone: the page is never turned into a scroll box by clipping its width",
+      !/html,\s*\n\s*body\s*\{\s*\n\s*overflow-x:\s*hidden/.test(appCss),
+      "overflow-x: hidden on html/body stops a phone scrolling"
+    );
+    check(
+      "phone: sideways overflow is cut with `clip`, which makes no scroll box",
+      /html,\s*\n\s*body\s*\{\s*\n(?:[^}]*\n)?\s*overflow-x:\s*clip;/.test(phone),
+      phone.slice(0, 120)
+    );
+    check(
+      "phone: and an older browser is left scrolling rather than stuck",
+      /@supports not \(overflow-x: clip\)\s*\{[^}]*overflow-x:\s*visible/.test(phone),
+      "no @supports fallback"
+    );
+    /* the pull-to-refresh suppressor belongs on the root, where it cannot eat a
+       gesture aimed at the page */
+    check(
+      "phone: overscroll is still tamed, but not by a box the swipe dies in",
+      /body \{[^}]*overscroll-behavior-y: none/.test(styleCss) && !/html \{[^}]*overscroll-behavior/.test(styleCss)
+    );
+  }
+
   const failed = results.filter((r) => !r.ok);
   results.forEach((r) =>
     console.log((r.ok ? "  ok   " : "  FAIL ") + r.name + (r.ok || !r.extra ? "" : "  →  " + r.extra))
