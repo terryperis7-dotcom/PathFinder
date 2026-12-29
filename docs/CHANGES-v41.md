@@ -680,3 +680,45 @@ walkthrough.
 | `npm run check:functions` | bundled copy in step |
 | `tools/render_check.js` / `click_check.js` | 42/42 pages, 31/31 · 348 controls |
 | `tools/sql_harness/run.sh` | every migration applies cleanly |
+
+## 13 · What the screenshots said (v35)
+
+Six phone and desktop screenshots produced nine fixes. None of them added a
+feature; every one of them was a rule that had been written for a different
+layout and never withdrawn.
+
+| What the screen showed | What was actually wrong |
+|---|---|
+| the self view sitting on top of the chat tabs, covering "No messages yet" | the tile is a child of the canvas, but the *panel column* was `position: relative`, so the tile was positioned against the chat panel |
+| a phone on the "Board" tab with no board on it | the tabs set `is-board`, and no rule anywhere showed the board for it — the gallery view hid it, and the canvas kept a face |
+| the chat composer above the messages, faces over the first message | the pane was a block box with `margin-top: auto` on the composer, which a block box ignores |
+| "My students" cut in half at the right edge | the tutor strip was a sideways scroller with a 26px fade; six pills never fit |
+| the page reading as a second navigation bar behind the phone nav | the fixed nav was 96% white, so the page scrolled visibly through it |
+| "Sign out" hidden behind the phone nav in the drawer | the drawer was z-index 60 and the nav 70, with no bottom padding |
+| the last whiteboard tool clipped at the right edge | `overflow: hidden` on a nowrap toolbar |
+| no way to lose the browser's own bars on a phone | the site was installable but no page said so to iOS, and the room had no full-screen |
+
+What changed:
+
+- `assets/css/lesson.css` — the self view is anchored to the canvas; a final
+  `@media (max-width: 1023px)` block makes the phone's three tabs authoritative
+  (Board = picture strip + board, Chat/Notes = panel takes the stage); the chat
+  pane is a column; the board toolbar scrolls instead of clipping; `:fullscreen`
+  keeps the room at the window's height.
+- `assets/css/app.css` — the tutor strip is a two-column grid on a phone; the
+  bottom nav is opaque; the drawer sits above the nav (z 80) and pads its own
+  bottom edge.
+- `assets/js/lesson/liveui.js` — `roomFullscreen()`: the room's Full screen
+  buttons ask the browser to drop its chrome, and do nothing where it refuses.
+- 44 pages — `mobile-web-app-capable`, `apple-mobile-web-app-capable` and
+  `apple-mobile-web-app-status-bar-style`; `lesson/index.html` and
+  `phone-check.html` gained the manifest link they were missing.
+- `tests/theme.test.js` — 13 new checks: the tile's anchor, the phone tabs, the
+  chat pane order, the opaque nav, the drawer's stacking, the full screen path,
+  and "every page can be added to a home screen". 87 checks, all green.
+
+**Not fixable in a stylesheet:** a phone browser's address bar cannot be removed
+from a normal tab. The two honest routes are Add to Home Screen (installed, the
+manifest's `standalone` display draws no chrome) and the room's Full screen
+button (Chrome on Android; an iPhone tab refuses, and there Add to Home Screen is
+the only way).

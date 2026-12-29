@@ -29,9 +29,11 @@ const ROOT = path.join(__dirname, "..");
 const FN = path.join(ROOT, "supabase/functions");
 const OUT = path.join(FN, "_bundled");
 
-/* which functions get a bundled copy: the money path, which is the part that
-   has to work on the first attempt on somebody else's phone */
-const NAMES = ["pay"];
+/* which functions get a bundled copy. Both of these get deployed from a single
+   file when the CLI is not to hand: the money path, which has to work on the
+   first attempt on somebody else's phone, and the video token, which is the
+   other function the dashboard has to be able to rebuild by hand. */
+const NAMES = ["pay", "agora-token"];
 
 const SHARED_IMPORT = /^import\s+(?:type\s+)?\{[^}]*\}\s+from\s+"\.\.\/_shared\/([\w.-]+\.ts)";\s*$/gm;
 const ANY_IMPORT = /^import[\s\S]*?from\s+"[^"]+";\s*$/gm;
@@ -63,7 +65,10 @@ function bundle(name) {
 
   /* what the entry file needs beyond the shared code */
   const externals = thirdPartyImports(index);
-  head = head.replace(SHARED_IMPORT, "");
+  /* every import is hoisted into one block above the shared bodies, so the entry
+     file must give up its own copies too — otherwise `npm:agora-token` appears
+     twice in the same module scope and the file will not parse */
+  head = head.replace(SHARED_IMPORT, "").replace(ANY_IMPORT, "");
 
   const bodies = [];
   for (const file of [...new Set(used)]) {

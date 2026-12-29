@@ -5,6 +5,12 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="light dark" />
     <meta name="theme-color" content="#0e7357" />
+    <!-- Add to Home Screen is the only honest way to remove a phone browser's
+         own bars: installed, the manifest's "standalone" display is a window with
+         no address bar. These three tags are what iOS reads instead. -->
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <title>Learning requests — PathFinder Kenya</title>
     <meta name="description" content="Review learner requests before any contact detail reaches a tutor." />
     <meta property="og:title" content="Learning requests — PathFinder Kenya" />

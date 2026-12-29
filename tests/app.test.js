@@ -802,7 +802,28 @@ group("v45 — one payment function, and no way to mismatch it with itself");
   /* ---- the bundled copy is what a hand-deploy would paste ---- */
   {
     const { bundle, NAMES } = require(path.join(ROOT, "tools/bundle_functions.js"));
-    ok("bundle: one copy, for one function", JSON.stringify(NAMES) === JSON.stringify(["pay"]));
+    ok(
+      "bundle: one copy each, for the two functions a human may hand-deploy",
+      JSON.stringify(NAMES) === JSON.stringify(["pay", "agora-token"]),
+      JSON.stringify(NAMES)
+    );
+    /* a hand-deploy pastes one file into the dashboard editor, so every bundled
+       copy must be complete on its own: no ../_shared import, and exactly one
+       copy of each external import — a hoisted duplicate will not parse */
+    for (const name of NAMES) {
+      const f = path.join(ROOT, "supabase/functions/_bundled/" + name + ".ts");
+      ok("bundle: " + name + " has a self-contained copy", fs.existsSync(f));
+      if (!fs.existsSync(f)) continue;
+      const src = fs.readFileSync(f, "utf8");
+      ok("bundle: " + name + " is in step with its source", src === bundle(name), "run npm run build:functions");
+      ok("bundle: " + name + " carries no ../_shared import", !/^import[\s\S]*?\.\.\/_shared\//m.test(src));
+      const specifiers = (src.match(/^import[\s\S]*?from\s+"[^"]+";/gm) || []).map((i) => i.replace(/[\s\S]*from\s+/, ""));
+      ok(
+        "bundle: " + name + " imports each module once",
+        specifiers.length === new Set(specifiers).size,
+        specifiers.join(" | ")
+      );
+    }
     const file = path.join(ROOT, "supabase/functions/_bundled/pay.ts");
     ok("bundle: pay has a self-contained copy", fs.existsSync(file));
     if (fs.existsSync(file)) {

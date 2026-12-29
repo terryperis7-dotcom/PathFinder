@@ -1734,6 +1734,10 @@
 @media (max-width: 1024px) {
   .sidebar {
     position: fixed;
+    /* above the bottom nav (z 70): the drawer owns the screen while it is open,
+       and "Sign out" is the last row in it — a nav bar that floated over it hid
+       the one control nobody can do without */
+    z-index: 80;
     left: -300px;
     top: 0;
     bottom: 0;
@@ -2008,6 +2012,11 @@
     margin: 10px 12px;
     padding: 11px 12px;
   }
+  /* the drawer's own bottom padding: the last row has to be reachable when the
+     phone's navigation bar is sitting over the bottom of the screen */
+  .sidebar {
+    padding-bottom: calc(92px + var(--safe-b));
+  }
   .bottom-nav {
     display: flex;
     position: fixed;
@@ -2015,8 +2024,9 @@
     right: 0;
     bottom: 0;
     z-index: 70;
-    background: rgba(255, 255, 255, 0.96);
-    backdrop-filter: blur(12px);
+    /* opaque, not 96% white: the page scrolling under a translucent bar read as
+       a second row of navigation behind the real one */
+    background: var(--card);
     border-top: 1px solid var(--line);
     padding: 6px 4px calc(6px + var(--safe-b));
   }
@@ -6857,14 +6867,21 @@ body[data-page="tutor-welcome"] .view {
   white-space: nowrap;
 }
 @media (max-width: 560px) {
+  /* These pills are short and there are six of them: wrapping onto a second row
+     costs 44px and shows every section, where a sideways strip cut "My
+     students" in half and hid the last three sections behind a swipe nobody
+     performed. Long strips elsewhere still scroll and still fade. */
   .ts-tabs {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    padding-bottom: 4px;
-    -webkit-overflow-scrolling: touch;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    overflow-x: visible;
+    padding-bottom: 0;
   }
-  .ts-tabs::-webkit-scrollbar {
-    display: none;
+  .ts-tabs .btn {
+    width: 100%;
+    justify-content: center;
+    padding: 0 8px;
   }
 }
 
@@ -10179,7 +10196,7 @@ textarea.input {
     -webkit-backdrop-filter: none;
   }
   .bottom-nav {
-    background: rgba(255, 255, 255, 0.96);
+    background: var(--card);
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
   }
@@ -13634,9 +13651,10 @@ textarea.input {
     margin-top: 2px;
   }
 
-  /* 2 · a sideways strip says so: the last 24px fades instead of cutting a word */
+  /* 2 · a sideways strip says so: the last 24px fades instead of cutting a word.
+     The tutor strip is not one of these any more — it wraps onto a second row,
+     and a fade over a wrapped row dims a pill that is not cut at all. */
   .ac-tabs,
-  .ts-tabs,
   .tabs.scroll-x,
   .chip-row.scroll-x {
     -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 26px), transparent 100%);

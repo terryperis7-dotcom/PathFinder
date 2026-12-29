@@ -311,8 +311,17 @@ const sw = read(path.join(ROOT, "sw.js"));
       /\.g4:has\(> \.kpi\)/.test(phone)
     );
     check(
-      "phone: sideways tab strips fade instead of cutting a word in half",
-      /mask-image: linear-gradient/.test(phone) && /\.ts-tabs/.test(phone)
+      "phone: a long sideways tab strip fades instead of cutting a word in half",
+      /mask-image: linear-gradient/.test(phone) && /\.ac-tabs,/.test(phone)
+    );
+    check(
+      "phone: the tutor strip is a two-column grid, so no section hides behind a swipe",
+      /\.ts-tabs \{\s*\n\s*display: grid;\s*\n\s*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)/.test(appCss),
+      "the sixth section was cut off the right edge"
+    );
+    check(
+      "phone: and the fade does not dim a wrapped pill",
+      !/\.ts-tabs,\s*\n\s*\.tabs\.scroll-x/.test(appCss)
     );
     check(
       "phone: a checkbox is a thumb wide",
@@ -365,6 +374,80 @@ const sw = read(path.join(ROOT, "sw.js"));
       /body \{[^}]*overscroll-behavior-y: none/.test(styleCss) && !/html \{[^}]*overscroll-behavior/.test(styleCss)
     );
   }
+
+
+  /* ---------- v35: what the screenshots said ---------- */
+  {
+    const appCss = fs.readFileSync(path.join(ROOT, "assets/css/app.css"), "utf8");
+    const lessonCss = fs.readFileSync(path.join(ROOT, "assets/css/lesson.css"), "utf8");
+    const liveui = fs.readFileSync(path.join(ROOT, "assets/js/lesson/liveui.js"), "utf8");
+
+    /* the self view is a child of the canvas, so the canvas is what it must be
+       positioned against: the panel column used to be relative instead, and the
+       tile landed on top of the chat tabs */
+    check(
+      "room: the self view is anchored to the canvas, not the chat panel",
+      /\.lsn-live\[data-view="split"\] \.lsn-rail,[\s\S]{0,120}position: static;/.test(lessonCss) &&
+        !/\.lsn-live\[data-view="split"\] \.lsn-rail,[\s\S]{0,200}position: relative;/.test(lessonCss)
+    );
+
+    /* on a phone the three tabs are the only layout control, so they have to win */
+    check(
+      "room: the phone's Board tab shows the board",
+      /\.lsn-live\.is-board\[data-view="gallery"\] \.lsn-canvas > \.lsn-board-wrap \{[^}]*display: flex/.test(lessonCss),
+      "is-board had no rule, so the gallery hid the board"
+    );
+    check(
+      "room: and it keeps the picture as a strip instead of a second face",
+      /\.lsn-live\.is-board[^{]*#mainVideoBox \{[^}]*grid-row: 1/.test(lessonCss && lessonCss.slice(-9000))
+    );
+    check(
+      "room: the phone's Chat and Notes tabs take the stage",
+      /\.lsn-live\.is-chat \.lsn-canvas,\s*\n\s*\.lsn-live\.is-notes \.lsn-canvas \{\s*\n\s*display: none;/.test(lessonCss) &&
+        /\.lsn-live\.is-chat \.lsn-rail,[\s\S]{0,160}grid-row: 1 \/ -1/.test(lessonCss)
+    );
+
+    /* the room can ask the browser to drop its own bars, on the one screen where
+       they cost a third of the height */
+    check(
+      "room: full screen asks the browser, and degrades when it says no",
+      /function roomFullscreen\(want\)/.test(liveui) && /requestFullscreen/.test(liveui) && /catch/.test(liveui)
+    );
+    check("room: the full screen state keeps the room at the window's height", /\.lsn-live:fullscreen/.test(lessonCss));
+
+    /* messages, then the faces, then the composer — in that order, because the
+       pane is a column now and not a block box that ignored margin-top: auto */
+    check(
+      "room: the chat pane orders messages, faces, composer",
+      /#paneChat\.is-on \{[^}]*flex-direction: column/.test(lessonCss) &&
+        /#chatList \{[^}]*flex: 1 1 auto/.test(lessonCss) &&
+        /\.lsn-live \.lsn-railvideo \{[^}]*position: static/.test(lessonCss)
+    );
+
+    /* the app shell */
+    const navRules = appCss.match(/\.bottom-nav \{[^}]*\}/g) || [];
+    check(
+      "phone: the bottom nav is opaque, so the page cannot read as a second nav",
+      navRules.length > 0 &&
+        navRules.some((r) => /background: var\(--card\)/.test(r)) &&
+        !navRules.some((r) => /rgba\(255, 255, 255, 0\.9/.test(r)),
+      navRules.join(" ")
+    );
+    check(
+      "phone: the drawer sits above the nav and its last row clears it",
+      /z-index: 80;/.test(appCss) && /padding-bottom: calc\(92px \+ var\(--safe-b\)\)/.test(appCss)
+    );
+
+    /* installable: the only honest way to lose a phone browser's bars */
+    const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, "manifest.json"), "utf8"));
+    check("install: the manifest opens without browser chrome", /standalone|fullscreen|minimal-ui/.test(manifest.display));
+    const missing = pages().filter((p) => {
+      const html = fs.readFileSync(p, "utf8");
+      return !/name="mobile-web-app-capable"/.test(html) || !/rel="manifest"/.test(html);
+    });
+    check("install: every page can be added to a home screen", missing.length === 0, missing.join(", "));
+  }
+
 
   const failed = results.filter((r) => !r.ok);
   results.forEach((r) =>

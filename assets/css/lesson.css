@@ -3128,10 +3128,15 @@ body.lsn.is-live {
   height: 13px;
 }
 
-/* ---- the self view as a picture-in-picture in the video's corner ---- */
+/* ---- the self view as a picture-in-picture in the video's corner ----
+   The tile lives in the canvas (#tileBox), so the canvas is the box it must be
+   positioned against — it is `position: relative` and always was. Making the
+   *panel column* relative instead sent the self view to the top-right of the
+   chat panel, where it covered the tabs and the first message. The rail stays
+   static; nothing else was ever anchored to it. */
 .lsn-live[data-view="split"] .lsn-rail,
 .lsn-live[data-view="gallery"] .lsn-rail {
-  position: relative;
+  position: static;
 }
 
 /* only the small self tile lives here in the video call; it sits over the
@@ -5029,4 +5034,162 @@ body:has(.lsn-live.is-on) .lsn-toasts {
     white-space: normal;
     word-break: break-word;
   }
+}
+
+/* ============================================================
+   v35 · on a phone the three tabs finally choose the screen
+   ------------------------------------------------------------
+   The Board / Chat / Notes bar under the stage sets `is-board`, `is-chat` and
+   `is-notes` on the room. The desktop views (`data-view="gallery|split|board"`)
+   never listened to them, and neither did most of the phone rules: tapping
+   "Board" lit the tab and changed nothing, because the board was hidden by the
+   gallery rule while the canvas still showed a face. Two people watched a
+   whiteboard they could not see.
+
+   So the tabs win on a phone, and the rules are stated once, at the end, where
+   no older block can outrank them:
+
+     1. Board   → the picture keeps a 30vh strip, the board takes everything
+                  below it. Nothing is hidden behind anything else.
+     2. Chat    → the panel takes the stage.
+     3. Notes   → the same, on the notes pane.
+   ============================================================ */
+@media (max-width: 1023px) {
+  /* 1 · board: picture strip above, board below */
+  .lsn-live.is-board .lsn-canvas,
+  .lsn-live.is-board[data-view] .lsn-canvas,
+  .lsn-live.is-board[data-view="gallery"] .lsn-canvas,
+  .lsn-live.is-board[data-view="split"] .lsn-canvas,
+  .lsn-live.is-board[data-view="board"] .lsn-canvas {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(92px, 30vh) minmax(0, 1fr);
+    align-items: stretch;
+    align-content: stretch;
+    place-items: stretch;
+  }
+
+  .lsn-live.is-board #mainVideoBox,
+  .lsn-live.is-board[data-view] #mainVideoBox,
+  .lsn-live.is-board[data-view="board"] #mainVideoBox {
+    display: block;
+    position: static;
+    inset: auto;
+    grid-column: 1;
+    grid-row: 1;
+    width: auto;
+    height: 100%;
+    aspect-ratio: auto;
+    margin: 0;
+    z-index: 1;
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  .lsn-live.is-board .lsn-canvas > .lsn-board-wrap,
+  .lsn-live.is-board[data-view] .lsn-canvas > .lsn-board-wrap,
+  .lsn-live.is-board[data-view="gallery"] .lsn-canvas > .lsn-board-wrap {
+    display: flex;
+    grid-column: 1;
+    grid-row: 2;
+    height: 100%;
+    border: 0;
+    border-top: 1px solid var(--lsn-line);
+    border-radius: 0;
+  }
+
+  /* with the picture already a strip above the board, a corner self view is a
+     second copy of the same face on a 360px screen */
+  .lsn-live.is-board .lsn-tiles {
+    display: none;
+  }
+
+  /* the clock belongs to the strip, not to the working */
+  .lsn-live.is-board .lsn-clockbig {
+    left: 10px;
+    right: auto;
+    top: 10px;
+    bottom: auto;
+    transform: none;
+  }
+
+  /* 2 and 3 · chat and notes take the stage */
+  .lsn-live.is-chat .lsn-canvas,
+  .lsn-live.is-notes .lsn-canvas {
+    display: none;
+  }
+
+  .lsn-live.is-chat .lsn-rail,
+  .lsn-live.is-notes .lsn-rail {
+    display: flex;
+    position: static;
+    inset: auto;
+    grid-row: 1 / -1;
+    height: 100%;
+    min-height: 0;
+    border-left: 0;
+    padding: 0;
+  }
+
+  /* the panel's own tab strip is redundant next to the room's three tabs */
+  .lsn-live.is-chat .lsn-panel .lsn-tabs,
+  .lsn-live.is-notes .lsn-panel .lsn-tabs {
+    display: none;
+  }
+
+  /* the whiteboard toolbar scrolls rather than clipping its last tool: at 360px
+     the eraser's row came up one button short */
+  .lsn-live .lsn-tools {
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+  }
+
+  .lsn-live .lsn-tools::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+/* ---------- the chat pane, top to bottom ----------
+   The pane is messages, then the faces (in full whiteboard), then the composer.
+   It was a block box with `margin-top: auto` on the composer, which in a block
+   box does nothing: the composer stayed where it was written and the faces sat
+   above the first message, covering "No messages yet". A column makes the three
+   parts mean what the markup says: the list takes the room, the faces sit above
+   the composer, the composer sits on the bottom edge. */
+.lsn-live #paneChat.is-on {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+}
+
+.lsn-live #chatList {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 10px 10px 4px;
+}
+
+.lsn-live .lsn-railvideo {
+  position: static;
+  flex: 0 0 auto;
+  margin-top: 0;
+  padding: 0 10px 8px;
+  background: none;
+}
+
+.lsn-live .lsn-compose {
+  margin-top: 0;
+}
+
+/* ---------- the room in the browser's full screen ----------
+   Handled by the Full screen buttons in the room (and by Add to Home Screen,
+   which the manifest turns into a chrome-free window). Nothing here guesses:
+   if the room is full screen it is exactly the height it says it is. */
+.lsn-live:fullscreen,
+.lsn-live.is-on:fullscreen {
+  height: 100dvh;
+  width: 100vw;
+  border-radius: 0;
 }

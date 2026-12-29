@@ -544,9 +544,37 @@
         }
       });
 
+    /* Full screen, honestly: on a phone the browser's own bars are a third of
+       the height of the room, and a lesson is the one screen in this site where
+       that trade is worth making. The layout switch below it stays exactly what
+       it was — this only also asks the browser to drop its chrome, and only
+       where the browser allows it (Chrome on Android does; an iPhone tab
+       cannot, which is what Add to Home Screen is for). */
+    function roomFullscreen(want) {
+      try {
+        const d = document;
+        const el = d.documentElement;
+        const on = d.fullscreenElement || d.webkitFullscreenElement;
+        if (want === false) {
+          if (!on) return false;
+          (d.exitFullscreen || d.webkitExitFullscreen || function () {}).call(d);
+          return true;
+        }
+        if (on) return false;
+        const ask = el.requestFullscreen || el.webkitRequestFullscreen;
+        if (!ask) return false;
+        ask.call(el).catch(() => {});
+        return true;
+      } catch (e) {
+        /* a browser that says no keeps its bars, and the room still works */
+        return false;
+      }
+    }
+
     const ovFull = $("#ovFull");
     if (ovFull)
       ovFull.addEventListener("click", () => {
+        if (window.matchMedia && window.matchMedia("(max-width: 1023px)").matches) roomFullscreen(true);
         const live = document.getElementById("liveScreen");
         const on = live && live.getAttribute("data-view") === "gallery";
         const target = document.querySelector(`#viewSwitch [data-view="${on ? "split" : "gallery"}"]`);
@@ -555,7 +583,11 @@
 
     /* the board's own Full button keeps the bar button honest too */
     const boardFull = $("#boardFull");
-    if (boardFull) boardFull.addEventListener("click", () => setTimeout(paintBoardButton, 30));
+    if (boardFull)
+      boardFull.addEventListener("click", () => {
+        roomFullscreen(true);
+        setTimeout(paintBoardButton, 30);
+      });
 
     /* the leave button says "End call", as the design asks, and still warns a
        tutor that ending closes the room for both of them */
