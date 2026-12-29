@@ -2283,7 +2283,17 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     const css = fs.readFileSync(path.join(ROOT, "assets/css/app.css"), "utf8");
     check("phone: a 400 px breakpoint exists", /@media \(max-width: 400px\)/.test(css));
     check("phone: a 720 px breakpoint exists", /@media \(max-width: 720px\)/.test(css));
-    check("phone: no horizontal overflow", /overflow-x: hidden/.test(css));
+    /* The rule this always meant to protect is "a phone never slides sideways".
+       It used to be spelled `overflow-x: hidden` on html and body — which also
+       turns both into scroll boxes, so a finger's swipe landed on a box with
+       nothing to scroll and the page stopped moving at all. `clip` cuts the same
+       overflow and creates no scroll container, so the intent is unchanged and
+       the phone finally scrolls. tests/theme.test.js pins the exact rule. */
+    check(
+      "phone: no horizontal overflow",
+      /overflow-x:\s*clip/.test(css) &&
+        !/@media \(max-width: 720px\)[\s\S]{0,400}html,\s*\n\s*body\s*\{\s*\n\s*overflow-x:\s*hidden/.test(css)
+    );
     check("phone: safe-area padding is used", /env\(safe-area-inset-bottom\)/.test(css));
     check("phone: the panel is a fixed sheet", /\.notif-pop\s*\{[^}]*position: fixed/.test(css));
     check("phone: 44 px tap targets", /min-height: 44px/.test(css));
@@ -2591,15 +2601,21 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     dom.window.close();
   }
 
-  /* ---------- report ---------- */
+  /* ---------- report ----------
+     A failure is printed where it happens *and* again at the end. In a CI log
+     the tail is all anyone scrolls to; a summary that says "1 failed" without
+     naming it costs a round trip to find out which. */
   let bad = 0;
+  const failedNames = [];
   for (const r of results) {
     if (r.ok) console.log("  ok   " + r.name);
     else {
       bad++;
-      console.log("  FAIL " + r.name + (r.extra ? "  → " + r.extra : ""));
+      failedNames.push("FAIL " + r.name + (r.extra ? "  → " + r.extra : ""));
+      console.log("  " + failedNames[failedNames.length - 1]);
     }
   }
+  if (bad) console.log("\nFailures:\n - " + failedNames.join("\n - "));
   console.log(
     "\n" + (bad ? "✗ " + bad + " failed of " + results.length : "✓ all " + results.length + " UI checks passed")
   );
