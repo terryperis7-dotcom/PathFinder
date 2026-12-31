@@ -280,7 +280,7 @@ async function pfCardSave() {
     pfCardRefresh();
     pfCardWireView();
     toast(
-      kept.reason === "picture"
+      kept.reason === "picture" || kept.reason === "verify"
         ? "Saved the details, but the picture no longer fits this browser"
         : "This browser refused the save — nothing was changed",
       "i-info",

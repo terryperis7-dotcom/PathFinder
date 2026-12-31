@@ -32,7 +32,7 @@ const SAFETY_DOCS = [
     blurb: "How learners and tutors talk to each other here.",
     points: [
       "Keep every conversation on PathFinder. Phone numbers, social handles and email addresses are blocked in messages.",
-      "No money, airtime, gifts or deposits. Sessions are paid through the platform only, after the session.",
+      "No money, airtime, gifts or deposits. A session is paid for by M-Pesa before it opens, through the platform only.",
       "One adult and one learner per session. No private meet-ups, no lifts home, no sessions behind a closed door without a guardian nearby.",
       "Report anything that feels wrong — a report goes to a human reviewer, and the other person is never told who filed it."
     ]
@@ -53,8 +53,8 @@ const SAFETY_DOCS = [
     title: "Guardians, and what they are agreeing to",
     blurb: "What a parent or guardian is told when a learner is under 18.",
     points: [
-      "A guardian is told which tutor is booked, the weekly time slot, and whether the session is online or in person.",
-      "A guardian can end a session or ask for a different tutor at any time — no reason needed.",
+      "A learner under 18 names a guardian at sign-up. Nothing is sent to that guardian: there is no message and no guardian login yet.",
+      "A guardian who wants a session stopped asks the learner to end it, or reports the tutor — the report reaches a person.",
       "Learners under 13 cannot use tutoring here at all; the tools for exploring pathways still work.",
       "If a tutor contacts a learner outside the platform, that is a reportable safety breach, not a favour."
     ]

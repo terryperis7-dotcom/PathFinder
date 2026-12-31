@@ -263,7 +263,7 @@ function renderTspace() {
   const gross = t.rate * (S.tutorHours || 4) * 4;
   const est = typeof pfTutorNet === "function" ? pfTutorNet(gross) : Math.round(gross * (1 - cut / 100));
   if (S.tsTab === "dash") {
-    box.innerHTML = `<div class="alert-violet" style="margin-bottom:18px">${ic("i-shield", "sm")} <b>Safeguarding first.</b> When sessions go fully live, every start and completion is notified to the registered guardian, and contact with a learner outside PathFinder is impossible — the chat filter already blocks phone numbers and socials.</div>
+    box.innerHTML = `<div class="alert-violet" style="margin-bottom:18px">${ic("i-shield", "sm")} <b>Safeguarding first.</b> Stay inside PathFinder: the chat filter blocks phone numbers, handles and links, every session is logged with its start and end time, and a report reaches a person. No guardian is notified — plan the lesson as if only the two of you are in it.</div>
     <div class="grid g4" style="margin-bottom:18px">
       <div class="card kpi" style="padding:20px"><div class="kpi-num">${confirmed.length + t.sessions}</div><div class="kpi-lab" style="margin-top:6px">Sessions logged</div></div>
       <div class="card kpi" style="padding:20px"><div class="kpi-num">${availSlots}</div><div class="kpi-lab" style="margin-top:6px">Weekly slots</div></div>

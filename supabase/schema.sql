@@ -1022,6 +1022,33 @@ begin
     new.paid_at       := old.paid_at;
     new.completed_at  := old.completed_at;
     new.cancelled_at  := old.cancelled_at;
+    /* Phase 1 (S4): the fee is computed from these five, so a page may not touch
+       them. Only a server function passes — pf.system (the payment path) or
+       pf.quiet (the lesson room: start, extend, finish). */
+    if coalesce(current_setting('pf.system', true), '') <> '1'
+       and coalesce(current_setting('pf.quiet', true), '') <> '1'
+       and coalesce(current_setting('pf.clock', true), '') <> '1' then
+      new.minutes       := old.minutes;
+      new.extra_minutes := old.extra_minutes;
+      new.started_at    := old.started_at;
+      new.ended_at      := old.ended_at;
+      new.fee_kes       := old.fee_kes;
+    end if;
+    /* the subject is what the tutor agreed to teach */
+    new.subject := old.subject;
+    /* Phase 1 (S4b): the refund case and the signature belong to the server, even
+       for the person they belong to. `pf.case` is transaction-local and a browser
+       cannot set it. */
+    if coalesce(current_setting('pf.case', true), '') <> '1' then
+      new.refund_reason     := old.refund_reason;
+      new.refund_asked_at   := old.refund_asked_at;
+      new.refund_due_at     := old.refund_due_at;
+      new.refund_decision   := old.refund_decision;
+      new.refund_note       := old.refund_note;
+      new.refund_decided_at := old.refund_decided_at;
+      new.refunded_at       := old.refunded_at;
+      new.signed_at         := old.signed_at;
+    end if;
   end if;
   return new;
 end $$;
@@ -1045,7 +1072,22 @@ declare
   rate     integer;
 begin
   if tg_op = 'INSERT' then
-    new.status := coalesce(new.status, 'Requested');
+    /* Phase 1 (S3): a page creates a request and nothing else — no status it
+       chose, no paid_at, no fee, no clock. An admin row keeps its own shape. */
+    if auth.uid() is not null and not public.is_admin() then
+      new.status        := 'Requested';
+      new.minutes       := coalesce(new.minutes, 60);
+      new.extra_minutes := 0;
+      new.started_at    := null;
+      new.ended_at      := null;
+      new.paid_at       := null;
+      new.completed_at  := null;
+      new.cancelled_at  := null;
+      new.fee_kes       := null;
+    else
+      new.status        := coalesce(new.status, 'Requested');
+      new.extra_minutes := coalesce(new.extra_minutes, 0);
+    end if;
     return new;
   end if;
   if new.status is not distinct from old.status then return new; end if;
@@ -1301,7 +1343,9 @@ create or replace function public.payments_settle()
 returns trigger language plpgsql security definer set search_path = public as $$
 declare b public.bookings;
 begin
-  if new.status = 'success' and (tg_op = 'INSERT' or old.status is distinct from 'success') then
+  /* phase 1 (S2): only money settles a session — a demo row is a rehearsal */
+  if new.status = 'success' and new.mode = 'mpesa'
+     and (tg_op = 'INSERT' or old.status is distinct from 'success') then
     select * into b from public.bookings where id = new.booking_id for update;
     if found and b.status = 'Ended' then
       perform set_config('pf.system', '1', true);
@@ -1318,47 +1362,26 @@ drop trigger if exists payments_settle on public.payments;
 create trigger payments_settle after insert or update on public.payments
   for each row execute function public.payments_settle();
 
--- The demo simulator writes its own row from the browser, so the row is pinned
--- to what a demo can be. The real Daraja path writes with the service key and
--- never passes through here. No amount is ever taken from the page: it is asked
--- of the session, by the same function the lifecycle trigger uses.
+-- Phase 1 (S1): the browser never writes a payment row. There is no policy and
+-- no INSERT grant for it; this trigger is the second lock on the same door, in
+-- case a grant is ever added back by accident. The payment function writes with
+-- the service role, where auth.uid() is null.
 create or replace function public.guard_payment() returns trigger
 language plpgsql security definer set search_path = public as $$
-declare b public.bookings;
 begin
-  if auth.uid() is null or public.is_admin() then return new; end if;
-  select * into b from public.bookings where id = new.booking_id;
-  if not found then
-    raise exception 'That session does not exist.' using errcode = 'check_violation';
+  if auth.uid() is not null then
+    raise exception 'A payment is recorded by the payment server, never by this page.'
+      using errcode = 'insufficient_privilege';
   end if;
-  if b.learner_id <> auth.uid() then
-    raise exception 'Only the learner on this session can pay for it.' using errcode = 'insufficient_privilege';
-  end if;
-  if b.status is distinct from 'Ended' then
-    raise exception 'This session is %. It can be paid for once it has ended.', lower(b.status)
-      using errcode = 'check_violation';
-  end if;
-  new.mode       := 'demo';
-  new.status     := 'success';
-  new.learner_id := b.learner_id;
-  new.tutor_id   := b.tutor_id;
-  new.fee_kes    := coalesce(b.fee_kes, public.pf_session_fee(
-                     (select t.rate_kes from public.tutor_profiles t where t.id = b.tutor_id),
-                     b.minutes, b.extra_minutes, b.started_at, b.ended_at));
-  new.amount_kes := new.fee_kes;
-  new.mpesa_receipt       := coalesce(nullif(new.mpesa_receipt, ''), 'DEMO' || to_char(now(), 'YYMMDDHH24MISS'));
-  new.checkout_request_id := coalesce(new.checkout_request_id, 'demo-' || gen_random_uuid()::text);
-  new.result_code := 0;
-  new.result_desc := 'Demo payment. No money moved.';
   return new;
 end $$;
 drop trigger if exists payments_guard on public.payments;
 create trigger payments_guard before insert on public.payments
   for each row execute function public.guard_payment();
 
+/* Phase 1 (S1): no INSERT policy at all. A learner could insert a row that the
+   guard stamped success with a DEMO receipt — a paid session for free. */
 drop policy if exists "payment demo insert" on public.payments;
-create policy "payment demo insert" on public.payments for insert to authenticated
-  with check (mode = 'demo' and learner_id = auth.uid());
 
 -- a session is paid for once
 drop index if exists public.payments_paid_once;
@@ -1368,13 +1391,17 @@ create index if not exists payments_created_idx on public.payments (created_at d
 create index if not exists payments_status_idx  on public.payments (status);
 create index if not exists bookings_status_idx  on public.bookings (status);
 
--- Writes: a learner may write one thing — a demo payment on their own session
--- that has ended (policy "payment demo insert", guarded by guard_payment). Every
--- other row comes from the edge functions, which hold the service key. See
--- supabase/functions/mpesa-*.
-revoke update, delete on public.payments from authenticated;
-revoke insert, update, delete on public.payments from anon;
-grant select, insert on public.payments to authenticated;
+-- Writes: nobody signed in writes a payment. Every row comes from the edge
+-- function, which holds the service key and answers to Safaricom.
+revoke insert, update, delete on public.payments from authenticated;
+revoke all on public.payments from anon;
+grant select on public.payments to authenticated;
+
+-- Phase 1 (S6): a hash of the paying number, so STK pushes can be limited per
+-- number without ever storing the number itself.
+alter table public.payments add column if not exists msisdn_hash text;
+create index if not exists payments_msisdn_hash_idx
+  on public.payments (msisdn_hash, created_at desc) where msisdn_hash is not null;
 
 create index if not exists payments_booking_idx on public.payments (booking_id, created_at desc);
 create index if not exists payments_checkout_idx on public.payments (checkout_request_id);
@@ -1390,7 +1417,9 @@ create trigger payments_touch before update on public.payments
 create or replace function public.notify_payment() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
-  if new.status in ('success','failed') and (tg_op = 'INSERT' or new.status is distinct from old.status) then
+  if new.mode = 'mpesa'
+     and new.status in ('success','failed')
+     and (tg_op = 'INSERT' or new.status is distinct from old.status) then
     insert into public.notifications (profile_id, kind, sender, title, body)
     values (
       new.learner_id, 'system', 'M-Pesa',
@@ -1842,10 +1871,14 @@ begin
     raise exception 'That is as long as a lesson can be extended';
   end if;
 
+  /* Phase 1 (S4): the clock belongs to the server, so the extend says so before
+     it touches it. pending_pushes a page cannot set this flag. */
+  perform set_config('pf.clock', '1', true);
   update public.bookings
      set extra_minutes = coalesce(extra_minutes, 0) + add
    where id = p_booking
   returning * into b;
+  perform set_config('pf.clock', '0', true);
 
   return jsonb_build_object(
     'extra_minutes', b.extra_minutes,

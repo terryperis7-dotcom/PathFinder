@@ -117,7 +117,10 @@
   border-color: rgba(124, 92, 255, 0.2);
 }
 .side-foot {
+  /* always the last row of the drawer, on the bottom edge: the nav above it
+     grows and shrinks with the role, and the account block must not float */
   margin: 12px 14px 14px;
+  margin-top: auto;
   background: var(--wash-9);
   border: 1px solid var(--line);
   border-radius: 15px;
@@ -180,16 +183,30 @@
   font-weight: 700;
   color: var(--pine3);
   font-family: var(--font-d);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
 }
-.topbar .crumb span {
+.topbar .crumb .cr-sep {
+  color: var(--muted);
+  font-weight: 600;
+  margin: 0 6px;
+}
+.topbar .crumb .cr-page {
   color: var(--muted);
   font-weight: 600;
 }
 .search {
-  flex: 1;
+  flex: 1 1 120px;
+  min-width: 0;
   max-width: 400px;
   margin-left: auto;
-  display: flex;
+  /* off until the page switches it on with .is-on: only the dashboard and the
+     institution directory have something to find, and an inline `display:flex`
+     from shell.js used to beat the stylesheet's own narrow-screen rule below,
+     squeezing the field down to a 29 px input at 360 px */
+  display: none;
   align-items: center;
   gap: 8px;
   background: var(--card);
@@ -197,6 +214,13 @@
   border-radius: 12px;
   padding: 0 13px;
   height: 44px;
+}
+/* a phone bar has no room for a field that shrinks below a readable width:
+   below 641 px the search stays off and the crumb keeps the space */
+@media (min-width: 641px) {
+  .search.is-on {
+    display: flex;
+  }
 }
 .search input {
   border: 0;
@@ -245,7 +269,9 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .topbar .crumb span {
+  /* the actor and the slash go; the page title is what says where you are */
+  .topbar .crumb .cr-role,
+  .topbar .crumb .cr-sep {
     display: none;
   }
   .topbar #langBtn {
@@ -1904,8 +1930,12 @@
     padding: 24px 0;
     gap: 24px;
   }
+  /* the header keeps the page's 16px gutters at every size: `.container` sets
+     them, and this rule used to wipe them to 0 — that is what let a 229px brand
+     plus a 144px action group sit edge to edge and clip Sign in on a 360px
+     phone */
   .pnav-in {
-    padding: 10px 0;
+    padding: 10px 16px;
     gap: 10px;
   }
   .brand {
@@ -2012,10 +2042,11 @@
     margin: 10px 12px;
     padding: 11px 12px;
   }
-  /* the drawer's own bottom padding: the last row has to be reachable when the
-     phone's navigation bar is sitting over the bottom of the screen */
+  /* the drawer is above the nav now (z 80), so it owns the bottom of the
+     screen: no reserved strip, and Safety centre / Sign out sit on the edge
+     where a thumb expects them */
   .sidebar {
-    padding-bottom: calc(92px + var(--safe-b));
+    padding-bottom: calc(10px + var(--safe-b));
   }
   .bottom-nav {
     display: flex;
@@ -5938,9 +5969,31 @@ main.view {
     display: none;
   }
 }
+/* below the links' breakpoint they are gone (display:none) and their auto
+   margin with them — so the actions take the auto margin themselves and stay
+   on the right edge instead of sitting beside the brand. Same specificity as
+   the `.pnav-links + .pnav-right` reset above, later in the file, so it wins. */
+@media (max-width: 1024px) {
+  .pnav-links + .pnav-right {
+    margin-left: auto;
+  }
+}
 @media (max-width: 420px) {
   .pnav-user span:first-child {
     display: none;
+  }
+  /* the KENYA chip is the first thing to go: the brand word is the name a
+     visitor reads, the chip is a decoration, and at 360px it was the 57px that
+     pushed Sign in off the screen */
+  .pnav .brand small {
+    display: none;
+  }
+  .pnav-in {
+    gap: 8px;
+  }
+  .brand {
+    min-width: 0;
+    font-size: 16px;
   }
 }
 
@@ -13757,4 +13810,165 @@ textarea.input {
 }
 .nowrap {
   white-space: nowrap;
+}
+
+/* a message that never left this device: a dashed edge and a line of its own,
+   in the same language as the amber "not paid" rows */
+.msg.is-unsent p,
+.msg.is-unsent .msg-text {
+  opacity: 0.85;
+}
+.msg .msg-unsent {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 4px;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--amber);
+  opacity: 1;
+}
+.msg.is-unsent {
+  border: 1px dashed var(--amber);
+}
+
+/* ---------- the day calendar, in the request sheet and the checkout ----------
+   A month at a time, Monday first, with the days a tutor keeps open carrying a
+   small count of how many bands are on them. The teacher's palette: cream grid,
+   pine for the chosen day, lime for the days that are open. */
+.reqcal {
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--card);
+  padding: 10px 12px 12px;
+}
+.cal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.cal-head b {
+  font-family: var(--font-d);
+  font-size: 14px;
+  color: var(--pine3);
+  letter-spacing: -0.01em;
+}
+.cal-nav {
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--wash-9);
+  color: var(--pine3);
+  cursor: pointer;
+}
+.cal-nav:hover {
+  background: var(--cream2);
+}
+.cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 4px;
+}
+.cal-dow {
+  text-align: center;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+  padding-bottom: 2px;
+}
+.cal-cell {
+  position: relative;
+  aspect-ratio: 1;
+  min-height: 34px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: transparent;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--muted);
+  cursor: default;
+  font-variant-numeric: tabular-nums;
+}
+.cal-cell.pad {
+  background: none;
+}
+.cal-cell.has {
+  background: rgba(16, 185, 129, 0.12);
+  border-color: rgba(16, 185, 129, 0.28);
+  color: var(--pine3);
+  cursor: pointer;
+}
+.cal-cell.has:hover {
+  background: rgba(16, 185, 129, 0.2);
+}
+.cal-cell.has i {
+  position: absolute;
+  top: 3px;
+  right: 4px;
+  font-size: 8.5px;
+  font-style: normal;
+  font-weight: 800;
+  color: var(--pine3);
+  opacity: 0.65;
+}
+.cal-cell.on {
+  background: var(--pine);
+  border-color: var(--pine);
+  color: #fff;
+  box-shadow: 0 6px 14px -8px rgba(14, 115, 87, 0.75);
+}
+.cal-cell.on i {
+  color: #fff;
+  opacity: 0.85;
+}
+.cal-cell.off {
+  opacity: 0.4;
+}
+[data-theme="night"] .reqcal {
+  background: var(--card);
+}
+
+/* ---------- Safety centre / Sign out: the bottom of the drawer ----------
+   Three rules had grown over each other here — a wrapping row, a fixed row and
+   a column — and the account block ended up a card floating above the bottom
+   edge with its right-hand word cut to "Sign o…". This is the last word on it:
+   the block is the last row of the drawer, two full-width rows inside it, and
+   no text is ever ellipsised away on a 390px phone. */
+.side-foot {
+  margin: 10px 12px calc(10px + var(--safe-b));
+  margin-top: auto;
+  border-radius: 14px;
+  padding: 10px;
+}
+.side-foot .foot-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  align-items: stretch;
+}
+.side-foot .foot-link,
+.side-foot a {
+  width: 100%;
+  min-height: 34px;
+  padding: 6px 8px;
+  justify-content: flex-start;
+  border-radius: 10px;
+  white-space: normal;
+  overflow: visible;
+}
+.side-foot .foot-link span,
+.side-foot a span {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+  min-width: 0;
 }

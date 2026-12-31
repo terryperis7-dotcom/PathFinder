@@ -2588,7 +2588,7 @@ body.lsn.is-live {
   overflow: auto;
 }
 .lsn-note-body:empty::before {
-  content: "Nothing written yet. Whatever you type below is what everyone sees here.";
+  content: "Nothing written yet. Tap Edit to write — everyone sees what you save here.";
   color: var(--lsn-muted);
 }
 .lsn-note-formula {
@@ -5192,4 +5192,306 @@ body:has(.lsn-live.is-on) .lsn-toasts {
   height: 100dvh;
   width: 100vw;
   border-radius: 0;
+}
+
+/* ============================================================
+   Section 2 — the lobby at every size (Lobby-1..5)
+
+   These rules are deliberately last in the file: they state the final layout
+   for the three narrow/short shapes the old phone rules kept breaking.
+   ============================================================ */
+
+.lsn-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--lsn-ink);
+  text-decoration: none;
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 6px 10px;
+  border: 1px solid var(--lsn-line);
+  border-radius: 8px;
+  white-space: nowrap;
+}
+.lsn-back::before { content: "\2190"; }
+.lsn-back:hover { background: var(--lsn-wash, rgba(0, 0, 0, 0.04)); }
+.lsn-lobby-head .lsn-brand { margin-left: auto; }
+.lsn-lobby-head .lsn-pill { margin-left: 0; }
+
+/* Lobby-3: 641-1023px — preview fills the card at 16:9. The old max-height:
+   32vh clamped it to a narrow strip. */
+@media (min-width: 641px) and (max-width: 1023px) {
+  #lobbyScreen .lsn-preview {
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    max-height: 38vh;
+    min-height: 0;
+  }
+  #lobbyScreen .lsn-preview-off { padding: 12px 20px 70px; }
+}
+
+/* Lobby-1: below 640px — cap the preview at 30vh and pin Join to the bottom so
+   it is reachable without scrolling the whole lobby. */
+@media (max-width: 640px) {
+  #lobbyScreen .lsn-lobby-body { padding-bottom: 80px; }
+  #lobbyScreen .lsn-lobby-head #roomCount { display: none; }
+  .lsn-back-long { display: none; }
+  #lobbyScreen .lsn-preview {
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    max-height: 30vh;
+    min-height: 0;
+  }
+  #lobbyScreen .lsn-preview-off { padding: 8px 14px 62px; font-size: 12px; }
+  #lobbyScreen .lsn-preview-acts { bottom: 8px; }
+  #lobbyScreen .lsn-round { width: 36px; height: 36px; }
+  #lobbyScreen #joinBtn {
+    position: sticky;
+    bottom: calc(6px + env(safe-area-inset-bottom, 0px));
+    z-index: 6;
+    width: 100%;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22);
+  }
+}
+
+/* Lobby-2: short landscape — two columns, preview left, name and Join right,
+   banner on one line, smaller preview buttons. */
+@media (orientation: landscape) and (max-height: 500px) {
+  #lobbyScreen .lsn-card { max-width: none; }
+  #lobbyScreen .lsn-lobby-head { padding: 8px 12px; }
+  #lobbyScreen .lsn-banner {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    padding: 6px 12px;
+    font-size: 12px;
+  }
+  #lobbyScreen .lsn-lobby-body {
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+    gap: 14px;
+    padding: 10px 14px;
+    align-items: start;
+  }
+  #lobbyScreen .lsn-preview {
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    max-height: none;
+    min-height: 0;
+  }
+  #lobbyScreen .lsn-preview-off { padding: 6px 12px 46px; font-size: 11.5px; }
+  #lobbyScreen .lsn-preview-acts { bottom: 6px; gap: 6px; }
+  #lobbyScreen .lsn-round { width: 30px; height: 30px; }
+  #lobbyScreen .lsn-meter { display: none; }
+  #lobbyScreen .lsn-checks { margin-top: 8px; gap: 10px; flex-wrap: wrap; font-size: 11.5px; }
+  #lobbyScreen .lsn-side { display: flex; flex-direction: column; gap: 8px; }
+  #lobbyScreen .lsn-h1 { font-size: 20px; margin: 2px 0; }
+  #lobbyScreen .lsn-sub { margin: 0 0 6px; }
+  #lobbyScreen .lsn-agenda,
+  #lobbyScreen #joinNote { display: none; }
+  #lobbyScreen #joinBtn { position: static; box-shadow: none; }
+}
+
+/* ============================================================
+   Section 3 — the video call (Call-overlay, Call-6..22, New-3)
+
+   Last in the file so the short-screen and board overrides above cannot take
+   these rules back.
+   ============================================================ */
+
+/* Call-overlay: an absolutely positioned overlay escapes a `position: static`
+   picture box and lands over the whiteboard. Confine it to the video strip.
+   The board layout sets `position: static` on purpose (it used to send the
+   self view to the top-right of the whole canvas), so the rule that puts the
+   box back is stated with the same selectors, one for each view. */
+@media (max-width: 1023px) {
+  .lsn-live.is-board #mainVideoBox,
+  .lsn-live.is-board[data-view] #mainVideoBox,
+  .lsn-live.is-board[data-view="gallery"] #mainVideoBox,
+  .lsn-live.is-board[data-view="split"] #mainVideoBox,
+  .lsn-live.is-board[data-view="board"] #mainVideoBox {
+    position: relative;
+    overflow: hidden;
+  }
+}
+
+/* Call-6: one timer and one connection chip — the header ones. */
+.lsn-live #stageClock,
+.lsn-live #ovQuality,
+.lsn-live .lsn-quality {
+  display: none !important;
+}
+
+/* Call-10: every control carries a short visible label under its icon. The
+   button stays a circle; the word sits under it, so nothing is drawn on top
+   of the icon and nothing is clipped by the circle. */
+.lsn-live .lsn-dock .lsn-ctl {
+  position: relative;
+}
+.lsn-live .lsn-dock .lsn-ctl .lbl,
+.lsn-live .lsn-dock .lsn-ctl .lbl-s {
+  position: absolute;
+  top: calc(100% + 3px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: auto;
+  height: auto;
+  overflow: visible;
+  clip-path: none;
+  white-space: nowrap;
+  font-size: 10.5px;
+  line-height: 1.1;
+  font-weight: 600;
+  color: var(--lsn-muted);
+  pointer-events: none;
+}
+.lsn-live .lsn-dock .lsn-ctl .lbl {
+  display: none;
+}
+.lsn-live .lsn-dock .lsn-ctl .lbl-s {
+  display: block;
+}
+/* the room for the words under the buttons */
+.lsn-live .lsn-dock {
+  padding-bottom: calc(22px + env(safe-area-inset-bottom, 0px));
+}
+
+/* Call-12: the theme moon must be legible in light mode too. */
+.lsn-live .lsn-round.lsn-theme {
+  color: var(--lsn-ink);
+  border: 1px solid var(--lsn-line);
+  background: var(--lsn-white);
+}
+[data-theme="dark"] .lsn-live .lsn-round.lsn-theme {
+  color: #f2f4f7;
+  border-color: rgba(255, 255, 255, 0.28);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+/* Call-17: your own tile is a small corner picture you can drag clear of the
+   other face and the controls. */
+.lsn-live .lsn-tile.is-draggable {
+  cursor: grab;
+  touch-action: none;
+}
+.lsn-live .lsn-tile.is-draggable:active {
+  cursor: grabbing;
+}
+
+/* Call-20: in full-whiteboard mode the faces sit in the chat column above the
+   composer, never on top of the messages or the Send button. */
+.lsn-live .lsn-railvideo {
+  position: static;
+  flex: 0 0 auto;
+  max-height: 34%;
+  overflow: hidden;
+}
+.lsn-live .lsn-compose {
+  position: relative;
+  z-index: 4;
+  flex: 0 0 auto;
+  background: var(--lsn-white);
+}
+
+/* Call-16: the in-app leave dialog's confirm button. The night theme paints
+   every solid button green, so the rule is repeated with the theme's own
+   specificity — otherwise "Leave lesson" turns green at night. */
+.lsn-card-sheet-acts .lsn-btn.is-danger,
+:root[data-theme="dark"] .lsn-card-sheet-acts .lsn-btn.is-danger,
+:root:not([data-theme]) .lsn-card-sheet-acts .lsn-btn.is-danger {
+  background: var(--lsn-red);
+  border-color: var(--lsn-red);
+  color: #fff;
+}
+:root[data-theme="dark"] .lsn-card-sheet-acts .lsn-btn.is-danger:hover:not(:disabled),
+:root:not([data-theme]) .lsn-card-sheet-acts .lsn-btn.is-danger:hover:not(:disabled) {
+  background: #d8453a;
+}
+
+/* Call-22: dark mode must not drain the red out of End call. */
+[data-theme="dark"] .lsn-live #ctlLeave,
+[data-theme="dark"] .lsn-live .lsn-ctl.is-leave {
+  background: var(--lsn-red) !important;
+  border-color: var(--lsn-red) !important;
+  color: #fff !important;
+}
+
+/* Call-9: four tabs on a phone, with the headcount and the invite link in the
+   People tab that is now reachable. */
+.lsn-live .lsn-mtabs {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.lsn-live #mTabPeople .lsn-tab-count,
+.lsn-live #inviteBox {
+  font-size: 11px;
+}
+.lsn-live #inviteBox {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px;
+  border-bottom: 1px solid var(--lsn-line);
+}
+
+/* Call-14: no screen-share control on a phone (no getDisplayMedia). */
+@media (max-width: 640px) {
+  .lsn-live #ctlShare {
+    display: none !important;
+  }
+}
+
+/* Call-21: on a phone's Board tab, the video strip shows the other person —
+   keep a small self-view in its corner so you can still see yourself. */
+@media (max-width: 1023px) {
+  .lsn-live.is-board .lsn-tiles {
+    display: block;
+    position: absolute;
+    right: 8px;
+    top: 8px;
+    bottom: auto;
+    width: 76px;
+    z-index: 4;
+  }
+  .lsn-live.is-board .lsn-tile {
+    aspect-ratio: 4 / 3;
+  }
+}
+
+/* Call-13: short landscape — video and board side by side, compact footer. */
+@media (orientation: landscape) and (max-height: 500px) {
+  .lsn-live.is-board .lsn-canvas,
+  .lsn-live.is-board[data-view] .lsn-canvas {
+    grid-template-columns: 30% minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .lsn-live.is-board #mainVideoBox,
+  .lsn-live.is-board[data-view] #mainVideoBox {
+    grid-column: 1;
+    grid-row: 1;
+    width: 100%;
+    height: 100%;
+  }
+  .lsn-live.is-board .lsn-canvas > .lsn-board-wrap,
+  .lsn-live.is-board[data-view] .lsn-canvas > .lsn-board-wrap {
+    grid-column: 2;
+    grid-row: 1;
+    height: 100%;
+    border-top: 0;
+    border-left: 1px solid var(--lsn-line);
+  }
+  .lsn-live .lsn-mtabs { padding: 2px 6px; }
+  .lsn-live .lsn-notice { padding: 4px 10px; font-size: 11px; }
+  .lsn-live .lsn-dock { padding: 4px 8px; }
+  .lsn-live .lsn-ctl { min-height: 40px; padding: 3px 7px; font-size: 10px; }
+  .lsn-live .lsn-ctl svg { width: 18px; height: 18px; }
+  .lsn-live .lsn-top { padding: 4px 8px; }
+}
+
+/* Call-11: the header's layout switch and the dock's Whiteboard button are the
+   same action, so the dock's copy is hidden where the header's is visible. */
+@media (min-width: 1024px) {
+  .lsn-live #ctlBoard {
+    display: none !important;
+  }
 }

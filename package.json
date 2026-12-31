@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "description": "Free KUCCPS, HELB, TVET, KCSE and CBC guidance for Kenyan students, parents and tutors. Plain HTML, CSS and JavaScript — no build step.",
-  "homepage": "https://pathfinder-two-tau.vercel.app",
+  "homepage": "https://pathfinder-blond-iota.vercel.app",
   "license": "MIT",
   "type": "commonjs",
   "scripts": {

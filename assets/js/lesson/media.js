@@ -262,7 +262,7 @@ Media.tileList = function tileList() {
 function mediaRemoteName(uid) {
   const people = (typeof LSN !== "undefined" && LSN.people) || [];
   const hit = people.find((p) => String(p.agora_uid) === String(uid));
-  return hit ? hit.name : "In the room";
+  return (hit && hit.name) || callOtherName();
 }
 
 /* ---------- quality ---------- */

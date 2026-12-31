@@ -574,6 +574,26 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
   }
 
   let bad = 0;
+  /* ---------- a check that did not arrive is not a demo build ----------
+     The health call failed once, pfPayConfig swallowed it as "not configured",
+     and the card offered "Pay · demo" on a deployment wired to real Daraja. A
+     learner pressed it and got a DEMO receipt for a real booking. */
+  {
+    const { w } = await load("student/sessions.html", STU, state(), { "pay:health": { __status: 500 } });
+    await wait(400);
+    const card = txt($(w, "#sessionsBox"));
+    check("mode: an unanswered health check is not a demo build", !$(w, "[data-pay-demo]"), card.slice(0, 120));
+    check("mode: the card says the service did not answer", /did not answer|unreachable/i.test(card), card.slice(0, 160));
+    check("mode: and offers a retry instead", Boolean($(w, "[data-pay-retry]")));
+    check("mode: no prompt is sent while it is unreachable", callsOf(w, "stk").length === 0);
+  }
+  /* a deployment that really has no Daraja keys may say so, and only then */
+  {
+    const { w } = await load("student/sessions.html", STU, state(), { "pay:health": { configured: false, missing: ["MPESA_PASSKEY"] } });
+    await wait(400);
+    check("mode: a deployment with no keys is allowed to offer the simulator", Boolean($(w, "[data-pay-demo]")), txt($(w, "#sessionsBox")).slice(0, 120));
+  }
+
   for (const r of results) {
     if (r.ok) console.log("  ok   " + r.name);
     else {

@@ -436,17 +436,47 @@ function openAvatarPicker() {
       toast("That picture did not load — try another one", "i-info", true);
       return;
     }
-    /* one write, and it says whether the device kept it */
-    const res = pfSaveProfile({ avatar: next });
+    /* one write, and it says whether the device kept it. A big photo is given
+       one more chance much smaller before anybody is told it failed: the most
+       common failure is a photo that is simply too heavy for this origin. */
+    let res = pfSaveProfile({ avatar: next });
+    let kept = res.ok;
+    if (!kept && next.kind === "upload" && next.data) {
+      const smaller = pfTinyData(next.data);
+      if (smaller) {
+        const again = pfSaveProfile({ avatar: Object.assign({}, next, { data: smaller }) });
+        kept = again.ok;
+        res = again;
+      }
+    }
     closeModal();
     if (typeof renderShell === "function") renderShell();
     if (typeof renderProfile === "function") renderProfile();
     if (typeof pfCardRefresh === "function") pfCardRefresh();
-    if (res.ok) toast("Picture updated", "i-check");
-    else if (res.reason === "picture")
-      toast("This browser is too full for that photo — the initials were kept", "i-info", true);
+    if (kept) toast("Picture saved", "i-check");
+    else if (res.reason === "picture" || res.reason === "verify")
+      toast("This browser will not store a picture that size — your initials were kept", "i-info", true);
     else toast("This browser refused the save — the picture was not changed", "i-info", true);
   });
+}
+
+/* A second, much smaller copy for a browser that would not take the first one.
+   96px square, jpeg, a few kilobytes — which every origin can hold. It only
+   works when the picture is already decoded (it is: the modal is showing it),
+   and it returns "" when it cannot, so the caller can tell the truth. */
+function pfTinyData(dataUrl) {
+  try {
+    const img = new Image();
+    img.src = dataUrl;
+    if (!img.complete || !img.width) return "";
+    const side = Math.min(img.width, img.height) || 1;
+    const c = document.createElement("canvas");
+    c.width = c.height = Math.max(1, Math.round(Math.min(96, side)));
+    c.getContext("2d").drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, c.width, c.height);
+    return c.toDataURL("image/jpeg", 0.7);
+  } catch (e) {
+    return "";
+  }
 }
 
 /* Shrink to 160 × 160 (cover crop) so a 4 MB phone photo cannot blow the

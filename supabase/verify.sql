@@ -156,10 +156,42 @@ with checks as (
     and exists (select 1 from pg_constraint where conname = 'payments_mode_check'),
     'same migration'
   union all
+  /* phase 1 (S1): turned around on purpose. The old row asked whether the demo
+     insert policy existed; that policy was the hole — a learner could insert a
+     success row with a DEMO receipt. The question is now whether the browser can
+     write a payment at all, and the answer must be no. */
   select
-    'payments · the browser can only write a demo row',
-    exists (select 1 from pg_policies where tablename = 'payments' and policyname = 'payment demo insert')
+    'payments · the browser cannot write a payment at all',
+    not has_table_privilege('authenticated', 'public.payments', 'insert')
+    and not exists (select 1 from pg_policies
+                    where tablename = 'payments' and cmd = 'INSERT')
     and exists (select 1 from pg_trigger where tgname = 'payments_guard' and not tgisinternal),
+    'same migration'
+  union all
+  select
+    'payments · a demo row is not money (settle, unlock, payout)',
+    pg_get_functiondef('public.pf_session_paid(bigint)'::regprocedure) like '%mode = ''mpesa''%'
+    and pg_get_functiondef('public.payments_settle()'::regprocedure) like '%mode = ''mpesa''%'
+    and pg_get_functiondef('public.pf_admin_payouts(date,date)'::regprocedure) like '%mode = ''mpesa''%',
+    'same migration'
+  union all
+  select
+    'bookings · the refund case and the signature are the server''s',
+    position('pf.case' in pg_get_functiondef('public.guard_booking()'::regprocedure)) > 0,
+    'phase 1'
+  union all
+  select
+    'functions · a signed-out visitor cannot ask whether a lesson was paid',
+    not exists (
+      select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+       where n.nspname = 'public' and p.proname = 'pf_session_paid'
+         and has_function_privilege('anon', p.oid, 'execute')),
+    'phase 1'
+  union all
+  select
+    'subscriptions · the subject and the clock are the server''s',
+    position('pf.system' in pg_get_functiondef('public.guard_booking()'::regprocedure)) > 0
+    and position('new.subject := old.subject' in pg_get_functiondef('public.guard_booking()'::regprocedure)) > 0,
     'same migration'
   union all
   select

@@ -532,11 +532,11 @@
 }
 /* a green button keeps white lettering at night: the mint used for ink on
    paper would be the same green as the button itself */
-:root[data-theme="dark"] .lsn-btn:not(.is-ghost):not(.is-quiet) {
+:root[data-theme="dark"] .lsn-btn:not(.is-ghost):not(.is-quiet):not(.is-danger) {
   background: #1a8261;
   color: #fff;
 }
-:root[data-theme="dark"] .lsn-btn:not(.is-ghost):not(.is-quiet):hover:not(:disabled) {
+:root[data-theme="dark"] .lsn-btn:not(.is-ghost):not(.is-quiet):not(.is-danger):hover:not(:disabled) {
   background: #1f9a73;
 }
 
@@ -1182,11 +1182,11 @@
   }
   /* a green button keeps white lettering at night: the mint used for ink on
    paper would be the same green as the button itself */
-:root:not([data-theme]) .lsn-btn:not(.is-ghost):not(.is-quiet) {
+:root:not([data-theme]) .lsn-btn:not(.is-ghost):not(.is-quiet):not(.is-danger) {
     background: #1a8261;
     color: #fff;
   }
-  :root:not([data-theme]) .lsn-btn:not(.is-ghost):not(.is-quiet):hover:not(:disabled) {
+  :root:not([data-theme]) .lsn-btn:not(.is-ghost):not(.is-quiet):not(.is-danger):hover:not(:disabled) {
     background: #1f9a73;
   }
   /* three surfaces the reference design repainted in daylight — the role chip in

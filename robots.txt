@@ -4,4 +4,4 @@ Allow: /
 Disallow: /admin/
 Disallow: /tutor/
 Disallow: /student/profile.html
-Sitemap: /sitemap.xml
+Sitemap: https://pathfinder-blond-iota.vercel.app/sitemap.xml

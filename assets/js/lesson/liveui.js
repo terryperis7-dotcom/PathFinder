@@ -93,14 +93,12 @@
       b.demo ? "Demo call" : [b.subject, isTutor() ? "your lesson" : "1-on-1"].filter(Boolean).join(" · ")
     );
 
-    /* the guardian named in the safeguard strip, when there is one on file */
-    const guard = $("#guardText");
-    if (guard) {
-      const g = b.guardian_name;
-      guard.textContent = g
-        ? "Guardian summary shared with " + g + "."
-        : "Guardian summary shared with the guardian on record.";
-    }
+    /* New-1: there is no guardian block here any more.
+       It read "Guardian summary shared with the guardian on record" (or named a
+       `b.guardian_name` that no endpoint has ever returned). No server code sends
+       a guardian anything, so the sentence was a promise the room could not keep.
+       Removed rather than reworded: the strip keeps the Act, the safety sheet and
+       the downloadable summary, which are all things that exist. */
   }
 
   /* ---------- who is talking ----------
@@ -180,6 +178,41 @@
     const old = document.getElementById("lsnSheet");
     if (old) old.remove();
   }
+  /* Call-16: the room's own accessible Yes/Stay dialog. Promise resolves true
+     only on the confirm button; Escape, backdrop, Close or Stay resolves false. */
+  function confirmSheet(message, yesLabel) {
+    return new Promise((resolve) => {
+      let done = false;
+      const finish = (value) => {
+        if (done) return;
+        done = true;
+        document.removeEventListener("keydown", onKey, true);
+        closeSheet();
+        resolve(value);
+      };
+      const onKey = (e) => {
+        if (e.key === "Escape") {
+          e.stopPropagation();
+          finish(false);
+        }
+      };
+      const wrap = sheet(
+        `<h3>Leave this lesson?</h3>
+         <p>${esc(message || "")}</p>
+         <div class="lsn-card-sheet-acts">
+           <button class="lsn-btn is-ghost is-sm" data-sheet-close type="button">Stay</button>
+           <button class="lsn-btn is-sm is-danger" id="sheetConfirm" type="button">${esc(yesLabel || "Leave")}</button>
+         </div>`
+      );
+      document.addEventListener("keydown", onKey, true);
+      wrap.addEventListener("click", (e) => {
+        if (e.target === wrap || e.target.closest("[data-sheet-close]")) finish(false);
+        if (e.target.closest("#sheetConfirm")) finish(true);
+      });
+      const stay = wrap.querySelector("[data-sheet-close]");
+      if (stay) stay.focus();
+    });
+  }
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape") return;
     closeSheet();
@@ -236,7 +269,7 @@
       <p>Everything here is a rule the platform is held to, not a promise:</p>
       <dl>
         <dt>Kenya Children Act 2022</dt><dd>An adult tutor and a learner are never alone off-platform. This room stays inside Pathfinder, where both sides can be reviewed.</dd>
-        <dt>A guardian on record</dt><dd>The adult who booked the lesson holds the booking and the payment, on their own page. A lesson cannot be booked for a learner without them.</dd>
+        <dt>Who holds the booking</dt><dd>The learner who booked it sees the booking, the receipt and the notes on their own account, on their own page. A guardian can see any of it by being shown the screen — there is no guardian login yet, and nothing is sent to one.</dd>
         <dt>Nothing is recorded</dt><dd>No audio, no video and no screen capture is stored. The notes and the board are the only things kept, and both people can see them.</dd>
         <dt>No contact details</dt><dd>Phone numbers, handles and links are not allowed in the chat. If someone asks you to move the lesson to WhatsApp, report it — the report reaches a person.</dd>
         <dt>One tap to leave</dt><dd>End call closes the room for both sides. Nothing after that can reopen it without a new booking.</dd>
@@ -507,14 +540,6 @@
       box.addEventListener("blur", paintNotes);
     }
 
-    /* the header's share segment and the bar's share button are one action */
-    const segShare = $("#segShare");
-    if (segShare)
-      segShare.addEventListener("click", () => {
-        const real = $("#ctlShare");
-        if (real) real.click();
-      });
-
     /* full whiteboard from the bar, mirrored from the header segment */
     const ctlBoard = $("#ctlBoard");
     if (ctlBoard)
@@ -686,6 +711,43 @@
     return wanted;
   }
 
+  /* Call-17: with two people on screen, keep your own tile small and let the
+     learner/tutor move it out of the way of the other face or the controls. */
+  function wireSelfDrag() {
+    const box = $("#tileBox");
+    if (!box || box.dataset.dragWired === "1") return;
+    box.dataset.dragWired = "1";
+    let drag = null;
+    box.addEventListener("pointerdown", (e) => {
+      const tile = e.target.closest('.lsn-tile[data-key="self"]');
+      if (!tile || !tile.classList.contains("is-draggable")) return;
+      const canvas = $("#liveCanvas");
+      if (!canvas) return;
+      const cr = canvas.getBoundingClientRect();
+      const tr = tile.getBoundingClientRect();
+      drag = { tile, dx: e.clientX - tr.left, dy: e.clientY - tr.top, cr, tr };
+      try { tile.setPointerCapture(e.pointerId); } catch (err) {}
+      e.preventDefault();
+    });
+    box.addEventListener("pointermove", (e) => {
+      if (!drag) return;
+      const { tile, dx, dy, cr, tr } = drag;
+      /* the tile travels with the pointer, but never off the canvas and never
+         over the control bar at the bottom of it */
+      const x = Math.max(4, Math.min(cr.width - tr.width - 4, e.clientX - cr.left - dx));
+      const y = Math.max(4, Math.min(cr.height - tr.height - 4, e.clientY - cr.top - dy));
+      tile.style.transform =
+        "translate(" +
+        Math.round(x - (tr.left - cr.left)) +
+        "px," +
+        Math.round(y - (tr.top - cr.top)) +
+        "px)";
+    });
+    const end = () => { drag = null; };
+    box.addEventListener("pointerup", end);
+    box.addEventListener("pointercancel", end);
+  }
+
   function watchRoom() {
     const live = document.getElementById("liveScreen");
     if (!live) return;
@@ -704,6 +766,7 @@
       const paneMo = new MutationObserver(() => placeVideos());
       paneMo.observe(paneChat, { attributes: true, attributeFilter: ["class"] });
     }
+    wireSelfDrag();
     /* a view switch changes the board's box, so the canvas has to be measured
        again — without this the board keeps the size of the view it was born in */
     mo.callback = null;
@@ -746,6 +809,7 @@
     crumb,
     connectionSheet,
     safetySheet,
+    confirmSheet,
     placeVideos
   };
 })();

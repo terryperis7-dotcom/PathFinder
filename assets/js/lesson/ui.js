@@ -48,7 +48,33 @@ const UI = {
   startedAt: 0
 };
 
+/* Call-7 / Call-18: the other person's name comes from the booking before any
+   fallback, and "You" never doubles into "You (you)". */
+function callOtherName() {
+  const b = (typeof LSN !== "undefined" && LSN.brief) || {};
+  return b.role === "tutor" ? b.learner_name || "Learner" : b.tutor_name || "Tutor";
+}
+function callSelfLabel() {
+  const name = (typeof LSN !== "undefined" && LSN.brief && LSN.brief.my_name) || "You";
+  return name === "You" ? "You" : name + " (you)";
+}
+
 /* ---------- lobby ---------- */
+/* Lobby-5: a signed-out demo has no brief name. Walk the saved account and
+   profile first, then fall back to a role word — never leave the field blank. */
+function lobbySavedName(isTutor) {
+  try {
+    const sess = JSON.parse(localStorage.getItem("pf-session-v1") || "null");
+    const state = JSON.parse(localStorage.getItem("pf-state-v1") || "null");
+    const name =
+      (state && state.profile && state.profile.name) ||
+      (sess && sess.name) ||
+      (sess && sess.user && sess.user.name) ||
+      "";
+    if (String(name).trim()) return String(name).trim().slice(0, 40);
+  } catch (e) {}
+  return isTutor ? "Tutor" : "Learner";
+}
 function uiLobby(brief) {
   const b = brief || {};
   const isTutor = b.role === "tutor";
@@ -67,7 +93,7 @@ function uiLobby(brief) {
   setText("#lobbyRole", isTutor ? "You are the tutor" : "You are the learner");
   if (b.group) setText("#lobbyEyebrow", "Group lesson" + (isTutor ? "" : " with " + (b.tutor_name || "a tutor")));
   const nameInput = document.getElementById("joinName");
-  if (nameInput && !nameInput.value) nameInput.value = b.my_name || "";
+  if (nameInput && !nameInput.value) nameInput.value = b.my_name || lobbySavedName(isTutor);
   setText(
     "#joinNote",
     isTutor
@@ -164,7 +190,7 @@ function uiVideo(list) {
     try {
       main.user.videoTrack.play(mainBox);
     } catch (e) {}
-    setText("#mainVideoName", mediaRemoteName(main.uid) || "In the room");
+    setText("#mainVideoName", mediaRemoteName(main.uid) || callOtherName());
     mainBox.style.visibility = "visible";
   } else {
     /* nobody else has a camera on: show your own, so the space is not blank */
@@ -172,7 +198,7 @@ function uiVideo(list) {
       try {
         Media.cam.play(mainBox);
       } catch (e) {}
-      setText("#mainVideoName", ((LSN.brief && LSN.brief.my_name) || "You") + " (you)");
+      setText("#mainVideoName", callSelfLabel());
       mainBox.style.visibility = "visible";
     } else {
       mainBox.style.visibility = "hidden";
@@ -232,6 +258,7 @@ function uiVideo(list) {
       el.style.display = "";
     }
     el.dataset.key = item.key;
+    el.classList.toggle("is-draggable", Boolean(item.self));
     if (!el.parentNode) tileBox.appendChild(el);
   });
 
@@ -282,6 +309,9 @@ function uiChatAdd(message) {
   UI.chatRendered.add(String(message.id));
   const list = document.getElementById("chatList");
   if (!list) return true;
+  /* Call-19: "No messages yet" is a placeholder, not the first message. */
+  const empty = list.querySelector(":scope > p.lsn-sub");
+  if (empty) empty.remove();
   const mine = String(message.from_id) === String((LSN.brief && LSN.brief.my_id) || "");
   const row = document.createElement("div");
   row.className = "lsn-msg" + (mine ? " is-mine" : "");
@@ -318,9 +348,12 @@ function uiPeople(people) {
   const rows = Array.isArray(people) ? people : [];
   LSN.people = rows;
   const seats = Number((LSN.brief && (LSN.brief.people_total || LSN.brief.seats_total)) || 2) || 2;
-  setText("#roomCountText", rows.length + " of " + Math.max(seats, rows.length) + " in the room");
-  /* the header pill says the same thing in fewer words */
-  setText("#peoplePillText", rows.length + " of " + Math.max(seats, rows.length));
+  /* Call-8: the people stream lists the *others*; count yourself once joined. */
+  const count = Math.max(rows.length, typeof LSN !== "undefined" && LSN.joined ? 1 : 0);
+  setText("#roomCountText", count + " of " + Math.max(seats, count) + " in the room");
+  /* the header pill and the phone People tab say the same thing in fewer words */
+  setText("#peoplePillText", count + " of " + Math.max(seats, count));
+  setText("#mPeopleCount", count + " of " + Math.max(seats, count));
   if (!list) return;
   if (!rows.length) {
     list.innerHTML = '<li><span class="lsn-sub">Nobody else is here yet.</span></li>';
@@ -336,7 +369,7 @@ function uiPeople(people) {
         esc(initials(p.name)) +
         "</span><span>" +
         esc(p.name || "Someone") +
-        (isMe ? " (you)" : "") +
+        (isMe && p.name && p.name !== "You" ? " (you)" : "") +
         '</span><span class="who">' +
         esc(role + hand) +
         "</span></li>"
@@ -548,6 +581,12 @@ function uiPane(which) {
   });
   const compose = document.getElementById("chatCompose");
   if (compose) compose.style.display = which === "chat" ? "" : "none";
+  /* Call-15: the notes pane is where you write, so the box is there when the
+     pane opens — no hunting for an Edit button first. */
+  if (which === "notes") {
+    const notes = document.getElementById("paneNotes");
+    if (notes) notes.classList.add("is-editing");
+  }
   [
     ["#tabChat", "chat"],
     ["#tabNotes", "notes"],
@@ -563,17 +602,19 @@ function uiPane(which) {
 function uiMobileView(which) {
   const live = document.getElementById("liveScreen");
   if (!live) return;
-  ["board", "chat", "notes"].forEach((key) => live.classList.toggle("is-" + key, key === which));
+  ["board", "chat", "notes", "people"].forEach((key) => live.classList.toggle("is-" + key, key === which));
   [
     ["#mTabBoard", "board"],
     ["#mTabChat", "chat"],
-    ["#mTabNotes", "notes"]
+    ["#mTabNotes", "notes"],
+    ["#mTabPeople", "people"]
   ].forEach(([sel, key]) => {
     const btn = document.querySelector(sel);
     if (btn) btn.classList.toggle("is-on", key === which);
   });
   if (which === "chat") uiPane("chat");
   if (which === "notes") uiPane("notes");
+  if (which === "people") uiPane("people");
   if (which === "board") setTimeout(boardResize, 30);
 }
 

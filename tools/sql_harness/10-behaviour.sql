@@ -107,10 +107,14 @@ begin
       ('a lesson nobody paid for cannot start', 'refused', 'refused', true);
   end;
 
-  -- the learner pays PathFinder before the class: one successful row, 600
-  perform set_config('request.jwt.claim.sub', learner::text, true);
+  -- the learner pays PathFinder before the class: one successful row, 600.
+  -- Phase 1 (S1): the browser may no longer insert a payment, so the row is
+  -- written the way the payment function writes it — with no `sub` claim, which
+  -- is the service role. Everything after this line still runs as the learner.
+  perform set_config('request.jwt.claim.sub', '', true);
   insert into public.payments (booking_id, learner_id, tutor_id, amount_kes, msisdn_masked, status, mode, mpesa_receipt)
   values (bid, learner, tprof, 600, '2547•••678', 'success', 'mpesa', 'QK70PREPAY');
+  perform set_config('request.jwt.claim.sub', learner::text, true);
   insert into results (step, want, got, ok) values
     ('paying before the class makes the lesson payable', 'y',
      case when public.pf_session_paid(bid) then 'y' else 'n' end,
@@ -186,8 +190,12 @@ begin
   /* v40: the fee is taken before the room opens, so a second success — after
      the lesson, or from a retried prompt — must be impossible */
   begin
+    /* again the payment function's write, so the refusal that is checked here is
+       the one-success-per-session index and not the S1 door */
+    perform set_config('request.jwt.claim.sub', '', true);
     insert into public.payments (booking_id, learner_id, tutor_id, amount_kes, msisdn_masked, status, mode, mpesa_receipt)
     values (bid, learner, tprof, amt, '2547•••678', 'success', 'mpesa', 'QK71ABC2XZ2');
+    perform set_config('request.jwt.claim.sub', learner::text, true);
     insert into results (step, want, got, ok) values
       ('a lesson cannot be paid twice', 'refused', 'allowed', false);
   exception when others then
@@ -644,9 +652,12 @@ begin
   perform set_config('request.jwt.claim.sub', learner::text, true);
   update public.bookings set status = 'Running' where id = early_bid;
   update public.bookings set status = 'Ended' where id = early_bid;
-  /* Paid is the system's word, not a page's: the money row is what says it */
+  /* Paid is the system's word, not a page's: the money row is what says it.
+     Phase 1 (S1): written as the payment function writes it. */
+  perform set_config('request.jwt.claim.sub', '', true);
   insert into public.payments (booking_id, learner_id, tutor_id, amount_kes, msisdn_masked, status, mode, mpesa_receipt)
   values (early_bid, learner, tprof, 600, '2547•••678', 'success', 'mpesa', 'QK70SECOND');
+  perform set_config('request.jwt.claim.sub', learner::text, true);
   b := public.pf_request_refund(early_bid, 'I do not think that was a full hour');
   perform set_config('request.jwt.claim.sub', admin::text, true);
   b := public.pf_resolve_refund(early_bid, 'pay_tutor', 'The tutor sent the recording.');
@@ -739,8 +750,12 @@ begin
       from public.payments p
      where p.tutor_id = tprof
        and p.status = 'success'
+       /* the sheet answers for the WEEK the money arrived in, so the expectation
+          has to read the same seven days. This said (wk_from + 1) — one day — so
+          the sheet was compared against a window that only contained Monday, and
+          every run from Tuesday onwards reported nine failures. */
        and p.created_at >= wk_from::timestamptz
-       and p.created_at <  (wk_from + 1)::timestamptz;
+       and p.created_at <  (wk_from + 7)::timestamptz;
 
     sheet := public.pf_admin_payouts(wk_from, wk_from + 6);
     pct   := coalesce((sheet->>'commission_pct')::numeric, 10);
@@ -832,6 +847,210 @@ begin
       insert into results (step, want, got, ok) values
         ('a tutor cannot read the whole payout sheet', 'refused', 'refused', true);
     end;
+  end;
+
+
+  /* ================= phase 1 · money and the guards around it =================
+     Four rules the app depends on, each proved by trying to break it. They run
+     last because they leave rows behind on purpose (a refused insert is still a
+     refusal) and because they must not disturb the lesson above. */
+  declare
+    p1_bid   bigint;
+    p1_bid2  bigint;
+    p1_tut   uuid := tprof;
+    n_rows   integer;
+    got_stat text;
+    got_fee  integer;
+    got_min  integer;
+    got_end  timestamptz;
+    got_subj text;
+    unlocked boolean;
+  begin
+    /* ---- S1 · a learner cannot write a payment row ----
+       The old policy let any signed-in learner insert, and the guard turned the
+       row into a success with a DEMO receipt. Try exactly that. */
+    perform set_config('request.jwt.claim.sub', learner::text, true);
+    begin
+      insert into public.payments (booking_id, learner_id, tutor_id, amount_kes,
+                                   msisdn_masked, status, mode, mpesa_receipt)
+      values (bid, learner, p1_tut, 500, '2547•••678', 'success', 'demo', 'DEMO123');
+      insert into results (step, want, got, ok)
+        values ('S1 · a learner cannot insert a payment', 'refused', 'allowed', false);
+    exception when others then
+      insert into results (step, want, got, ok)
+        values ('S1 · a learner cannot insert a payment', 'refused', 'refused', true);
+    end;
+    insert into results (step, want, got, ok) values
+      ('S1 · and the insert privilege is really gone', 'n',
+       case when has_table_privilege('authenticated', 'public.payments', 'insert') then 'y' else 'n' end,
+       not has_table_privilege('authenticated', 'public.payments', 'insert'));
+    insert into results (step, want, got, ok) values
+      ('S1 · and there is no insert policy left on it', '0',
+       (select count(*)::text from pg_policies
+         where schemaname = 'public' and tablename = 'payments' and cmd = 'INSERT'),
+       (select count(*) from pg_policies
+         where schemaname = 'public' and tablename = 'payments' and cmd = 'INSERT') = 0);
+
+    /* ---- S2 · a demo row is not money ----
+       Written with the service role (no sub claim), which is the only way a row
+       gets in now. It must not unlock the lesson and must not appear on the
+       payout sheet. */
+    /* S3 forces every page-made booking to 'Requested', so the fixture walks the
+       legal moves instead of being born Ended: confirmed by the tutor, then run
+       and ended by the learner. */
+    insert into public.bookings (learner_id, tutor_id, subject, slot_day, slot_time, mode, status, minutes, fee_kes)
+    values (learner, p1_tut, 'Demo check', 'Sat', '9:00 AM', 'Online', 'Ended', 60, 500)
+    returning id into p1_bid;
+    perform set_config('request.jwt.claim.sub', tutor::text, true);
+    update public.bookings set status = 'Confirmed' where id = p1_bid;
+    perform set_config('request.jwt.claim.sub', learner::text, true);
+    update public.bookings set status = 'Running' where id = p1_bid;
+    update public.bookings set status = 'Ended' where id = p1_bid;
+
+    perform set_config('request.jwt.claim.sub', '', true);
+    insert into public.payments (booking_id, learner_id, tutor_id, amount_kes,
+                                 msisdn_masked, status, mode, mpesa_receipt)
+    values (p1_bid, learner, p1_tut, 500, '2547•••678', 'success', 'demo', 'DEMO999');
+
+    insert into results (step, want, got, ok) values
+      ('S2 · a demo row does not settle the session', 'Ended',
+       (select status::text from public.bookings where id = p1_bid),
+       (select status from public.bookings where id = p1_bid) = 'Ended');
+    insert into results (step, want, got, ok) values
+      ('S2 · and it does not unlock the lesson room', 'n',
+       case when public.pf_session_paid(p1_bid) then 'y' else 'n' end,
+       public.pf_session_paid(p1_bid) = false);
+
+    /* a demo success on the same session is still invisible to the sheet */
+    perform set_config('request.jwt.claim.sub', admin::text, true);
+    insert into results (step, want, got, ok) values
+      ('S2 · a demo success is not on the payout sheet', '0',
+       (select count(*)::text
+          from jsonb_array_elements(public.pf_admin_payouts(current_date - 7, current_date + 7)->'tutors') t,
+               jsonb_array_elements(t->'lines') l
+         where (l->>'mode') = 'demo'),
+       (select count(*) from jsonb_array_elements(public.pf_admin_payouts(current_date - 7, current_date + 7)->'tutors') t,
+               jsonb_array_elements(t->'lines') l
+         where (l->>'mode') = 'demo') = 0);
+
+    /* ---- S3 · a booking cannot be created already paid ----
+       A learner posts a row that is already Paid, already timed and priced. */
+    perform set_config('request.jwt.claim.sub', learner::text, true);
+    insert into public.bookings (learner_id, tutor_id, subject, slot_day, slot_time, mode,
+                                 status, paid_at, fee_kes, started_at, ended_at, extra_minutes, minutes)
+    values (learner, p1_tut, 'Free lesson', 'Sun', '2:00 PM', 'Online',
+            'Paid', now(), 0, now() - interval '1 hour', now(), 30, 60)
+    returning id, status::text, fee_kes, paid_at, started_at, ended_at, extra_minutes
+      into p1_bid, got_stat, got_fee, got_end, got_end, got_end, got_min;
+
+    insert into results (step, want, got, ok) values
+      ('S3 · a booking cannot be born Paid', 'Requested',
+       (select status::text from public.bookings where id = p1_bid),
+       (select status from public.bookings where id = p1_bid) = 'Requested');
+    insert into results (step, want, got, ok) values
+      ('S3 · nor with a paid_at it chose', 'null',
+       coalesce((select paid_at::text from public.bookings where id = p1_bid), 'null'),
+       (select paid_at from public.bookings where id = p1_bid) is null);
+    insert into results (step, want, got, ok) values
+      ('S3 · nor with a fee it made up', 'null',
+       coalesce((select fee_kes::text from public.bookings where id = p1_bid), 'null'),
+       (select fee_kes from public.bookings where id = p1_bid) is null);
+    insert into results (step, want, got, ok) values
+      ('S3 · nor with a clock already running', 'null',
+       coalesce((select started_at::text from public.bookings where id = p1_bid), 'null'),
+       (select started_at from public.bookings where id = p1_bid) is null
+        and (select ended_at from public.bookings where id = p1_bid) is null);
+    insert into results (step, want, got, ok) values
+      ('S3 · and extra_minutes starts at zero', '0',
+       (select extra_minutes::text from public.bookings where id = p1_bid),
+       (select extra_minutes from public.bookings where id = p1_bid) = 0);
+
+    /* ---- S4 · the clock, the length and the subject belong to the server ----
+       The learner who is on the session tries to shrink it after teaching. The
+       session is taken through its legal moves first: a request is confirmed by
+       the tutor, then it runs, then it ends. */
+    perform set_config('request.jwt.claim.sub', tutor::text, true);
+    update public.bookings set status = 'Confirmed' where id = p1_bid;
+    perform set_config('request.jwt.claim.sub', learner::text, true);
+    update public.bookings set status = 'Running' where id = p1_bid;
+    update public.bookings set status = 'Ended' where id = p1_bid;
+    perform set_config('request.jwt.claim.sub', learner::text, true);
+    update public.bookings
+       set minutes = 15, extra_minutes = 0, ended_at = now() - interval '30 minutes',
+           started_at = now() - interval '20 minutes', subject = 'Nothing much'
+     where id = p1_bid;
+
+    insert into results (step, want, got, ok) values
+      ('S4 · a learner cannot shorten the agreed length', (select minutes::text from public.bookings where id = p1_bid), '60',
+       (select minutes from public.bookings where id = p1_bid) = 60);
+    insert into results (step, want, got, ok) values
+      ('S4 · nor move when it ended', 'unchanged',
+       case when (select ended_at from public.bookings where id = p1_bid) > now() - interval '5 minutes'
+            then 'unchanged' else 'moved' end,
+       (select ended_at from public.bookings where id = p1_bid) > now() - interval '5 minutes');
+    insert into results (step, want, got, ok) values
+      ('S4 · nor rename what was taught', 'Free lesson',
+       (select subject from public.bookings where id = p1_bid),
+       (select subject from public.bookings where id = p1_bid) = 'Free lesson');
+
+    /* and the note — which a learner may edit — still goes through */
+    update public.bookings set note = 'Please bring paper 2' where id = p1_bid;
+    insert into results (step, want, got, ok) values
+      ('S4 · but the note is still theirs to write', 'Please bring paper 2',
+       (select note from public.bookings where id = p1_bid),
+       (select note from public.bookings where id = p1_bid) = 'Please bring paper 2');
+
+    /* the lesson room may still move the clock: lesson_extend sets pf.quiet, and
+       a running session is the one it may extend */
+    insert into public.bookings (learner_id, tutor_id, subject, slot_day, slot_time, mode)
+    values (learner, p1_tut, 'Extend check', 'Sun', '4:00 PM', 'Online')
+    returning id into p1_bid2;
+    perform set_config('request.jwt.claim.sub', tutor::text, true);
+    update public.bookings set status = 'Confirmed' where id = p1_bid2;
+    perform set_config('request.jwt.claim.sub', learner::text, true);
+    update public.bookings set status = 'Running' where id = p1_bid2;
+    perform set_config('pf.quiet', '1', true);
+    update public.bookings set extra_minutes = 15 where id = p1_bid2;
+    perform set_config('pf.quiet', '0', true);
+    insert into results (step, want, got, ok) values
+      ('S4 · the lesson room can still extend a session', '15',
+       (select extra_minutes::text from public.bookings where id = p1_bid2),
+       (select extra_minutes from public.bookings where id = p1_bid2) = 15);
+
+    /* ---- S4b · the refund case and the signature (the audit's finding) ----
+       A learner asks for a refund through the function, then tries to approve
+       their own case and to claim a signature with a plain PATCH. */
+    update public.bookings set status = 'Ended' where id = p1_bid2;
+    perform public.pf_request_refund(p1_bid2, 'The tutor never joined the call');
+    insert into results (step, want, got, ok) values
+      ('S4b · the learner can open a refund case', 'Refund requested',
+       (select status::text from public.bookings where id = p1_bid2),
+       (select status from public.bookings where id = p1_bid2) = 'Refund requested');
+
+    update public.bookings
+       set refund_decision = 'refund', refund_decided_at = now(), refunded_at = now()
+     where id = p1_bid2;
+    insert into results (step, want, got, ok) values
+      ('S4b · but cannot approve their own refund', 'null',
+       coalesce((select refund_decision from public.bookings where id = p1_bid2), 'null'),
+       (select refund_decision from public.bookings where id = p1_bid2) is null);
+
+    update public.bookings set refund_due_at = null, signed_at = now() where id = p1_bid2;
+    insert into results (step, want, got, ok) values
+      ('S4b · nor clear the 72-hour deadline', 'set',
+       case when (select refund_due_at from public.bookings where id = p1_bid2) is null then 'null' else 'set' end,
+       (select refund_due_at from public.bookings where id = p1_bid2) is not null);
+    insert into results (step, want, got, ok) values
+      ('S4b · nor claim a signature nobody gave', 'null',
+       coalesce((select signed_at::text from public.bookings where id = p1_bid2), 'null'),
+       (select signed_at from public.bookings where id = p1_bid2) is null);
+    perform set_config('request.jwt.claim.sub', admin::text, true);
+    perform public.pf_resolve_refund(p1_bid2, 'refund', 'The tutor did not join.');
+    insert into results (step, want, got, ok) values
+      ('S4b · the admin''s decision still lands', 'refund',
+       coalesce((select refund_decision from public.bookings where id = p1_bid2), 'null'),
+       (select refund_decision from public.bookings where id = p1_bid2) = 'refund');
+    perform set_config('request.jwt.claim.sub', learner::text, true);
   end;
 
   -- ---------- the room is closed to a bystander ----------

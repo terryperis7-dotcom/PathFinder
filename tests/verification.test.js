@@ -301,6 +301,30 @@ async function attachAndSend(env, key) {
     );
   }
 
+  /* ---------- one label, derived from data (All-24) ----------
+     A demonstration row, a real row with all four checks, and a real row with
+     two of them. The directory, the card and the checkout used to decide this
+     separately and disagreed; now every surface reads `tutorStatus()`. */
+  {
+    const { w } = await load("student/tutors.html", { id: "demo-stu", role: "student", name: "W", demo: true });
+    const lab = (t) => w.eval("tutorStatus(" + JSON.stringify(t) + ").label");
+    check("label: a demonstration row is Sample", lab({ id: "t1", name: "Brian", verified: true }) === "Sample", "");
+    check(
+      "label: a demonstration row gets no check badges",
+      w.eval("vBadges(" + JSON.stringify({ id: "t1", name: "Brian", verified: true }) + ")") === "",
+      ""
+    );
+    const four = { id: "live-1", live: true, checks: { tsc: true, id: true, conduct: true, safe: true } };
+    check("label: a real row with all four checks is Verified", lab(four) === "Verified", "");
+    const two = { id: "live-2", live: true, checks: { tsc: true, id: true, conduct: false, safe: false } };
+    check("label: a real row short of four checks is Awaiting verification", lab(two) === "Awaiting verification", "");
+    check("label: and reports how many are recorded", w.eval("tutorStatus(" + JSON.stringify(two) + ").n") === 2, "");
+    check(
+      "label: no surface still prints the second label",
+      !/Waiting on verification/i.test(fs.readFileSync(path.join(ROOT, "assets/js/core.js"), "utf8"))
+    );
+  }
+
   /* ---------- what must never appear ---------- */
   const html = fs.readFileSync(path.join(ROOT, "tutor/profile.html"), "utf8");
   check("privacy: no certificate or key in the tutor page", !/agora|certificate/i.test(html));

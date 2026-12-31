@@ -374,7 +374,7 @@ async function settleFinish(auto) {
       LSN.role === "tutor"
         ? "Finish the lesson now? The clock stops for both of you and the fee is worked out from the time used."
         : "Finish the lesson now? The clock stops for both of you, and your tutor agrees the fee with you.";
-    if (typeof window.confirm === "function" && !window.confirm(msg)) return;
+    if (!(await lessonConfirm(msg, "Finish lesson"))) return;
   }
   const btn = document.getElementById("settleBtn");
   if (btn && !auto) {

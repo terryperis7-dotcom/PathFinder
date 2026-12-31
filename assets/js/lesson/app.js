@@ -601,6 +601,7 @@ async function lessonJoin() {
 
     LSN.joined = true;
     LSN.joinedAt = Date.now();
+    uiPeople(LSN.people || []);
     screenOn("liveScreen");
     lessonWireLobbyControls();
     lessonRestoreView();
@@ -698,6 +699,7 @@ async function lessonJoinDemo() {
 
     LSN.joined = true;
     LSN.joinedAt = Date.now();
+    uiPeople(LSN.people || []);
     screenOn("liveScreen");
     lessonWireLobbyControls();
     lessonRestoreView();
@@ -887,6 +889,17 @@ function lessonWireLobbyControls() {
   };
   wire("selfMicBtn", () => lessonToggleMic());
   wire("selfCamBtn", () => lessonToggleCam());
+  /* Lobby-4: leaving the lobby must switch the camera and microphone off, not
+     just navigate away and leave the browser's recording light on. */
+  wire("lobbyBack", async () => {
+    if (Lesson.meterStop) {
+      try { Lesson.meterStop(); } catch (e) {}
+      Lesson.meterStop = null;
+    }
+    await mediaLeave();
+    Lesson.previewPromise = null;
+    Lesson.previewStarted = false;
+  });
   wire("inviteBtn", () => lessonCopyInvite());
   wire("ctlPanel", () => lessonTogglePanel());
   wire("panelClose", () => lessonTogglePanel(false));
@@ -1020,6 +1033,15 @@ function lessonWireInvite() {
 }
 
 function lessonWireControls() {
+  /* Call-14: screen sharing needs getDisplayMedia, which phones do not have.
+     Never offer a button that can only produce an error. */
+  const share = document.getElementById("ctlShare");
+  const canShare =
+    typeof navigator !== "undefined" &&
+    navigator.mediaDevices &&
+    typeof navigator.mediaDevices.getDisplayMedia === "function" &&
+    !(typeof window.matchMedia === "function" && window.matchMedia("(max-width: 640px)").matches);
+  if (share) share.hidden = !canShare;
   const wire = (sel, fn) => {
     const el = document.getElementById(sel);
     if (!el || el.dataset.wired === "1") return;
@@ -1104,7 +1126,7 @@ function lessonSendChat() {
   input.value = "";
   const mine = {
     id: uid("m"),
-    name: LSN.brief.my_name,
+    name: LSN.brief.my_name || "You",
     body,
     from_id: LSN.brief.my_id
   };
@@ -1138,6 +1160,7 @@ function lessonWireShell() {
   on("#mTabBoard", "click", () => uiMobileView("board"));
   on("#mTabChat", "click", () => uiMobileView("chat"));
   on("#mTabNotes", "click", () => uiMobileView("notes"));
+  on("#mTabPeople", "click", () => uiMobileView("people"));
   on("#stateRetry", "click", (ev) => {
     if (!document.getElementById("stateRetry").onclick) ev.preventDefault();
   });
@@ -1199,13 +1222,20 @@ async function lessonRenew() {
 }
 
 /* ---------- leaving ---------- */
+/* Call-16: a browser confirm() cannot be styled, is blocked in some embedded
+   browsers, and has no place in the room's own visual language. */
+async function lessonConfirm(message, yesLabel) {
+  if (typeof LiveUI !== "undefined" && typeof LiveUI.confirmSheet === "function")
+    return LiveUI.confirmSheet(message, yesLabel || "Yes");
+  return typeof window.confirm !== "function" || window.confirm(message);
+}
 async function lessonLeave() {
   if (LSN.leaving) return;
   const isTutor = LSN.role === "tutor";
   const message = isTutor
     ? "End the lesson for everyone? The room will close for both of you."
     : "Leave the lesson? You can come back with the same link.";
-  if (typeof window.confirm === "function" && !window.confirm(message)) return;
+  if (!(await lessonConfirm(message, isTutor ? "End lesson" : "Leave lesson"))) return;
 
   LSN.leaving = true;
   const mins = LSN.joinedAt ? (Date.now() - LSN.joinedAt) / 60000 : 0;

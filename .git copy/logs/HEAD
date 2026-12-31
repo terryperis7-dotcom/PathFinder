@@ -1,0 +1,15 @@
+0000000000000000000000000000000000000000 a4c0f683aaea83cc67a198f224719e0f6b2d8f22 Arena Agent <agent@arena.local> 1798579017 +0000	commit (initial): baseline: v46 as shipped before phase 1
+a4c0f683aaea83cc67a198f224719e0f6b2d8f22 a4c0f683aaea83cc67a198f224719e0f6b2d8f22 Arena Agent <agent@arena.local> 1798579017 +0000	checkout: moving from master to fix/phase-1-security-and-money
+a4c0f683aaea83cc67a198f224719e0f6b2d8f22 6069512c7fe0162dc5b4c5e492111d8f84032ed8 Arena Agent <agent@arena.local> 1798580787 +0000	commit: phase 1: money and the guards around it (S1-S6)
+6069512c7fe0162dc5b4c5e492111d8f84032ed8 6069512c7fe0162dc5b4c5e492111d8f84032ed8 Arena Agent <agent@arena.local> 1798586742 +0000	checkout: moving from fix/phase-1-security-and-money to fix/ui-safety-claims
+6069512c7fe0162dc5b4c5e492111d8f84032ed8 4855835553c69ded5fc645f8b569ed313b90a24d PathFinder <dev@pathfinder.ke> 1798588555 +0000	commit: ui section 1: stop the untrue safety claims (New-1, New-2, All-24, All-25, All-26, All-30)
+4855835553c69ded5fc645f8b569ed313b90a24d 831ae9742594302bd15bc116a4c9c58c8df770dc PathFinder <dev@pathfinder.ke> 1798588676 +0000	commit (amend): ui section 1: stop the untrue safety claims (New-1, New-2, All-24, All-25, All-26, All-30)
+831ae9742594302bd15bc116a4c9c58c8df770dc 050680c81d2f7152993872ecfbdf01687e5b0e47 PathFinder <dev@pathfinder.ke> 1798588679 +0000	commit (amend): ui section 1: stop the untrue safety claims (New-1, New-2, All-24, All-25, All-26, All-30)
+050680c81d2f7152993872ecfbdf01687e5b0e47 c5e9e5401f5b713811f6bf61e176f3aac423b7ae PathFinder <dev@pathfinder.ke> 1798588682 +0000	commit (amend): ui section 1: stop the untrue safety claims (New-1, New-2, All-24, All-25, All-26, All-30)
+c5e9e5401f5b713811f6bf61e176f3aac423b7ae 84b5cf9422b374c64b9030829e94a87e05c879bb PathFinder <dev@pathfinder.ke> 1798588687 +0000	commit (amend): ui section 1: stop the untrue safety claims (New-1, New-2, All-24, All-25, All-26, All-30)
+84b5cf9422b374c64b9030829e94a87e05c879bb 1e130da3476e94573cc59e7d14d975e56e2079e4 Arena Agent <agent@arena.local> 1798619194 +0000	commit: ui sections 2 and 3: the lobby at every size, and the video call
+1e130da3476e94573cc59e7d14d975e56e2079e4 1e130da3476e94573cc59e7d14d975e56e2079e4 git stash <git@stash> 1798718204 +0000	reset: moving to HEAD
+1e130da3476e94573cc59e7d14d975e56e2079e4 1e130da3476e94573cc59e7d14d975e56e2079e4 git stash <git@stash> 1798718264 +0000	reset: moving to HEAD
+1e130da3476e94573cc59e7d14d975e56e2079e4 1e130da3476e94573cc59e7d14d975e56e2079e4 git stash <git@stash> 1798718378 +0000	reset: moving to HEAD
+1e130da3476e94573cc59e7d14d975e56e2079e4 c4e3301e8c2b91b140e9d8c7ffcff568987b9a92 PathFinder <dev@pathfinder.ke> 1798718508 +0000	commit: ui section 4: the public header fits a 360 px phone, and the signed-in bar breathes
+c4e3301e8c2b91b140e9d8c7ffcff568987b9a92 2cdae408aa5b34d99cf72e1e07693b8e60f7c276 PathFinder <dev@pathfinder.ke> 1798718688 +0000	commit: H3: one canonical host, and every reference to it absolute

@@ -469,9 +469,13 @@ function renderShell() {
       ? `<div class="foot-row">${footBtn("safety-centre", "i-shield", t("safetycentre"))}${footBtn("signout", "i-logout", t("signout"))}</div>`
       : `<div class="foot-row"><a href="${urlFor("signin")}" data-nav="signin">${ic("i-lock", "sm")} Sign in</a><a href="${urlFor("signup")}" data-nav="signup">${ic("i-user", "sm")} Create account</a></div>`;
 
+  /* Three pieces, not a bare text node and a span: a phone hides the actor word
+     and the slash and keeps the page title, which is the half that says where
+     you are. It used to be `Student <span>/ Overview</span>` and the one phone
+     rule hid the span — leaving "Student" on its own. */
   const crumb = document.getElementById("crumb");
   if (crumb)
-    crumb.innerHTML = `${esc(SESSION ? (SESSION.role === "admin" ? "Administrator" : SESSION.role === "tutor" ? "Tutor" : "Student") : "Student")} <span>/ ${esc(CRUMB[PF_PAGE] || "")}</span>`;
+    crumb.innerHTML = `<span class="cr-role">${esc(SESSION ? (SESSION.role === "admin" ? "Administrator" : SESSION.role === "tutor" ? "Tutor" : "Student") : "Student")}</span><span class="cr-sep" aria-hidden="true">/</span><span class="cr-page">${esc(CRUMB[PF_PAGE] || "")}</span>`;
 
   const chip = document.getElementById("userChip");
   if (chip) {
@@ -482,47 +486,61 @@ function renderShell() {
     chip.onclick = () => (SESSION && typeof pfOpenProfileCard === "function" ? pfOpenProfileCard() : go("signin"));
   }
 
+  /* On or off by a class, not an inline style: the stylesheet decides when a
+     narrow phone can afford a field, and an inline `display` used to win over
+     its own rule and leave a 29 px input in the bar. */
   const search = document.getElementById("topSearch");
-  if (search) search.style.display = PF_PAGE === "dashboard" || PF_PAGE === "institutions" ? "flex" : "none";
+  if (search) search.classList.toggle("is-on", PF_PAGE === "dashboard" || PF_PAGE === "institutions");
 
-  const mid =
-    role === "tutor"
-      ? navLink("tspace", "i-chart", "Workspace", "", false)
-      : role === "admin"
-        ? "" // the console already has its own tab strip
-        : navLink("quiz", "i-spark", "My path", "", false);
+  /* ---------- the phone's bottom bar, one per job ----------
+     It used to be the learner's five for everybody, so a tutor's phone offered
+     Schools, Funding and a list of tutors to hire — a shopfront, not their
+     workbench. Each role now gets the five things it actually opens, and the
+     bar and the sidebar agree: same words, same order, same destinations. */
   const bn = document.getElementById("bottomNav");
   if (bn) {
-    const home = role === "tutor" ? "tspace" : role === "admin" ? "admin" : "dashboard";
     const adTabNow = (document.body && document.body.dataset.adtab) || "";
+    const t2 =
+      role === "tutor"
+        ? (typeof PF_LIVE_SELF_TUTOR !== "undefined" && PF_LIVE_SELF_TUTOR) ||
+          (SESSION && SESSION.tutorId && typeof findTutor === "function" ? findTutor(SESSION.tutorId) : null)
+        : null;
+    const tutorPending = t2 ? S.bookings.filter((b) => b.tutorId === t2.id && pfIs(b, "Requested")).length : 0;
     const bnItems =
       role === "admin"
         ? [
-            ["i-home", "Console", "admin"],
-            null,
-            ["i-cal", "Requests", "admin-requests"],
-            ["i-flag", "Safety", "admin-safety"],
-            ["i-db", "DPA", "admin-dpa"]
+            ["i-chart", "Console", "admin"],
+            ["i-users", "Users", "admin-users"],
+            ["i-cal", "Requests", "admin-requests", { badge: S.bookings.filter((b) => pfIs(b, "Requested")).length }],
+            ["i-coins", "Payments", "admin-payments"],
+            ["i-flag", "Safety", "admin-safety"]
           ]
-        : [
-            ["i-home", "Home", home],
-            null,
-            ["i-grid", "Schools", "institutions"],
-            ["i-coins", "Funding", "funding"],
-            ["i-users", "Tutors", "tutors"]
-          ];
+        : role === "tutor"
+          ? [
+              ["i-home", "Workspace", "tspace"],
+              ["i-cal", "Requests", "tspace", { tab: "requests", badge: tutorPending }],
+              ["i-users", "Students", "tutor-students"],
+              ["i-file", "Sessions", "tutor-sessions"],
+              ["i-chat", "Messages", "tutor-messages", { badge: myUnreadCount() }]
+            ]
+          : [
+              ["i-home", "Home", "dashboard"],
+              ["i-spark", "My path", "quiz"],
+              ["i-grid", "Schools", "institutions"],
+              ["i-coins", "Funding", "funding"],
+              ["i-users", "Tutors", "tutors"]
+            ];
     bn.innerHTML = bnItems
-      .map((item) =>
-        item
-          ? navLink(
-              item[2],
-              item[0],
-              item[1],
-              "",
-              role === "admin" && adTabNow ? adTabNow === AD_PAGE_TAB[item[2]] : PF_PAGE === item[2]
-            )
-          : mid
-      )
+      .map(([icon, label, view, extra]) => {
+        const params = extra && (extra.tab || extra.badge) ? extra : null;
+        const on =
+          role === "admin"
+            ? adTabNow
+              ? adTabNow === AD_PAGE_TAB[view]
+              : PF_PAGE === view
+            : PF_PAGE === view && !(params && params.tab);
+        return navLink(view, icon, label, (extra && extra.badge) || "", on, params);
+      })
       .join("");
   }
 
@@ -547,7 +565,7 @@ function safetySheet() {
       ${rule("i-chat", "", "Contact details blocked", "Phones, emails, @handles, WhatsApp, Telegram and links are rejected in request text.")}
       ${rule("i-flag", "rose", "Abusive language blocked", "Swearing, harassment and explicit terms are rejected before saving.")}
       ${rule("i-coins", "amber", "No money before review", "Never send a deposit, M-Pesa or registration fee to a tutor.")}
-      ${rule("i-user", "", "Guardian awareness", "Under-18 learners need a guardian to know about the session.")}
+      ${rule("i-user", "", "Tell a guardian yourself", "Under-18 learners must tell a guardian about the session — PathFinder does not contact one.")}
       ${rule("i-pin", "sky", "Online or public only", "First sessions are online or in a public venue — never a private home, never alone.")}
       ${rule("i-lock", "green", "Reviewer sees requests first", "The reviewer holds contact details, and blocked tutors cannot be booked.")}
     </div>

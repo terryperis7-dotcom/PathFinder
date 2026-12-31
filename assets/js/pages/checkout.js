@@ -1,8 +1,9 @@
 /* Safeguarded checkout (/student/checkout.html): the same request the quick
    modal makes, laid out so a learner (or a guardian) can see every part of it
    before it is sent — who, what, when, the focus, and what the fee is and is
-   not. No payment is taken here and none is held: the request goes to a
-   reviewer exactly as it does from the tutor list. */
+   not. Sending the request takes no money: it goes to a reviewer exactly as it
+   does from the tutor list, and the fee is paid by M-Pesa once the tutor has
+   confirmed the slot. */
 function renderCheckout() {
   const box = $("#checkoutBox");
   if (!box) return;
@@ -46,18 +47,20 @@ function renderCheckout() {
   let t = list.find((x) => x.id === wantTutor) || list[0];
   let subj =
     params.get("subject") && t.subjects.includes(params.get("subject")) ? params.get("subject") : t.subjects[0];
-  let slot = 0;
+  /* what the calendar reported: the date, the band, and the sentence both the
+     summary and the request use */
+  let pick = {};
   let mode = t.mode === "inperson" ? "In-person" : "Online";
 
   box.innerHTML = `<div class="page-head"><div>
       <span class="eyebrow">Booking · step 2 of 2</span>
       <h2 class="page-title">Safeguarded checkout</h2>
-      <p class="page-sub"><span class="chip lime">${ic("i-shield", "sm")} Reviewer sees it first</span><span class="chip">${ic("i-coins", "sm")} No payment taken</span><span class="chip">${ic("i-chat", "sm")} Contact details stay hidden</span></p>
+      <p class="page-sub"><span class="chip lime">${ic("i-shield", "sm")} Reviewer sees it first</span><span class="chip">${ic("i-coins", "sm")} Fee by M-Pesa after the tutor confirms</span><span class="chip">${ic("i-chat", "sm")} Contact details stay hidden</span></p>
     </div><div class="page-acts"><a class="btn btn-ghost btn-sm" href="${urlFor("tutors")}" data-nav="tutors">${ic("i-back", "sm")} Change tutor</a></div></div>
     <div class="alert-mock" style="margin-bottom:16px">${ic("i-info", "sm")} Sending a request is <b>free, and nothing is charged here</b>. The total below is the tutor's published rate for one slot, so the price is never a surprise. Once the tutor confirms, you pay by <b>M-Pesa</b> from Scheduled sessions — a prompt on your phone, no card, no deposit.</div>
     <div class="grid g2" style="align-items:start">
       <div class="stack">
-        <div class="card"><div class="sec-head"><div><h3>${ic("i-users", "sm")} 1 · The tutor</h3><p class="tiny muted">Verified tutors only — a badge follows a reviewer's record.</p></div></div>
+        <div class="card"><div class="sec-head"><div><h3>${ic("i-users", "sm")} 1 · The tutor</h3><p class="tiny muted">A badge follows a reviewer's record, not a claim on a profile.</p></div></div>
           <label class="flab" for="coTutor">Tutor</label>
           <select class="input" id="coTutor">${list
             .map(
@@ -70,8 +73,10 @@ function renderCheckout() {
         <div class="card"><div class="sec-head"><div><h3>${ic("i-cal", "sm")} 2 · What and when</h3><p class="tiny muted">Slots are the weekly windows the tutor published.</p></div></div>
           <label class="flab">Subject</label>
           <div class="prog-chips" id="coSubj" style="margin-bottom:14px"></div>
-          <label class="flab">Slot</label>
-          <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:14px" id="coSlots"></div>
+          <label class="flab">Which day</label>
+          <div id="coCal" style="margin-bottom:14px"></div>
+          <label class="flab">What time</label>
+          <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:14px" id="coSlots" data-cal-times></div>
           <label class="flab">Mode</label>
           <div class="prog-chips" id="coMode"></div>
         </div>
@@ -169,12 +174,6 @@ function renderCheckout() {
           `<button class="chip ${s === subj ? "lime" : ""}" data-subj="${esc(s)}" style="cursor:pointer">${esc(s)}</button>`
       )
       .join("");
-    $("#coSlots").innerHTML = pfTutorSlots(t)
-      .map(
-        (s, i) =>
-          `<button class="slot-opt${i === slot ? " sel" : ""}" data-slot="${i}">${ic("i-cal")} <b style="min-width:44px">${s.d}</b> <span class="muted">${s.t}</span></button>`
-      )
-      .join("");
     const modes = t.mode === "both" ? ["Online", "In-person"] : [t.mode === "online" ? "Online" : "In-person"];
     if (!modes.includes(mode)) mode = modes[0];
     $("#coMode").innerHTML = modes
@@ -190,13 +189,6 @@ function renderCheckout() {
         paintSum();
       })
     );
-    $$("[data-slot]", box).forEach((b) =>
-      b.addEventListener("click", () => {
-        slot = +b.dataset.slot;
-        paintOptions();
-        paintSum();
-      })
-    );
     $$("[data-mode]", box).forEach((b) =>
       b.addEventListener("click", () => {
         mode = b.dataset.mode;
@@ -205,13 +197,35 @@ function renderCheckout() {
       })
     );
   }
+  /* The same day-then-time calendar as the request sheet, from the same two
+     functions, so the two doors to a session ask the question identically. */
+  function paintWhen() {
+    const slots = pfTutorSlots(t);
+    const askOnly = !slots.length || (slots.length === 1 && slots[0].ask) || (typeof pfSlotsAreDefault === "function" && pfSlotsAreDefault(slots));
+    if (askOnly) {
+      $("#coCal").innerHTML = `<p class="tiny muted" style="margin:0;padding:10px 12px;border:1px dashed var(--line);border-radius:14px">${esc(
+        t.name.split(" ")[0]
+      )} has not published a week yet, so there is no day to pick.</p>`;
+      $("#coSlots").innerHTML = `<button type="button" class="slot-opt sel" data-slot="0">${ic("i-cal")} <b style="min-width:44px">Ask</b> <span class="muted">for a time</span></button>`;
+      pick = { day: "", band: slots[0] || null, label: "Tutor to propose a time" };
+      paintSum();
+      return;
+    }
+    $("#coCal").innerHTML = pfCalendarHTML(slots, {});
+    pfCalendarWire(box, slots, {}, (p) => {
+      pick = p;
+      paintSum();
+    });
+  }
+
   function paintSum() {
-    const s = pfTutorSlots(t)[slot] || { d: "—", t: "—" };
+    const s = pick && pick.band ? pick.band : null;
+    const when = (pick && pick.label) || (s ? s.d + " " + s.t : "—");
     const rate = t.rate;
     $("#coSum").innerHTML = `<div class="sec-head"><div><h3>${ic("i-coins", "sm")} The session, in numbers</h3>
         <p class="tiny muted">One slot at the tutor's published rate. Nothing is charged on this page.</p></div></div>
       <div class="sum-row"><span>${esc(t.name)} · ${esc(subj)}</span><b>KES ${rate}</b></div>
-      <div class="sum-row"><span>Slot</span><b>${esc(s.d)} ${esc(s.t)}</b></div>
+      <div class="sum-row"><span>Slot</span><b>${esc(when)}</b></div>
       <div class="sum-row"><span>Mode</span><b>${esc(mode)}</b></div>
       <div class="sum-row"><span>Platform fee</span><b>KES 0</b></div>
       <div class="sum-row"><span>Escrow or deposit</span><b>None</b></div>
@@ -229,11 +243,10 @@ function renderCheckout() {
       toast("Tick the guardian box first", "i-info");
       return;
     }
-    const s = pfTutorSlots(t)[slot];
     const b = pfRequestSession({
       tutorId: t.id,
       subject: subj,
-      slot: s ? `${s.d} ${s.t}` : "Slot TBC",
+      slot: (pick && pick.label) || "Slot TBC",
       mode,
       note: $("#coNote").value.trim(),
       noteLink: "sessions"
@@ -266,9 +279,10 @@ function renderCheckout() {
   $("#coTutor").addEventListener("change", (e) => {
     t = tById(e.target.value);
     subj = t.subjects[0];
-    slot = 0;
+    pick = {};
     paintTutor();
     paintOptions();
+    paintWhen();
     paintSum();
   });
   $("#coGuardian").addEventListener("change", () => {
@@ -295,6 +309,7 @@ function renderCheckout() {
   }
   paintTutor();
   paintOptions();
+  paintWhen();
   paintSum();
   paintChips();
   reveal();

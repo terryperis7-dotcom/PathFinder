@@ -147,6 +147,7 @@
       <div class="lsn-wrap">
         <div class="lsn-card">
           <div class="lsn-lobby-head">
+            <a class="lsn-back" id="lobbyBack" href="../student/sessions.html" aria-label="Back to my sessions">Back<span class="lsn-back-long"> to my sessions</span></a>
             <div class="lsn-brand">
               <span class="lsn-mark">
                 <svg><use href="#li-p" /></svg>
@@ -316,18 +317,8 @@
               aria-label="Full whiteboard"
               title="Full whiteboard"
             >
-              <svg><use href="#li-expand" /></svg>
+              <svg><use href="#li-pen" /></svg>
               <span class="lsn-view-lbl">Full whiteboard</span>
-            </button>
-            <button
-              class="lsn-view lsn-view-act"
-              id="segShare"
-              type="button"
-              aria-label="Share your screen"
-              title="Share your screen"
-            >
-              <svg><use href="#li-screen" /></svg>
-              <span class="lsn-view-lbl">Screen share</span>
             </button>
           </div>
           <button
@@ -650,7 +641,7 @@
               </p>
             </div>
             <div class="lsn-pane" id="panePeople" role="tabpanel">
-              <div class="lsn-invite" id="inviteBox" hidden>
+              <div class="lsn-invite" id="inviteBox">
                 <button class="lsn-btn is-sm" id="inviteStudentBtn" type="button">
                   <svg><use href="#li-link" /></svg>
                   Invite a student
@@ -667,24 +658,20 @@
         <button class="lsn-tab is-on" id="mTabBoard" type="button">Board</button>
         <button class="lsn-tab" id="mTabChat" type="button">Chat</button>
         <button class="lsn-tab" id="mTabNotes" type="button">Notes</button>
+        <button class="lsn-tab" id="mTabPeople" type="button">People <span class="lsn-tab-count" id="mPeopleCount">1 of 2</span></button>
       </div>
 
       <!-- the controls sit under the picture, the way a call's do -->
       <div class="lsn-dock" role="toolbar" aria-label="Lesson controls">
         <button class="lsn-ctl" id="ctlMic" type="button" aria-pressed="true" title="Mute" aria-label="Mute">
           <svg><use href="#li-mic" /></svg>
-          <span class="lbl">Mute</span>
+          <span class="lbl" aria-hidden="true">Mute</span>
           <span class="lbl-s">Mute</span>
         </button>
         <button class="lsn-ctl" id="ctlCam" type="button" aria-pressed="true" title="Video" aria-label="Video">
           <svg><use href="#li-cam" /></svg>
-          <span class="lbl">Video</span>
+          <span class="lbl" aria-hidden="true">Video</span>
           <span class="lbl-s">Video</span>
-        </button>
-        <button class="lsn-ctl" id="ctlShare" type="button" title="Share screen" aria-label="Share screen">
-          <svg><use href="#li-screen" /></svg>
-          <span class="lbl">Share screen</span>
-          <span class="lbl-s">Share</span>
         </button>
         <button
           class="lsn-ctl"
@@ -694,9 +681,14 @@
           title="Whiteboard"
           aria-label="Whiteboard"
         >
-          <svg><use href="#li-expand" /></svg>
-          <span class="lbl">Whiteboard</span>
+          <svg><use href="#li-pen" /></svg>
+          <span class="lbl" aria-hidden="true">Whiteboard</span>
           <span class="lbl-s">Board</span>
+        </button>
+        <button class="lsn-ctl" id="ctlShare" type="button" title="Share screen" aria-label="Share screen">
+          <svg><use href="#li-screen" /></svg>
+          <span class="lbl" aria-hidden="true">Share screen</span>
+          <span class="lbl-s">Share</span>
         </button>
         <button
           class="lsn-ctl"
@@ -707,7 +699,7 @@
           aria-label="Raise hand"
         >
           <svg><use href="#li-hand" /></svg>
-          <span class="lbl">Raise hand</span>
+          <span class="lbl" aria-hidden="true">Raise hand</span>
           <span class="lbl-s">Hand</span>
         </button>
         <button
@@ -720,7 +712,7 @@
           aria-label="Chat &amp; notes"
         >
           <svg><use href="#li-chat" /></svg>
-          <span class="lbl">Chat &amp; notes</span>
+          <span class="lbl" aria-hidden="true">Chat &amp; notes</span>
           <span class="lbl-s">Chat</span>
         </button>
         <span class="lsn-bar-note" id="handNote" hidden>Hand raised</span>
@@ -737,8 +729,12 @@
           <svg><use href="#li-check" /></svg>
         </span>
         <p>
-          <b>Logged under the Kenya Children Act 2022.</b>
-          <span id="guardText">Guardian summary shared with the guardian on record.</span>
+          <b>Kenya Children Act 2022.</b>
+          <!-- New-1: this used to read "Guardian summary shared with the guardian
+               on record". No part of the platform knows a guardian's address, so
+               nothing was ever sent to one. The sentence is gone, not replaced:
+               what is left is the rule the room is held to, and two things a
+               person can actually use — the safety sheet and the summary file. -->
           <button class="lsn-guard-link" id="guardMore" type="button">How this room is protected</button>
           <button class="lsn-guard-link" id="summaryLink" type="button">Download session summary</button>
         </p>

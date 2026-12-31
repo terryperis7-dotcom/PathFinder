@@ -302,6 +302,10 @@ async function enterDemo(w, ms) {
 }
 
 const click = (w, el) => el && el.dispatchEvent(new w.MouseEvent("click", { bubbles: true }));
+const confirmSheet = async (w) => {
+  const c = $(w, "#sheetConfirm");
+  if (c) { click(w, c); await settle(w, 80); }
+};
 /* on this page a control can sit inside a screen that is currently hidden, so
    "visible" here means the control itself is not hidden */
 const visible = (w, sel) => {
@@ -416,6 +420,24 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     );
     check("demo: the lesson is the booking's", text(w, "#lessonTitle") === "Mathematics", text(w, "#lessonTitle"));
     check("demo: the name field is on the card", Boolean($(w, "#joinName")));
+    check("lobby-4: a Back link leaves the lobby", /sessions\.html/.test(($(w, "#lobbyBack") || {}).getAttribute("href") || ""));
+    check("lobby-5: the name field is prefilled for a signed-out demo", ($(w, "#joinName") || {}).value === "Learner", ($(w, "#joinName") || {}).value);
+    try {
+      w.localStorage.setItem("pf-state-v1", JSON.stringify({ profile: { name: "Amina K." } }));
+      check("lobby-5: a saved profile name wins over the fallback", w.lobbySavedName(false) === "Amina K.");
+      w.localStorage.removeItem("pf-state-v1");
+    } catch (e) { check("lobby-5: saved profile name check", false, String(e)); }
+    const css = fs.readFileSync(path.join(ROOT, "assets/css/lesson.css"), "utf8");
+    check("lobby-1: Join sticks to the bottom on a phone", /#lobbyScreen #joinBtn\s*\{[^}]*position:\s*sticky/.test(css));
+    check("lobby-2: short landscape uses two columns", /@media \(orientation: landscape\) and \(max-height: 500px\)[\s\S]{0,400}grid-template-columns:\s*minmax\(0, 1\.15fr\)/.test(css));
+    check("lobby-3: tablet preview fills the card at 16:9", /@media \(min-width: 641px\) and \(max-width: 1023px\)[\s\S]{0,200}aspect-ratio:\s*16 \/ 9/.test(css));
+    check("call-6: the floating clock is hidden", /\.lsn-live #stageClock[\s\S]{0,80}display:\s*none/.test(css));
+    check(
+      "call-10: control labels are shown",
+      /\.lsn-live \.lsn-dock \.lsn-ctl \.lbl,\s*\n\.lsn-live \.lsn-dock \.lsn-ctl \.lbl-s\s*\{[\s\S]{0,300}clip-path:\s*none/.test(css) &&
+        /\.lsn-live \.lsn-dock \.lsn-ctl \.lbl-s\s*\{\s*\n\s*display:\s*block/.test(css)
+    );
+    check("call-22: dark mode keeps End call red", /\[data-theme="dark"\] \.lsn-live #ctlLeave[\s\S]{0,200}var\(--lsn-red\)/.test(css));
     check("demo: the role is stated, not asked", /you are the/i.test(text(w, "#lobbyRole")), text(w, "#lobbyRole"));
     check("demo: no token is asked for", fetches(w, "agora-token").length === 0);
     check("demo: no page error while saying it", errs.length === 0, errs.join(" | "));
@@ -423,6 +445,9 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     click(w, $(w, "#joinBtn"));
     await settle(w, 300);
     check("demo: join opens the live screens", visible(w, "#liveScreen"));
+    check("call-8: and counts you in the room", text(w, "#peoplePillText") === "1 of 2", text(w, "#peoplePillText"));
+    check("call-9: a People tab is reachable on the phone bar", Boolean($(w, "#mTabPeople")));
+    check("call-15: notes copy tells you how to write", /tap edit to write/i.test(fs.readFileSync(path.join(ROOT, "assets/css/lesson.css"), "utf8")));
     check("demo: without a channel to join", calls(w, "join").length === 0, String(calls(w, "join").length));
     check("demo: without minting a token", fetches(w, "agora-token").length === 0);
     check("demo: the camera is real, and local", w.__tracks.length >= 1, String(w.__tracks.length));
@@ -442,6 +467,27 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
       /only you/i.test($(w, "#chatInput").getAttribute("placeholder") || ""),
       $(w, "#chatInput").getAttribute("placeholder")
     );
+    /* Call-19 and New-3: sending a message clears the placeholder and names you */
+    $(w, "#chatInput").value = "Hello room";
+    click(w, $(w, "#chatSend"));
+    await settle(w, 160);
+    check("call-19: no messages yet is removed when a message arrives", !/no messages yet/i.test(text(w, "#chatList")), text(w, "#chatList"));
+    check(
+      "new-3: your own demo message is not labelled Someone",
+      !/Someone/.test(text(w, "#chatList")) && !/\?/.test(text(w, "#chatList")),
+      text(w, "#chatList").slice(0, 80)
+    );
+    check(
+      "call-7: and no tile says You (you)",
+      !/You \(you\)/i.test(text(w, "#tileBox") + " " + text(w, "#mainVideoBox") + " " + text(w, "#peopleList")),
+      (text(w, "#tileBox") + " " + text(w, "#mainVideoBox")).match(/.{0,40}You \(you\).{0,40}/i)
+    );
+    /* Call-16: leaving asks in the app's own dialog, not window.confirm */
+    $(w, "#ctlLeave").click();
+    await settle(w, 120);
+    check("call-16: leaving opens the in-app dialog", Boolean($(w, "#lsnSheet")) && /stay/i.test(text(w, "#lsnSheet")), text(w, "#lsnSheet").slice(0, 80));
+    click(w, $(w, "#lsnSheet [data-sheet-close]"));
+    await settle(w, 120);
 
     /* extending and finishing happen on this device, with no request at all */
     const before = fetches(w, "lesson_extend").length;
@@ -1028,6 +1074,8 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     click(w, $(w, "#joinBtn"));
     await settle(w, 260);
     click(w, $(w, "#ctlLeave"));
+    await settle(w, 120);
+    await confirmSheet(w);
     await settle(w, 260);
     check("leave: the ended screen is shown", !$(w, "#endedScreen").hidden, String(!$(w, "#endedScreen").hidden));
     check(
@@ -1057,6 +1105,8 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     click(w, $(w, "#joinBtn"));
     await settle(w, 260);
     click(w, $(w, "#ctlLeave"));
+    await settle(w, 120);
+    await confirmSheet(w);
     await settle(w, 300);
     check(
       "end: the tutor finishes through lesson_finish, which prices the lesson",
@@ -1260,6 +1310,8 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
 
     w.eval("Settle.startedAt = Date.now() - 61 * 60000; Settle.endsAt = Date.now() - 60000; settleTick();");
     click(w, $(w, "#settleBtn"));
+    await settle(w, 120);
+    await confirmSheet(w);
     await settle(w, 250);
 
     check("settle: finishing calls lesson_finish", fetches(w, "/rpc/lesson_finish").length === 1);
@@ -1331,6 +1383,8 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     await settle(w, 300);
     w.eval("Settle.startedAt = Date.now() - 61 * 60000; Settle.endsAt = Date.now() - 60000; settleTick();");
     click(w, $(w, "#settleBtn"));
+    await settle(w, 120);
+    await confirmSheet(w);
     await settle(w, 250);
 
     const tick = $(w, "#signTick");
@@ -1726,11 +1780,33 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
       /(clear|connecting|weak|offline)/i.test(text(w, "#ovQuality")),
       text(w, "#ovQuality")
     );
+    /* the strip names the law, offers the safety sheet and the summary, and
+       promises nothing about a guardian — no server code has ever sent one */
+    const strip = text(w, "#guardStrip");
+    check("chrome: the safeguard strip names the law", /children act 2022/i.test(strip), strip.slice(0, 110));
     check(
-      "chrome: the safeguard strip names the law and the guardian rule",
-      /children act 2022/i.test(text(w, "#guardStrip")) && /guardian/i.test(text(w, "#guardStrip")),
-      text(w, "#guardStrip").slice(0, 110)
+      "guardian: the strip makes no promise that a guardian is told anything",
+      !/guardian/i.test(strip) && !/shared with/i.test(strip),
+      strip
     );
+    check("guardian: no guardian name is invented into the room", !$(w, "#guardText"), "no #guardText");
+    /* open the safety sheet from the strip and read what it actually says */
+    click(w, $(w, "#guardMore"));
+    await settle(w, 160);
+    const sheetTxt = text(w, "#lsnSheet");
+    check(
+      "guardian: the safety sheet says who actually holds the booking",
+      /who holds the booking/i.test(sheetTxt) && /no guardian login yet/i.test(sheetTxt),
+      sheetTxt.slice(0, 220)
+    );
+    check(
+      "guardian: and makes no promise that a guardian is told or can watch",
+      !/guardian summary|is told|notified/i.test(sheetTxt),
+      sheetTxt
+    );
+    const guardSheetClose = w.document.querySelector("#lsnSheet [data-sheet-close]");
+    if (guardSheetClose) click(w, guardSheetClose);
+    await settle(w, 120);
 
     /* the notes card reads back what is in the shared notes */
     click(w, $(w, "#tabNotes"));
@@ -1800,19 +1876,31 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     if (sheet2) click(w, sheet2);
     await settle(w, 120);
 
-    /* the bar and the header agree about the board */
-    click(w, $(w, "#ctlBoard"));
+    /* Call-11: one layout switcher, one share control, no duplicates */
+    check("chrome: no duplicate share button in the header", !$(w, "#segShare"));
+    const chromeCss = fs.readFileSync(path.join(ROOT, "assets/css/lesson.css"), "utf8");
+    check(
+      "chrome: the dock's Whiteboard button is hidden where the header switch shows",
+      /@media \(min-width: 1024px\)[\s\S]{0,200}#ctlBoard\s*\{[\s\S]{0,80}display:\s*none/.test(
+        chromeCss
+      )
+    );
+    check("chrome: the one share control is in the dock", Boolean($(w, "#ctlShare")));
+    click(w, $(w, '#viewSwitch [data-view="board"]'));
     await settle(w, 140);
     check(
-      "chrome: the bar's Whiteboard button opens the full board",
+      "chrome: the Whiteboard switch opens the full board",
       live.getAttribute("data-view") === "board",
       String(live.getAttribute("data-view"))
     );
-    check("chrome: and says it is on", $(w, "#ctlBoard").getAttribute("aria-pressed") === "true");
-    click(w, $(w, "#ctlBoard"));
+    check(
+      "chrome: and says it is on",
+      $(w, '#viewSwitch [data-view="board"]').getAttribute("aria-pressed") === "true"
+    );
+    click(w, $(w, '#viewSwitch [data-view="gallery"]'));
     await settle(w, 140);
     check(
-      "chrome: pressing it again comes back to the video call",
+      "chrome: pressing Video call comes back",
       live.getAttribute("data-view") === "gallery",
       String(live.getAttribute("data-view"))
     );

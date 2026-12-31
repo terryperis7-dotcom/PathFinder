@@ -5,8 +5,8 @@
    here against the number the network hands it: when they differ, the device is
    running old JavaScript against new HTML — which is exactly the failure that
    looks like "the buttons are dead and the page will not scroll". */
-const PF_BUILD = "45";
-const PF_BUILD_NOTE = "one payment function, one URL, four secrets";
+const PF_BUILD = "46";
+const PF_BUILD_NOTE = "one navigation per role, a day-first calendar, a message that says when it did not go";
 /* ---------- DOM shortcuts ---------- */
 const $ = (s, r = document) => r.querySelector(s),
   $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -173,11 +173,24 @@ function pfWriteShelf(owner, profile) {
     }
   }
 }
+/* Read the shelf back and say what is actually on it. A write that returned
+   without throwing is not the same thing as a picture that is there: a browser
+   in private mode, a full origin, or a sandboxed frame accepts the call and
+   keeps nothing. `ok` is only true when the read-back matches. */
+function pfVerifyProfile(owner, profile) {
+  const got = pfProfileShelf()[owner];
+  if (!got) return false;
+  const want = JSON.stringify((profile && profile.avatar) || null);
+  const have = JSON.stringify(got.avatar || null);
+  return want === have;
+}
+
 /* One write for every profile edit, from any page. Returns {ok, reason?}. */
 function pfSaveProfile(patch) {
   S.profile = Object.assign({}, S.profile || {}, patch || {});
   const owner = pfProfileOwner();
-  const res = pfWriteShelf(owner, S.profile);
+  let res = pfWriteShelf(owner, S.profile);
+  if (res.ok && !pfVerifyProfile(owner, S.profile)) res = { ok: false, reason: "verify" };
   if (!res.ok && res.reason === "picture") S.profile.avatar = { kind: "initials" };
   S.profiles = S.profiles || {};
   S.profiles[owner] = Object.assign({}, S.profile);
@@ -207,11 +220,22 @@ function pfHydrateProfile() {
      device that was used before this build */
   const shelf = pfProfileShelf();
   const saved = shelf[String(SESSION.id)] || S.profiles[SESSION.id];
+  /* a person who picked a picture before they had an account keeps it: sign-up
+     must not be the moment their face disappears */
+  const guest = shelf.guest;
+  const rescued =
+    saved && saved.avatar && saved.avatar.kind && saved.avatar.kind !== "initials"
+      ? saved.avatar
+      : guest && guest.avatar && guest.avatar.kind && guest.avatar.kind !== "initials"
+        ? guest.avatar
+        : null;
   if (saved) {
     S.profile = Object.assign({}, PF_PROFILE_DEFAULTS, saved);
+    if (!saved.avatar && rescued) S.profile.avatar = rescued;
     if (!S.profile.name) S.profile.name = SESSION.name || "";
   } else {
     S.profile = Object.assign({}, PF_PROFILE_DEFAULTS, S.profile, {
+      ...(rescued ? { avatar: rescued } : {}),
       name: S.profile.name || SESSION.name || "",
       /* the two facts already given at sign-up are not asked for again */
       county: S.profile.county || SESSION.county || "",
@@ -925,7 +949,53 @@ function checksOf(t) {
     ov = S.verify[t.id] || {};
   return ["tsc", "id", "conduct", "safe"].map((k) => (ov[k] !== undefined ? ov[k] : !!base[k]));
 }
+/* ---------- one word per tutor, derived from data ----------
+   The directory used to say "these are samples" at the top and "verified tutor"
+   on the card, sometimes about the same person. There is now one function and one
+   label, and every surface reads it:
+
+     Sample                a demonstration record — never a claim about a person
+     Verified              every one of the four checks recorded, on a real row
+     Awaiting verification a real tutor a reviewer has not finished with
+
+   The four per-check badges stay (TSC, identity, conduct, safeguarding) because
+   each one is a separate fact a reviewer recorded. A sample gets no check badges
+   at all: there is nobody behind them. */
+function tutorChecks(t) {
+  const ov = (typeof S !== "undefined" && S && S.verify && S.verify[t && t.id]) || {};
+  const base = (t && t.checks) || {};
+  const out = { tsc: false, id: false, conduct: false, safe: false };
+  Object.keys(out).forEach((k) => {
+    out[k] = ov[k] !== undefined ? !!ov[k] : !!base[k];
+  });
+  return out;
+}
+function tutorStatus(t) {
+  const demo =
+    !!(t && (t.demo === true || t.sample === true)) ||
+    (typeof pfDemoAccount === "function" && pfDemoAccount() && !(t && t.live));
+  if (demo) return { k: "sample", label: "Sample", tone: "", n: 0 };
+  const c = tutorChecks(t);
+  const n = ["tsc", "id", "conduct", "safe"].filter((k) => c[k]).length;
+  const four = (t && t.verified === true) || n === 4;
+  if (!four || (t && t.verified === false)) {
+    return { k: "pending", label: "Awaiting verification", tone: "amber", n };
+  }
+  return { k: "verified", label: "Verified", tone: "green", n };
+}
+function tutorStatusChip(t) {
+  const st = tutorStatus(t);
+  return `<span class="chip ${st.tone}" title="${
+    st.k === "sample"
+      ? "Demonstration record: not a real tutor, and nothing here can be booked or paid for"
+      : st.k === "verified"
+        ? "All four checks recorded by a reviewer"
+        : "A reviewer has recorded " + st.n + " of 4 checks"
+  }">${st.k === "sample" ? ic("i-info", "sm") : st.k === "verified" ? ic("i-shield", "sm") : ic("i-clock", "sm")} ${st.label}</span>`;
+}
+/* the four check badges, but never on a demonstration row */
 function vBadges(t) {
+  if (tutorStatus(t).k === "sample") return "";
   const ov = S.verify[t.id] || {},
     base = t.checks || {};
   return [
@@ -1275,4 +1345,194 @@ if (typeof pfApplyRates === "function") {
   try {
     pfApplyRates();
   } catch (e) {}
+}
+
+/* ---------- choosing a time: the day first, then the band ----------
+   A learner used to be shown one flat list — "Mon 8–10 AM, Mon 2–4 PM, Tue
+   8–10 AM …" — which is not how anybody thinks about a week. Now the calendar
+   comes first: pick a day, and that day's bands appear under it.
+
+   The pattern is weekly (a tutor publishes "Tue 4–6 PM"), so every future date
+   with that weekday is a real date the tutor keeps open. The window is 8 weeks:
+   far enough to plan a mock, near enough that the promise means something.
+
+   One builder and one wiring function, used by the request sheet and by the
+   safeguarded checkout, so the two can never drift apart. */
+const PF_WEEK_CODE = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const PF_WEEK_NAME = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+const PF_MONTH_NAME = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+function pfCalKey(d) {
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return d.getFullYear() + "-" + m + "-" + day;
+}
+function pfCalISO(key) {
+  const p = String(key || "").split("-");
+  return new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]));
+}
+/* the weekday code the slot grid uses, from a real date */
+function pfCalDayCode(d) {
+  return PF_WEEK_CODE[(d.getDay() + 6) % 7];
+}
+function pfCalDateLabel(key) {
+  const d = pfCalISO(key);
+  if (!key || isNaN(d.getTime())) return "";
+  return PF_WEEK_NAME[(d.getDay() + 6) % 7] + " " + d.getDate() + " " + PF_MONTH_NAME[d.getMonth()].slice(0, 3);
+}
+/* which dates in the window are bookable, and which bands each one carries */
+function pfCalOpen(slots) {
+  const map = {};
+  (slots || []).forEach((s) => {
+    if (!s || s.ask || !s.d) return;
+    const code = PF_WEEK_CODE.indexOf(String(s.d).slice(0, 3)) >= 0 ? String(s.d).slice(0, 3) : null;
+    if (!code) return;
+    map[code] = map[code] || [];
+    map[code].push(s);
+  });
+  return map;
+}
+/* The first date in the window a learner can actually pick. */
+function pfCalFirstOpen(slots) {
+  const open = pfCalOpen(slots);
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  for (let i = 0; i < 56; i++) {
+    const d = new Date(today.getTime() + i * 86400000);
+    if ((open[pfCalDayCode(d)] || []).length) return pfCalKey(d);
+  }
+  return "";
+}
+
+/* The calendar itself: one month at a time, with the month's bookable days lit.
+   A month that has no bookable day at all shows the whole month dimmed and the
+   arrow takes the learner to one that does. */
+function pfCalendarHTML(slots, state) {
+  const open = pfCalOpen(slots);
+  const st = state || {};
+  const base = st.day ? pfCalISO(st.day) : new Date();
+  const y = st.monthY !== undefined ? st.monthY : base.getFullYear();
+  const m = st.monthM !== undefined ? st.monthM : base.getMonth();
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const first = new Date(y, m, 1);
+  const startPad = (first.getDay() + 6) % 7; /* Monday-first grid */
+  const daysInMonth = new Date(y, m + 1, 0).getDate();
+  const cells = [];
+  for (let i = 0; i < startPad; i++) cells.push("<span class=\"cal-cell pad\"></span>");
+  for (let day = 1; day <= daysInMonth; day++) {
+    const d = new Date(y, m, day);
+    const key = pfCalKey(d);
+    const ahead = Math.round((d - today) / 86400000);
+    const bands = open[pfCalDayCode(d)] || [];
+    const bookable = bands.length > 0 && ahead >= 0 && ahead <= 56;
+    const on = st.day === key;
+    cells.push(
+      `<button type="button" class="cal-cell${bookable ? " has" : " off"}${on ? " on" : ""}" data-cal-day="${key}"${
+        bookable ? "" : " disabled"
+      } aria-pressed="${on ? "true" : "false"}" aria-label="${esc(pfCalDateLabel(key))}${bookable ? ", " + bands.length + " times" : ", no times"}">${day}${
+        bookable ? `<i>${bands.length}</i>` : ""
+      }</button>`
+    );
+  }
+  return `<div class="reqcal" data-pfcal>
+    <div class="cal-head">
+      <button type="button" class="cal-nav" data-cal-move="-1" aria-label="Previous month">${ic("i-back", "sm")}</button>
+      <b>${PF_MONTH_NAME[m]} ${y}</b>
+      <button type="button" class="cal-nav" data-cal-move="1" aria-label="Next month">${ic("i-arr", "sm")}</button>
+    </div>
+    <div class="cal-grid">
+      ${PF_WEEK_CODE.map((d) => `<span class="cal-dow">${d.slice(0, 1)}</span>`).join("")}
+      ${cells.join("")}
+    </div>
+  </div>`;
+}
+/* the bands for the chosen day — the second half of the choice */
+function pfCalTimesHTML(slots, day, chosen) {
+  if (!day) return `<p class="tiny muted" style="margin:0">Pick a day above and its times appear here.</p>`;
+  const code = pfCalDayCode(pfCalISO(day));
+  const bands = (slots || []).filter((s) => s && !s.ask && String(s.d).slice(0, 3) === code);
+  if (!bands.length) return `<p class="tiny muted" style="margin:0">No times on that day.</p>`;
+  return bands
+    .map(
+      (s, i) =>
+        `<button type="button" class="slot-opt${chosen === i ? " sel" : ""}" data-slot="${i}">${ic("i-cal")} <b style="min-width:52px">${
+          esc(pfBandLabel(s.t))
+        }</b> <span class="muted">${esc(pfCalDateLabel(day))}</span></button>`
+    )
+    .join("");
+}
+/* Wire a calendar and its time list. onPick({day, slotIndex, label}) is called
+   on every change, and once at the start with the default day. */
+function pfCalendarWire(root, slots, state, onPick) {
+  if (!root) return null;
+  const st = state;
+  const paint = () => {
+    const cal = root.querySelector("[data-pfcal]");
+    if (cal) cal.outerHTML = pfCalendarHTML(slots, st);
+    const times = root.querySelector("[data-cal-times]");
+    if (times) times.innerHTML = pfCalTimesHTML(slots, st.day, st.slot);
+    wireOnce();
+    if (typeof onPick === "function") {
+      const code = st.day ? pfCalDayCode(pfCalISO(st.day)) : "";
+      const bands = (slots || []).filter((s) => s && !s.ask && String(s.d).slice(0, 3) === code);
+      const pick = bands[st.slot] || bands[0] || null;
+      onPick({
+        day: st.day,
+        slotIndex: bandIndex(slots, pick),
+        band: pick,
+        label: pick ? pfCalDateLabel(st.day) + " · " + pfBandLabel(pick.t) : ""
+      });
+    }
+  };
+  function bandIndex(all, pick) {
+    if (!pick) return 0;
+    return (all || []).filter((s) => s && !s.ask && String(s.d).slice(0, 3) === String(pick.d).slice(0, 3)).indexOf(pick);
+  }
+  function wireOnce() {
+    root.querySelectorAll("[data-cal-move]").forEach((b) =>
+      b.addEventListener("click", () => {
+        const step = Number(b.dataset.calMove);
+        /* a month with nothing open is a dead end in the direction of travel, so
+           step past it: two presses should never be needed to find a day */
+        for (let i = 0; i < 4; i++) {
+          const d = new Date(st.monthY, st.monthM + step, 1);
+          st.monthY = d.getFullYear();
+          st.monthM = d.getMonth();
+          const probe = pfCalendarHTML(slots, st);
+          if (/data-cal-day="[^"]+"(?! disabled)/.test(probe) || /data-cal-day="[0-9-]+" aria-pressed/.test(probe)) break;
+          if (step < 0) break; /* never walk backwards through dead months */
+        }
+        paint();
+      })
+    );
+    root.querySelectorAll("[data-cal-day]:not([disabled])").forEach((b) =>
+      b.addEventListener("click", () => {
+        st.day = b.dataset.calDay;
+        st.slot = 0;
+        paint();
+      })
+    );
+    root.querySelectorAll("[data-cal-times] [data-slot]").forEach((b) =>
+      b.addEventListener("click", () => {
+        st.slot = Number(b.dataset.slot);
+        paint();
+      })
+    );
+  }
+  st.slot = st.slot || 0;
+  st.day = st.day || pfCalFirstOpen(slots);
+  if (st.day) {
+    const d = pfCalISO(st.day);
+    if (st.monthY === undefined) {
+      st.monthY = d.getFullYear();
+      st.monthM = d.getMonth();
+    }
+  }
+  if (st.monthY === undefined) {
+    st.monthY = new Date().getFullYear();
+    st.monthM = new Date().getMonth();
+  }
+  paint();
+  return st;
 }

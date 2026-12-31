@@ -433,9 +433,15 @@ const sw = read(path.join(ROOT, "sw.js"));
         !navRules.some((r) => /rgba\(255, 255, 255, 0\.9/.test(r)),
       navRules.join(" ")
     );
+    /* the drawer owns the whole screen above the nav, and the Safety centre /
+       Sign out block is the last row on the bottom edge — not a card floating
+       in a gap with its right-hand text clipped */
     check(
-      "phone: the drawer sits above the nav and its last row clears it",
-      /z-index: 80;/.test(appCss) && /padding-bottom: calc\(92px \+ var\(--safe-b\)\)/.test(appCss)
+      "phone: the drawer sits above the nav and its account block owns the bottom edge",
+      /z-index: 80;/.test(appCss) &&
+        /\.side-foot \{[^}]*margin-top: auto/.test(appCss) &&
+        /padding-bottom: calc\(10px \+ var\(--safe-b\)\)/.test(appCss),
+      "no reserved strip under the drawer, foot pinned"
     );
 
     /* installable: the only honest way to lose a phone browser's bars */

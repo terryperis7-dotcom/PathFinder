@@ -731,7 +731,7 @@ group("institution photographs");
   ok("and it offers the same fix as ?reset=1", /pfHardReset/.test(js));
 
   const core = fs.readFileSync(path.join(ROOT, "assets/js/core.js"), "utf8");
-  ok("core.js says which build it is", /const PF_BUILD = "45"/.test(core));
+  ok("core.js says which build it is", /const PF_BUILD = "46"/.test(core));
   ok("a build has a date-free name, so two builds never read the same", /const PF_BUILD_NOTE = /.test(core));
 }
 
@@ -848,6 +848,54 @@ group("v45 — one payment function, and no way to mismatch it with itself");
   ok("client: every payment call goes to `pay`", called.length > 0 && called.every((n) => n === "pay"), called.join(","));
   ok("client: the status question names its op", /op: "status"/.test(client));
   ok("client: the deploy sentence names the one command", /supabase functions deploy pay/.test(client));
+}
+
+/* ============================================================ */
+group("H3 — one canonical host, and it is an absolute URL");
+
+{
+  const CANON = "https://pathfinder-blond-iota.vercel.app";
+  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
+  ok("canonical: package.json homepage is the blond-iota host", pkg.homepage === CANON, pkg.homepage);
+  ok("canonical: the old two-tau host is gone from package.json", !/two-tau/.test(JSON.stringify(pkg)));
+
+  const robots = fs.readFileSync(path.join(ROOT, "robots.txt"), "utf8");
+  ok("canonical: robots.txt points at an absolute sitemap", robots.includes("Sitemap: " + CANON + "/sitemap.xml"), robots.split("\n").pop());
+
+  const map = fs.readFileSync(path.join(ROOT, "sitemap.xml"), "utf8");
+  const locs = [...map.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
+  ok("canonical: sitemap has 19 entries", locs.length === 19, String(locs.length));
+  ok("canonical: every sitemap <loc> is absolute", locs.every((u) => u.startsWith(CANON + "/")), locs.find((u) => !u.startsWith(CANON + "/")));
+  ok("canonical: sitemap URLs are the clean form (no .html)", locs.every((u) => !/\.html$/.test(u)), locs.find((u) => /\.html$/.test(u)));
+  ok("canonical: the home entry is the bare host", locs.includes(CANON + "/"), locs[0]);
+
+  const htmls = [];
+  (function walk(dir) {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (e.name === "node_modules" || e.name.startsWith(".")) continue;
+      const p = path.join(dir, e.name);
+      if (e.isDirectory()) walk(p);
+      else if (e.name.endsWith(".html")) htmls.push(p);
+    }
+  })(ROOT);
+  ok("canonical: every page on disk was considered", htmls.length === 44, String(htmls.length));
+
+  const indexable = htmls.filter((p) => !/name="robots" content="noindex"/.test(fs.readFileSync(p, "utf8")));
+  const missing = indexable.filter((p) => !/<link rel="canonical" href="https:\/\/pathfinder-blond-iota\.vercel\.app[^"]*" \/>/.test(fs.readFileSync(p, "utf8")));
+  ok("canonical: every indexable page carries one", missing.length === 0, missing.map((p) => path.relative(ROOT, p)).join(", "));
+  ok("canonical: the three noindex pages stay out of the index", htmls.length - indexable.length === 3, String(htmls.length - indexable.length));
+
+  const self = (rel) => {
+    const html = fs.readFileSync(path.join(ROOT, rel), "utf8");
+    return (html.match(/<link rel="canonical" href="([^"]+)"/) || [])[1] || "";
+  };
+  eq("canonical: the home page is the bare host", self("index.html"), CANON);
+  eq("canonical: a top-level page is /name", self("signin.html"), CANON + "/signin");
+  eq("canonical: a nested page keeps its folder", self("legal/privacy.html"), CANON + "/legal/privacy");
+  eq("canonical: an app page is its clean URL too", self("student/dashboard.html"), CANON + "/student/dashboard");
+
+  const all = htmls.map((p) => fs.readFileSync(p, "utf8")).join("");
+  ok("canonical: no canonical tag anywhere names the old host", !/rel="canonical"[^>]*two-tau/.test(all));
 }
 
 /* ============================================================ */

@@ -101,8 +101,15 @@ const sb = {
     });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) {
-      const e = new Error(j.message || j.hint || j.msg || "Could not send the message");
+      /* A 404 here is not a network problem: the function is not on the
+         database. Say which one, so it can be fixed instead of guessed at. */
+      const missing =
+        r.status === 404
+          ? "The send_message function is not installed on this database — apply supabase/migrations/20261119090000_moderation_and_telemetry.sql in the SQL editor."
+          : "";
+      const e = new Error(missing || j.message || j.hint || j.msg || "Could not send the message");
       e.status = r.status;
+      e.code = r.status === 404 ? "no_function" : "";
       throw e;
     }
     return j || {};
@@ -182,14 +189,23 @@ async function flushSync() {
          moderation function, which decides whether the row is blocked */
       if (it.table === "send_message") {
         const row = (it.rows && it.rows[0]) || {};
-        await sb.sendMessage(row.booking_id, row.body);
+        const res = await sb.sendMessage(row.booking_id, row.body);
+        /* the server runs the safety filter and tells us what it did. A message
+           it held back is not a message that arrived. */
+        if (res && res.blocked && typeof pfChatMarkFailed === "function")
+          pfChatMarkFailed(row, res.reason || "held back by the safety filter");
       } else if (it.filter) {
         await sb.patch(it.table, it.filter, (it.rows && it.rows[0]) || {});
       } else {
         await sb.upsert(it.table, it.rows);
       }
     } catch (e) {
+      /* 401 and 5xx are worth keeping: they may go through on the next try */
       if (!e.status || e.status >= 500 || e.status === 401) break;
+      /* 4xx means the server read the row and refused it — telling nobody is
+         how a message ends up looking sent when it never was */
+      if (it.table === "send_message" && typeof pfChatMarkFailed === "function")
+        pfChatMarkFailed((it.rows && it.rows[0]) || {}, (e && e.message) || "the server refused it");
     }
     S.syncQueue = S.syncQueue.filter((x) => x !== it);
     save();
@@ -364,14 +380,31 @@ async function sessionBoardLoad() {
   }
 }
 
+/* The other half of a conversation, read from the view that is allowed to show
+   it. A missing view used to look exactly like an empty thread, which is the
+   worst possible answer: it says "nobody has written to you". */
+let PF_CHAT_READ_WARNED = false;
 async function sessionMessagesLoad(bookingId) {
   if (!bookingId) return [];
-  const rows = await sb.select(
-    "session_messages?booking_id=eq." +
-      encodeURIComponent(bookingId) +
-      "&select=id,booking_id,sender_id,sender_name,from_learner,body,created_at&order=created_at.asc"
-  );
-  return rows || [];
+  try {
+    const rows = await sb.select(
+      "session_messages?booking_id=eq." +
+        encodeURIComponent(bookingId) +
+        "&select=id,booking_id,sender_id,sender_name,from_learner,body,created_at&order=created_at.asc"
+    );
+    return rows || [];
+  } catch (e) {
+    if (e && e.status === 404 && !PF_CHAT_READ_WARNED) {
+      PF_CHAT_READ_WARNED = true;
+      if (typeof toast === "function")
+        toast(
+          "Messages cannot be read on this deployment: the session_messages view is missing. Apply supabase/migrations/20261119121500_session_board.sql.",
+          "i-info",
+          true
+        );
+    }
+    return [];
+  }
 }
 
 /* ---------- a tutor's own record ----------
@@ -572,25 +605,13 @@ const SB_MAP = {
       reason: m.from === "sys" ? String(m.text || "").slice(0, 120) : null
     };
   },
-  /* a demo payment: the row the ledger reads. The server sets the mode, the
-     amount and the receipt itself (guard_payment in schema.sql); what travels
-     from here is the booking and the mask. */
-  payment: (p) => {
-    const bid = Number(p && p.bookingId);
-    if (!isFinite(bid) || bid < 1) return null;
-    return {
-      booking_id: bid,
-      tutor_id: /^[0-9a-f-]{36}$/i.test(String(p.tutorId || "")) ? p.tutorId : null,
-      amount_kes: Math.max(1, Math.min(100000, Math.round(Number(p.amount) || 0))) || null,
-      fee_kes: Math.max(1, Math.min(100000, Math.round(Number(p.amount) || 0))) || null,
-      msisdn_masked: String(p.masked || "254•••000"),
-      status: "success",
-      mode: "demo",
-      mpesa_receipt: p.receipt || null,
-      result_code: 0,
-      result_desc: "Demo payment. No money moved."
-    };
-  },
+  /* Phase 1 (S1): a payment is NOT here any more.
+     This map used to carry a `payment:` entry, so the browser could insert a
+     `payments` row of its own — and `guard_payment()` stamped it success with a
+     DEMO receipt. That is a lesson unlocked for free and money owed to a tutor
+     that nobody paid. The row is now written only by the payment function, with
+     the service role, after Safaricom has answered. Nothing in the browser can
+     stand in for that, so the mapping is gone rather than guarded. */
   note: (n) => ({
     audience: ["student", "tutor", "admin"].includes(n.to) ? n.to : null,
     kind: n.kind || "system",
@@ -629,9 +650,7 @@ function push(kind, ...args) {
         ? "send_message"
         : kind === "note"
           ? "notifications"
-          : kind === "payment"
-            ? "payments"
-            : kind === "assessment"
+          : kind === "assessment"
               ? "assessments"
               : "reviews";
   queueSync(table, [row]);

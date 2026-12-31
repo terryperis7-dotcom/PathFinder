@@ -101,7 +101,15 @@ function renderFind(box) {
       });
     return;
   }
-  box.innerHTML = `${!pfDemoAccount() ? "" : `<div class="alert-violet" style="margin-bottom:12px">${ic("i-info", "sm")} <b>These are samples.</b> This directory is demonstration data, not real tutors — nothing here can take a real booking or a payment. <button class="link-mini" id="tutHideDemo">Hide</button></div>`}<div class="inst-tools" style="margin-top:0"><select class="input" id="tutSubj" style="width:auto;flex:0 1 230px"><option value="">All subjects</option>${[...new Set(list0.flatMap((t) => t.subjects))].map((s) => `<option${s === subj ? " selected" : ""}>${s}</option>`).join("")}</select><select class="input" id="tutMode" style="width:auto;flex:0 1 190px"><option value="">Online & in-person</option><option value="online">Online only</option><option value="inperson">In-person only</option></select><span class="chip" style="margin-left:auto">${ic("i-shield", "sm")} ${(() => { const v = list0.filter((t) => t.verified !== false).length; return v === list0.length ? `${v} verified tutor${v === 1 ? "" : "s"}` : `${v} verified · ${list0.length - v} pending`; })()}</span></div>${subj ? `<div class="alert-violet" style="margin-bottom:14px">Showing tutors for <b>${esc(subj)}</b>. <button style="background:none;border:0;color:var(--pine);font-weight:700" id="clearSubj">Clear</button></div>` : ""}<div class="alert-green" style="margin-bottom:16px">${ic("i-shield", "sm")} <b>Learner-safe:</b> chat blocks phone numbers, socials and abuse; every tutor can be reported; admins can suspend instantly.</div><div class="grid g2" id="tutorList"></div>
+  box.innerHTML = `${!pfDemoAccount() ? "" : `<div class="alert-violet" style="margin-bottom:12px">${ic("i-info", "sm")} <b>These are samples.</b> This directory is demonstration data, not real tutors — nothing here can take a real booking or a payment. <button class="link-mini" id="tutHideDemo">Hide</button></div>`}<div class="inst-tools" style="margin-top:0"><select class="input" id="tutSubj" style="width:auto;flex:0 1 230px"><option value="">All subjects</option>${[...new Set(list0.flatMap((t) => t.subjects))].map((s) => `<option${s === subj ? " selected" : ""}>${s}</option>`).join("")}</select><select class="input" id="tutMode" style="width:auto;flex:0 1 190px"><option value="">Online & in-person</option><option value="online">Online only</option><option value="inperson">In-person only</option></select><span class="chip" style="margin-left:auto">${ic("i-shield", "sm")} ${(() => {
+      const n = { verified: 0, pending: 0, sample: 0 };
+      list0.forEach((t) => n[tutorStatus(t).k]++);
+      const bits = [];
+      if (n.verified) bits.push(n.verified + " verified tutor" + (n.verified === 1 ? "" : "s"));
+      if (n.pending) bits.push(n.pending + " awaiting verification");
+      if (n.sample) bits.push(n.sample + " sample" + (n.sample === 1 ? "" : "s"));
+      return bits.join(" · ");
+    })()}</span></div>${subj ? `<div class="alert-violet" style="margin-bottom:14px">Showing tutors for <b>${esc(subj)}</b>. <button style="background:none;border:0;color:var(--pine);font-weight:700" id="clearSubj">Clear</button></div>` : ""}<div class="alert-green" style="margin-bottom:16px">${ic("i-shield", "sm")} <b>Learner-safe:</b> chat blocks phone numbers, socials and abuse; every tutor can be reported; admins can suspend instantly.</div><div class="grid g2" id="tutorList"></div>
     <div class="grid g3" style="margin-top:18px" id="tutorSteps">
       ${[
         [
@@ -114,13 +122,13 @@ function renderFind(box) {
           "2",
           "i-shield",
           "Send it through checkout",
-          "The request goes to a reviewer first. No contact details pass to either side, and nothing is charged."
+          "The request goes to a reviewer first. No contact details pass to either side, and nothing is charged — the fee is paid by M-Pesa once the tutor confirms the slot."
         ],
         [
           "3",
           "i-cal",
           "Meet, then keep the record",
-          "The agreed slot opens a text room with a focus list — no audio or video is transmitted or stored."
+          "The agreed slot opens a video call with chat and a whiteboard. PathFinder does not record it."
         ]
       ]
         .map(
@@ -130,7 +138,7 @@ function renderFind(box) {
         .join("")}
     </div>
     <div class="card" style="margin-top:16px">
-      <div class="sec-head"><div><h3>${ic("i-shield", "sm")} Guardian co-access &amp; safety protocol</h3>
+      <div class="sec-head"><div><h3>${ic("i-shield", "sm")} Safety protocol</h3>
         <p class="tiny muted">What is on for every learner, not something a tutor can switch off.</p></div>
         <span class="chip green">${ic("i-lock", "sm")} Always on</span></div>
       <div class="grid g4" style="gap:10px">
@@ -146,7 +154,7 @@ function renderFind(box) {
             "Admin suspends instantly",
             "A suspended tutor disappears from the list before the next page load."
           ],
-          ["i-users", "Guardian awareness", "Under-18 learners need a guardian aware of the slot and the focus."]
+          ["i-users", "Tell a guardian", "Under-18 learners must tell a guardian the slot and the focus — PathFinder sends them nothing."]
         ]
           .map(
             ([icon, ttl, txt]) =>
@@ -172,16 +180,16 @@ function renderFind(box) {
       ? list
           .map(
             (t) =>
-              `<div class="card tutor-card">${tutorAvatar(t)}<div class="tutor-head"><h3>${esc(t.name)} <span class="rate-tag">KES ${t.rate}/hr</span></h3><div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:7px">${vBadges(t)}</div><div class="prog-chips">${(t.subjects || []).map((x) => `<span class="chip lime">${esc(x)}</span>`).join("")}</div><p class="small muted" style="margin-top:8px">${esc(t.bio || (t.live ? "This tutor has not written a description yet." : ""))}</p><div class="tutor-stats">${
+              `<div class="card tutor-card">${tutorAvatar(t)}<div class="tutor-head"><h3>${esc(t.name)} <span class="rate-tag">KES ${t.rate}/hr</span></h3><div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:7px">${tutorStatusChip(t)}${vBadges(t)}</div><div class="prog-chips">${(t.subjects || []).map((x) => `<span class="chip lime">${esc(x)}</span>`).join("")}</div><p class="small muted" style="margin-top:8px">${esc(t.bio || (t.live ? "This tutor has not written a description yet." : ""))}</p><div class="tutor-stats">${
                 t.rating == null
                   ? `<span>${ic("i-spark", "sm")} New tutor</span>`
                   : `<span><span class="star">★</span> <b>${t.rating}</b></span>`
               }<span><b>${t.sessions || 0}</b> session${t.sessions === 1 ? "" : "s"}</span><span>${ic("i-pin", "sm")} ${esc(t.area || t.county || "—")}</span></div>${
-                t.verified === false
-                  ? `<div class="alert-mock" style="margin-top:10px;font-size:12.5px">${ic("i-clock", "sm")} <b>Waiting on verification.</b> Their ${checksOf(t).filter(Boolean).length} of 4 checks are recorded; they can be booked once a reviewer has completed all four.</div>`
+                tutorStatus(t).k === "pending"
+                  ? `<div class="alert-mock" style="margin-top:10px;font-size:12.5px">${ic("i-clock", "sm")} <b>Waiting on verification.</b> ${tutorStatus(t).n} of 4 checks are recorded; they can be booked once a reviewer has completed all four.</div>`
                   : ""
               }<div class="tutor-actions">${
-                t.verified === false
+                tutorStatus(t).k === "pending"
                   ? `<button class="btn btn-ghost btn-sm" disabled title="A reviewer has not finished the four checks">${ic("i-lock", "sm")} Awaiting verification</button>`
                   : `<button class="btn btn-dark btn-sm" data-req="${t.id}">${ic("i-cal", "sm")} Request session</button><a class="btn btn-ghost btn-sm" href="${urlFor("checkout", { tutor: t.id })}">${ic("i-shield", "sm")} Safeguarded checkout</a>`
               }<button class="btn btn-ghost btn-sm" data-msg-tutor="${t.id}">${ic("i-chat", "sm")} Message</button><button class="btn btn-ghost btn-sm" data-report="${t.id}" title="Report this tutor">${ic("i-flag", "sm")} Report</button></div></div></div>`
@@ -208,36 +216,41 @@ function requestModal(tid) {
   const t = findTutor(tid);
   if (!t) return;
   const pref = S._tutorSubject && t.subjects.includes(S._tutorSubject) ? S._tutorSubject : t.subjects[0];
+  /* the calendar needs the whole week, not one row of it, and a tutor who has
+     published nothing gets the single honest "ask me" instead of a grid */
+  const slots = bookableSlots(t);
+  const askOnly = slots.length === 1 && slots[0].ask;
   openModal(
-    `<div style="display:flex;gap:12px;align-items:center;margin-bottom:6px">${tutorAvatar(t, 44)}<div style="flex:1;min-width:0"><h3 style="font-size:18px">Request a session</h3><p class="tiny muted">${esc(t.name)} · KES ${t.rate}/hr</p></div><button class="modal-x" data-close>${ic("i-x")}</button></div><div class="divider"></div><label class="flab">Subject</label><div class="prog-chips" id="reqSubj" style="margin-bottom:16px">${t.subjects.map((s, i) => `<button class="quiz-opt sel" style="width:auto;padding:9px 16px;border-radius:99px;font-weight:700;font-size:13px" data-s="${esc(s)}"><span class="k" style="width:22px;height:22px;border-radius:7px;font-size:10px">${i + 1}</span>${esc(s)}</button>`).join("")}</div><label class="flab">Time slot</label><div style="display:flex;flex-direction:column;gap:8px;margin-bottom:8px" id="reqSlots">${bookableSlots(t).map((s, i) => `<button class="slot-opt" data-slot="${i}">${ic("i-cal")} <b style="min-width:44px">${esc(s.d)}</b> <span class="muted">${esc(s.ask ? "for a time" : pfBandLabel(s.t))}</span></button>`).join("")}</div><p class="tiny muted" style="margin:0 0 16px">${bookableSlots(t).length === 1 && bookableSlots(t)[0].ask ? esc(t.name.split(" ")[0]) + " has not published a week yet, so nothing here can be promised on their behalf. Ask, and they answer with a time." : "These are the windows " + esc(t.name.split(" ")[0]) + " keeps open. Pick one and the request goes to them."}</p><label class="flab" for="reqNote">Notes (optional)</label><textarea class="input" id="reqNote" rows="2" placeholder="e.g. Chemistry Paper 2, organic chemistry"></textarea><div style="display:flex;gap:10px;margin-top:18px"><button class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-lime" id="reqSend" style="margin-left:auto">${ic("i-send", "sm")} Send request</button></div>`
+    `<div style="display:flex;gap:12px;align-items:center;margin-bottom:6px">${tutorAvatar(t, 44)}<div style="flex:1;min-width:0"><h3 style="font-size:18px">Request a session</h3><p class="tiny muted">${esc(t.name)} · KES ${t.rate}/hr</p></div><button class="modal-x" data-close>${ic("i-x")}</button></div><div class="divider"></div><label class="flab">Subject</label><div class="prog-chips" id="reqSubj" style="margin-bottom:16px">${t.subjects.map((s, i) => `<button class="quiz-opt sel" style="width:auto;padding:9px 16px;border-radius:99px;font-weight:700;font-size:13px" data-s="${esc(s)}"><span class="k" style="width:22px;height:22px;border-radius:7px;font-size:10px">${i + 1}</span>${esc(s)}</button>`).join("")}</div><div id="reqWhen"><label class="flab">Which day</label><div id="reqCal">${askOnly ? `<p class="tiny muted" style="margin:0;padding:10px 12px;border:1px dashed var(--line);border-radius:14px">No week published yet — there is no day to pick.</p>` : pfCalendarHTML(slots, {})}</div><label class="flab" style="margin-top:14px">What time</label><div style="display:flex;flex-direction:column;gap:8px;margin-bottom:8px" id="reqSlots" data-cal-times>${askOnly ? `<button class="slot-opt sel" data-slot="0">${ic("i-cal")} <b style="min-width:44px">Ask</b> <span class="muted">for a time</span></button>` : pfCalTimesHTML(slots, pfCalFirstOpen(slots), 0)}</div><p class="tiny muted" style="margin:0 0 16px">${askOnly ? esc(t.name.split(" ")[0]) + " has not published a week yet, so nothing here can be promised on their behalf. Ask, and they answer with a time." : "Pick a day, then a time on that day. These are the windows " + esc(t.name.split(" ")[0]) + " keeps open, over the next eight weeks."}</p></div><label class="flab" for="reqNote">Notes (optional)</label><textarea class="input" id="reqNote" rows="2" placeholder="e.g. Chemistry Paper 2, organic chemistry"></textarea><div style="display:flex;gap:10px;margin-top:18px"><button class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-lime" id="reqSend" style="margin-left:auto">${ic("i-send", "sm")} Send request</button></div>`
   );
-  let subj = pref,
-    slot = 0;
+  let subj = pref;
+  /* What the learner chose: the date, the band on it, and the sentence that
+     goes on the request. All three come from the calendar, so the card and the
+     sheet cannot disagree about the promise that was made. */
+  let chosen = { day: "", band: null, label: "" };
   const mark = () => $$("#reqSubj [data-s]").forEach((b) => b.classList.toggle("sel", b.dataset.s === subj));
   mark();
-  $$("#reqSlots [data-slot]").forEach((b, i) => b.classList.toggle("sel", i === 0));
+  if (!askOnly && $("#reqWhen")) {
+    pfCalendarWire($("#reqWhen"), slots, {}, (pick) => {
+      chosen = pick;
+    });
+  } else {
+    chosen = { day: "", band: slots[0] || null, label: "Tutor to propose a time" };
+    const only = $("#reqSlots [data-slot]");
+    if (only) only.classList.add("sel");
+  }
   $$("#reqSubj [data-s]").forEach((b) =>
     b.addEventListener("click", () => {
       subj = b.dataset.s;
       mark();
     })
   );
-  $$("#reqSlots [data-slot]").forEach((b) =>
-    b.addEventListener("click", () => {
-      slot = +b.dataset.slot;
-      $$("#reqSlots [data-slot]").forEach((x) => x.classList.toggle("sel", x === b));
-    })
-  );
   $("#reqSend").addEventListener("click", () => {
     const note = $("#reqNote").value.trim();
-    /* the label is read from the same list the sheet drew, so a change in the
+    /* the label is read from what the calendar reported, so a change in the
        tutor's week between opening and sending cannot pick the wrong row — and
        an untouched default week never pretends to be a promise */
-    const all = bookableSlots(t);
-    const chosen = all[slot] || all[0] || { d: "", t: "", ask: true };
-    const label = chosen.ask
-      ? "Tutor to propose a time"
-      : `${chosen.d} ${pfBandLabel(chosen.t)}`;
+    const label = (chosen && chosen.label) || "Tutor to propose a time";
     /* one request path for the whole app — see pfRequestSession in shell.js */
     const b = pfRequestSession({ tutorId: t.id, subject: subj, slot: label, note, noteLink: "tutors" });
     if (!b) return;

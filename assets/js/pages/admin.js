@@ -2283,8 +2283,8 @@ function adPosture() {
     },
     {
       s: "pass",
-      t: "No payments, no ID uploads",
-      d: "Tutor requests collect a contact for the reviewer only; no document is uploaded."
+      t: "M-Pesa only, no card details",
+      d: "Lesson fees are paid by M-Pesa before the lesson opens. No card number is collected or stored, and a tutor request carries a contact for the reviewer only."
     },
     {
       s: "pass",

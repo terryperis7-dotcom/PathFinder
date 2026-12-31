@@ -1074,6 +1074,186 @@ const fire = (w, el) => el && el.dispatchEvent(new w.MouseEvent("click", { bubbl
     check("own card: the guard did not throw", Boolean(t));
   }
 
+  /* ---- v46: one navigation per job ----
+     A tutor's phone used to carry the learner's bar — Schools, Funding, a list
+     of tutors to hire. The bar is now built from the role, and the bar and the
+     sidebar have to agree about it. */
+  {
+    const t = TUTOR;
+    const { w } = await load("tutor/dashboard.html", t, Object.assign({}, SEED, {}));
+    const bar = $("#bottomNav", w);
+    const labels = $$("#bottomNav a, #bottomNav button", w).map(txt).join("|");
+    check("nav · tutor: the phone bar is the tutor's, not the learner's", !!bar && labels.length > 0, labels);
+    check("nav · tutor: no shop front on a tutor's phone", !/School|Funding|Tutors$/i.test(labels), labels);
+    check("nav · tutor: Workspace, Students, Sessions and Messages are there", /Workspace/.test(labels) && /Students/.test(labels) && /Sessions/.test(labels) && /Messages/.test(labels), labels);
+    check("nav · tutor: five destinations, same as the sidebar's shape", $$("#bottomNav a, #bottomNav button", w).length === 5, String($$("#bottomNav a, #bottomNav button", w).length));
+  }
+  {
+    const { w } = await load("student/dashboard.html", STUDENT, Object.assign({}, SEED, {}));
+    const labels = $$("#bottomNav a, #bottomNav button", w).map(txt).join("|");
+    check("nav · learner: Home, My path, Schools, Funding, Tutors", /Home/.test(labels) && /My path/.test(labels) && /Schools/.test(labels) && /Funding/.test(labels) && /Tutors/.test(labels), labels);
+    check("nav · learner: and no tutor workbench", !/Workspace|Students|Requests/.test(labels), labels);
+  }
+  {
+    const { w } = await load("admin/dashboard.html", ADMIN, Object.assign({}, SEED, {}));
+    const labels = $$("#bottomNav a, #bottomNav button", w).map(txt).join("|");
+    check("nav · admin: the console's own five", /Console/.test(labels) && /Users/.test(labels) && /Payments/.test(labels) && /Safety/.test(labels), labels);
+  }
+
+  /* ---- v46: the day comes first, then the time ----
+     The sheet used to be one flat list of 35 windows. It is a calendar now, and
+     picking a day has to change the times underneath it. */
+  {
+    const bands = ["8–10 AM", "2–4 PM"];
+    const week = [];
+    ["Tue", "Thu"].forEach((d) => bands.forEach((b) => week.push(d + "|" + b)));
+    const { w } = await load("student/tutors.html", STUDENT, { bookings: [], msgs: {}, tutTab: "find", tutorSlots: { t1: week } });
+    click(w, $("[data-req]", w));
+    const cells = $$("#reqCal .cal-cell.has", w);
+    check("calendar: a published week lights the days it covers", cells.length >= 2, String(cells.length));
+    check("calendar: days with nothing on them cannot be picked", $$("#reqCal .cal-cell:not(.has):not(.pad)", w).every((c) => c.disabled));
+    const firstLabel = $$("#reqSlots [data-slot]", w).map(txt).join("|");
+    check("calendar: the first open day's times are already showing", $$("#reqSlots [data-slot]", w).length === 2, firstLabel);
+    /* pick the other open day: the times under it must be that day's */
+    const other = cells[cells.length - 1];
+    click(w, other);
+    const otherLabel = $$("#reqSlots [data-slot]", w).map(txt).join("|");
+    const picked = other.getAttribute("data-cal-day");
+    const nowOn = $("#reqCal .cal-cell.on", w);
+    check(
+      "calendar: picking a day swaps the times to that day",
+      otherLabel.length > 0 &&
+        otherLabel !== firstLabel &&
+        !!nowOn &&
+        nowOn.getAttribute("data-cal-day") === picked,
+      picked + " · " + otherLabel
+    );
+    check("calendar: each time names its own date", new RegExp(String(Number(picked.slice(8, 10)))).test(otherLabel), otherLabel);
+    click(w, $("#reqSend", w));
+    const made = st(w).bookings[0];
+    const dom = String(Number(picked.slice(8, 10)));
+    check(
+      "calendar: the request carries the chosen day and the band on it",
+      !!made && String(made.slot).indexOf("·") > -1 && String(made.slot).indexOf(dom) > -1,
+      String(made && made.slot)
+    );
+  }
+
+  /* ---- v46: a message that is sent is sent now ----
+     Two ways the same message disappeared: `push` was handed the local string id
+     (Number("b1") is NaN, so the queue map refused it) and `flushSync` only ever
+     ran at DOMContentLoaded, so a message written afterwards waited for the next
+     page load. A live account now sends on the keystroke and keeps the row off
+     the screen only when the server has taken it. */
+  {
+    const LIVE = { id: "u-live", name: "Amina W.", email: "amina@example.ke", role: "student", token: "jwt-live", demo: false };
+    const b = {
+      id: "b-local-1",
+      serverId: 77,
+      tutorId: "t1",
+      subject: "Physics",
+      slot: "Sat · 9:00–11:00 AM",
+      mode: "Online",
+      status: "Confirmed",
+      minutes: 60,
+      ts: now - 6e4,
+      learner: "Amina W.",
+      mine: true
+    };
+    const calls = [];
+    const pre = (w) => {
+      w.fetch = (url, init) => {
+        calls.push({ url: String(url), body: (init && init.body) || "" });
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: () => Promise.resolve(String(url).indexOf("/rpc/send_message") >= 0 ? { id: 991, blocked: false } : {}),
+          text: () => Promise.resolve("")
+        });
+      };
+    };
+    const { w } = await load("student/messages.html", LIVE, { bookings: [b], msgs: { "b-local-1": [] }, grades: {} }, pre);
+    await w.eval('(function(){ if (typeof sb !== "undefined") return sb.live(); return "no sb"; })()');
+    const sent = await w.eval(`(function(){
+      PF_CHAT = { kind: "booking", bid: "b-local-1", side: "learner", otherName: "Brian Otieno", subject: "Physics" };
+      S.msgs["b-local-1"] = [];
+      chatSendText("see you on Saturday");
+      return { queued: (S.syncQueue || []).length, live: sb.live() };
+    })()`);
+    await wait(300);
+    const rpc = calls.filter((c) => /rpc\/send_message/.test(c.url));
+    check("chat · live: the send reaches the send_message function", rpc.length === 1, calls.map((c) => c.url).join(" | ").slice(0, 200));
+    check(
+      "chat · live: it names the booking by its database id, not the local string",
+      rpc.length === 1 && /"p_booking_id":77/.test(rpc[0].body),
+      rpc.length ? rpc[0].body : "no call"
+    );
+    check("chat · live: the queue is emptied on the keystroke, not on the next load", sent.queued === 0 || (await Promise.resolve(w.eval("(S.syncQueue||[]).length"))) === 0, JSON.stringify(sent));
+    check("chat · live: the message is on the thread", (await Promise.resolve(w.eval('(S.msgs["b-local-1"]||[]).length'))) === 1);
+    check("chat · live: nothing is marked unsent", w.eval('(S.msgs["b-local-1"][0]||{}).failed') !== true);
+  }
+  /* a server that refuses the row marks it, in the thread, where it is read */
+  {
+    const LIVE = { id: "u-live", name: "Amina W.", email: "amina@example.ke", role: "student", token: "jwt-live", demo: false };
+    const b = { id: 88, serverId: 88, tutorId: "t1", subject: "Physics", status: "Confirmed", minutes: 60, ts: now - 6e4, learner: "Amina W.", mine: true };
+    const pre = (w) => {
+      w.fetch = (url) =>
+        Promise.resolve(
+          /rpc\/send_message/.test(String(url))
+            ? { ok: false, status: 403, json: () => Promise.resolve({ message: "You are not on this session" }) }
+            : { ok: true, status: 200, json: () => Promise.resolve({}), text: () => Promise.resolve("") }
+        );
+    };
+    const { w } = await load("student/messages.html", LIVE, { bookings: [b], msgs: { 88: [] }, grades: {} }, pre);
+    await w.eval(`(function(){
+      PF_CHAT = { kind: "booking", bid: "88", side: "learner", otherName: "Brian Otieno", subject: "Physics" };
+      S.msgs["88"] = [];
+      chatSendText("hello?");
+      return true;
+    })()`);
+    await wait(300);
+    check(
+      "chat · refused: the message says it did not go",
+      (await Promise.resolve(w.eval('(S.msgs["88"]||[]).length'))) === 1 && w.eval('(S.msgs["88"][0]||{}).failed') === true,
+      w.eval('JSON.stringify((S.msgs["88"]||[])[0]||{})').slice(0, 120)
+    );
+  }
+
+  /* ---- v46: the picture is on the shelf, or the page says it is not ----
+     A save used to be "the call did not throw". It is now "read it back and
+     check", because a browser that keeps nothing returns happily. */
+  {
+    const PIC = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwcJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPDY0NDP/wgALCAABAAEBAREA/8QAFBABAQAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPwA=";
+    const { w } = await load("student/profile.html", STUDENT, Object.assign({}, SEED, {}));
+    const res = w.eval(`(function(){
+      var r = pfSaveProfile({ avatar: { kind: "upload", data: ${JSON.stringify(PIC)} } });
+      var shelf = pfProfileShelf()[pfProfileOwner()] || {};
+      var kept = (S.profile.avatar || {});
+      pfHydrateProfile();
+      var after = (S.profile.avatar || {});
+      return { ok: r.ok, reason: r.reason || "", onShelf: !!(shelf.avatar && shelf.avatar.data), keptKind: kept.kind, afterKind: after.kind, afterData: !!after.data };
+    })()`);
+    check("picture: the save reports what the device did", res.ok === true, JSON.stringify(res));
+    check("picture: and the picture is on the shelf, not only in memory", res.onShelf === true, JSON.stringify(res));
+    check("picture: it is still the picture after the profile is re-read", res.afterKind === "upload" && res.afterData === true, JSON.stringify(res));
+    check(
+      "picture: the page shows the photo, not the initials",
+      /<img[^>]+src="data:image\/jpeg/.test(w.eval('genAvatar("Wanjiku Muthoni", 40)')),
+      w.eval('genAvatar("Wanjiku Muthoni", 40)').slice(0, 80)
+    );
+  }
+  /* a picture taken before signing in belongs to the account that signs in */
+  {
+    const PIC = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwcJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPDY0NDP/wgALCAABAAEBAREA/8QAFBABAQAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPwA=";
+    const pre = (w) => w.localStorage.setItem("pf-prof-v1", JSON.stringify({ guest: { name: "Guest", avatar: { kind: "upload", data: PIC } } }));
+    const { w } = await load("student/profile.html", STUDENT, Object.assign({}, SEED, {}), pre);
+    check(
+      "picture: a photo picked before sign-up follows the account in",
+      w.eval("(S.profile.avatar||{}).kind") === "upload",
+      w.eval("JSON.stringify((S.profile.avatar||{}).kind)")
+    );
+  }
+
   for (const r of results) {
     if (r.ok) console.log("  ok   " + r.name);
     else {

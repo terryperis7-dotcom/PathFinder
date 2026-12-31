@@ -145,7 +145,12 @@ function pfChatMsgHTML(m) {
     .filter(Boolean)
     .join("");
   const att = m.doc || m.link ? " has-att" : "";
-  return `<div class="msg ${mine ? "me" : "tutor"}${att}">${body}<small>${esc(who)} · ${time}</small></div>`;
+  /* a message that never reached the server says so, under the text, in the
+     place a person looks — not in a toast that has already gone */
+  const miss = m.failed
+    ? `<small class="msg-unsent">${ic("i-info", "sm")} Not sent — this device only. It goes through when the session reaches the server.</small>`
+    : "";
+  return `<div class="msg ${mine ? "me" : "tutor"}${att}${m.failed ? " is-unsent" : ""}">${body}${miss}<small>${esc(who)} · ${time}</small></div>`;
 }
 function pfChatPreview(m) {
   if (!m) return "No messages yet";
@@ -291,6 +296,53 @@ function pfChatPush(extra) {
   pfChatPaint();
   return entry;
 }
+/* A message the server would not take. The local copy is the last one with that
+   text on that booking, and it is marked — not deleted, because the person may
+   want to copy it and try again. */
+function pfChatMarkFailed(row, why) {
+  const bid = row && row.booking_id;
+  const body = row && row.body;
+  if (!bid || !body) return;
+  const list = (S.msgs && S.msgs[bid]) || [];
+  for (let i = list.length - 1; i >= 0; i--) {
+    if (list[i] && list[i].text === body && pfChatMine(list[i])) {
+      list[i].failed = true;
+      list[i].why = why || "";
+      break;
+    }
+  }
+  save();
+  pfChatPaint();
+  toast("That message was not delivered — " + (why || "the server refused it"), "i-info", true);
+}
+
+/* Keep the open thread fresh. One timer, restarted rather than duplicated, and
+   silent: a reload that finds nothing new must not repaint, scroll or toast. */
+let PF_CHAT_TIMER = null;
+function pfChatStopWatch() {
+  if (PF_CHAT_TIMER) {
+    clearInterval(PF_CHAT_TIMER);
+    PF_CHAT_TIMER = null;
+  }
+}
+function pfChatWatch() {
+  pfChatStopWatch();
+  if (!PF_CHAT || PF_CHAT.kind !== "booking") return;
+  if (typeof sb === "undefined" || !sb.live || !sb.live()) return;
+  const bid = PF_CHAT.bid;
+  PF_CHAT_TIMER = setInterval(() => {
+    if (!PF_CHAT || PF_CHAT.bid !== bid) return pfChatStopWatch();
+    if (typeof document !== "undefined" && document.hidden) return;
+    if (typeof pfChatReload === "function") pfChatReload().catch(() => {});
+    if (typeof flushSync === "function") flushSync();
+  }, 8000);
+}
+if (typeof window !== "undefined") {
+  window.addEventListener("focus", () => {
+    if (typeof pfChatReload === "function" && PF_CHAT && PF_CHAT.kind === "booking") pfChatReload().catch(() => {});
+  });
+}
+
 /* The other half of the chat: the messages the other person actually sent.
    Until v37 the thread only ever held what this device typed, so a real learner
    and a real tutor could not have a conversation at all. session_messages
@@ -363,8 +415,27 @@ function chatSendText(raw) {
   if (bad.length) return pfChatBlocked(text, bad);
   const entry = pfChatPush({ text });
   /* the browser filter above is a courtesy; the server runs its own and decides
-     whether the row is blocked. Queued when offline, sent at once when not. */
-  if (PF_CHAT.kind === "booking" && typeof push === "function") push("message", { text }, PF_CHAT.bid);
+     whether the row is blocked. Queued when offline, sent at once when not.
+     `push` needs the row's *database* id: a booking made on this device has a
+     local string id until it syncs, and Number("b1699…") is NaN, which the map
+     refuses — so the message used to be dropped on the floor with no word. */
+  if (PF_CHAT.kind === "booking" && typeof push === "function") {
+    const row = (S.bookings || []).find((x) => String(x.id) === String(PF_CHAT.bid));
+    const serverId = (row && (row.serverId || row.id)) || PF_CHAT.bid;
+    const queued = push("message", { text }, serverId);
+    if (queued) {
+      /* and send it now, not at the next page load: the queue used to wait for
+         a flush that only happened on DOMContentLoaded */
+      if (typeof flushSync === "function") flushSync();
+      if (typeof pfEvent === "function") pfEvent("message_queued");
+    } else if (entry && typeof sb !== "undefined" && sb.live && sb.live() && !(SESSION && SESSION.demo)) {
+      /* it is on the screen and on this device, and that is all it is */
+      entry.failed = true;
+      save();
+      pfChatPaint();
+      toast("Sent on this device only — the session has not reached the server yet", "i-info", true);
+    }
+  }
   if (typeof pfEvent === "function" && PF_CHAT.kind === "booking") pfEvent("message_sent");
   if (PF_CHAT.kind === "team" && typeof addNote === "function")
     addNote({
@@ -601,8 +672,11 @@ function openChat(bid, side, host) {
   }
   pfChatWire();
   pfChatPaint();
-  /* what the other person has said, from the database, once the thread is up */
+  /* what the other person has said, from the database, once the thread is up —
+     and then every few seconds while it is open. A conversation that only asks
+     once is a conversation where the other half arrives on the next page load. */
   if (typeof pfChatReload === "function") pfChatReload();
+  pfChatWatch();
   const rep = $("[data-chat-report]");
   if (rep)
     rep.addEventListener("click", () => {

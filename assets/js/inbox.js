@@ -556,8 +556,10 @@ function sessCardHTML(b) {
             (typeof pfPayPaid === "function" ? pfPayPaid(b) : pfIsPaid(b))
             ? `<a class="btn btn-lime btn-sm" href="${call}">${ic("i-video", "sm")} Join the call</a>`
             : role === "student"
-              ? `<button class="btn btn-lime btn-sm" type="button" ${
-                  typeof pfPayMode === "function" && pfPayMode() !== "live" ? "data-pay-demo" : "data-pay-start"
+              ? /* only a deployment that *says* it is a simulator offers the
+                   simulator: an unanswered health check is not a demo */
+                `<button class="btn btn-lime btn-sm" type="button" ${
+                  typeof pfPayMode === "function" && pfPayMode() === "demo" ? "data-pay-demo" : "data-pay-start"
                 }="${b.id}">${ic("i-coins", "sm")} Pay KES ${esc(typeof pfSessFee === "function" ? pfSessFee(b) : t.rate)}</button>`
               : ""
           : "";

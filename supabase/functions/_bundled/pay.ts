@@ -687,6 +687,172 @@ function canPay(booking: BookingRow | null, userId: string, alreadyPaid: boolean
    behaviour. What actually stops a double charge is the database: one `success`
    row per booking (`payments_paid_once`), and Safaricom's own prompt. */
 
+/* ======== from _shared/payguard.ts ======== */
+/* The two questions a payment function must answer before it believes anybody.
+ *
+ * S5 — is this callback really Safaricom?
+ *      It used to be "if a token is configured, check it". With no token set, the
+ *      door was open to anyone who had watched one checkout: the payer is shown
+ *      the CheckoutRequestID, and the amount is their own fee, so both of the
+ *      old checks (a known checkout id, a matching amount) were things the payer
+ *      already knew. The token is now required, and a success is confirmed with
+ *      an STK query before a shilling is recorded.
+ *
+ * S6 — may this person ask for a prompt?
+ *      `{test:true, phone}` was open to every signed-in account: a free way to
+ *      put a KES 1 prompt on any Safaricom number, repeatedly. It is now admin
+ *      only, and every push is limited per person and per number.
+ *
+ * Everything here is pure, so it can be tested without a phone, a network or a
+ * database.
+ */
+
+/* ---------- the callback token ---------- */
+
+interface TokenVerdict {
+  ok: boolean;
+  /** why it was refused, in one sentence a person can act on */
+  why?: string;
+  code?: string;
+}
+
+/**
+ * A callback is accepted only when a token is configured AND it matches.
+ *
+ * The old rule treated an unset token as "no check needed". That is the same as
+ * no check at all: the value is configuration, and configuration is the thing
+ * that goes missing after a redeploy.
+ */
+function callbackToken(expected: string, got: string): TokenVerdict {
+  if (!expected) {
+    return {
+      ok: false,
+      code: "no_callback_token",
+      why:
+        "MPESA_CALLBACK_TOKEN is not set on this deployment, so a payment confirmation cannot be trusted. " +
+        "Set it in Supabase → Edge Functions → Secrets and put the same value in the Daraja callback URL (?t=…).",
+    };
+  }
+  if (!got || got !== expected) {
+    return { ok: false, code: "bad_callback_token", why: "Bad callback token" };
+  }
+  return { ok: true };
+}
+
+/* ---------- what Safaricom's STK query says ---------- */
+
+interface QueryVerdict {
+  /** success = money definitely moved; pending = not yet; failed = never will */
+  status: "success" | "pending" | "failed";
+  why: string;
+  receipt?: string;
+}
+
+/**
+ * Turn an stkPushQuery answer into the only three things that matter.
+ *
+ * Daraja's own codes: 0 success, 1032 cancelled by the user, 1037 timeout,
+ * 1 insufficient funds, 2001 wrong PIN. Anything else that arrives with a
+ * numeric code is a failure; anything without one is still in flight.
+ */
+function queryVerdict(
+  q: { ResultCode?: unknown; ResultDesc?: unknown; CallbackMetadata?: unknown },
+  expectedAmount: number,
+): QueryVerdict {
+  const raw = q?.ResultCode;
+  if (raw === undefined || raw === null || String(raw) === "") {
+    return { status: "pending", why: "Safaricom has not answered the query yet" };
+  }
+  const code = Number(raw);
+  if (!Number.isFinite(code)) {
+    return { status: "pending", why: "Safaricom has not answered the query yet" };
+  }
+  const desc = q.ResultDesc ? String(q.ResultDesc) : "";
+  if (code === 0) {
+    /* A query that says 0 also carries the receipt in older API versions. If it
+       does, it must agree; if it does not, the callback still has to arrive with
+       one before the row is written as a success. */
+    const meta = q.CallbackMetadata as
+      | { Item?: Array<{ Name?: string; Value?: unknown }> }
+      | undefined;
+    const items = meta?.Item || [];
+    const receipt = items.find((i) => i?.Name === "MpesaReceiptNumber")?.Value;
+    const amount = items.find((i) => i?.Name === "Amount")?.Value;
+    if (amount !== undefined && Number(amount) !== Number(expectedAmount)) {
+      return {
+        status: "failed",
+        why: `Safaricom's query reports ${amount} against ${expectedAmount}`,
+      };
+    }
+    return {
+      status: "success",
+      why: desc || "Confirmed by an STK query",
+      receipt: receipt ? String(receipt) : undefined,
+    };
+  }
+  const known: Record<number, string> = {
+    1: "There was not enough money in the M-Pesa account",
+    1032: "The prompt was cancelled on the phone",
+    1037: "The prompt timed out — no PIN was entered",
+    2001: "The M-Pesa PIN was wrong",
+  };
+  return { status: "failed", why: known[code] || desc || `Safaricom refused it (${code})` };
+}
+
+/* ---------- how often may one person ask ---------- */
+
+interface Throttle {
+  /** pushes allowed inside the window */
+  limit: number;
+  /** the window, in minutes */
+  windowMinutes: number;
+}
+
+/** Three prompts per ten minutes per person, per number, and per checkout. */
+const THROTTLE: Throttle = { limit: 3, windowMinutes: 10 };
+/** The connection test is rarer still: it is not a lesson. */
+const TEST_THROTTLE: Throttle = { limit: 3, windowMinutes: 60 };
+
+interface ThrottleVerdict {
+  ok: boolean;
+  why?: string;
+  code?: string;
+  retryAfterSeconds?: number;
+}
+
+/**
+ * `recent` is how many prompts this person (or this number) has had inside the
+ * window. The sentence says what happened and what to do, because "429" on a
+ * payment screen is not an answer.
+ */
+function throttle(
+  recent: number,
+  t: Throttle = THROTTLE,
+  what: "number" | "account" = "account",
+): ThrottleVerdict {
+  if (recent < t.limit) return { ok: true };
+  return {
+    ok: false,
+    code: "rate_limited",
+    retryAfterSeconds: t.windowMinutes * 60,
+    why:
+      `That is ${t.limit} prompts to this ${what} in ${t.windowMinutes} minutes. ` +
+      `Check your phone: if one of them was paid, the receipt is on the session already. ` +
+      `Otherwise wait a few minutes and try again — nothing was charged for the ones you did not approve.`,
+  };
+}
+
+/* ---------- who may push a test prompt ---------- */
+
+function testPromptAllowed(role: string | null | undefined): ThrottleVerdict {
+  if (role === "admin") return { ok: true };
+  return {
+    ok: false,
+    code: "admin_only",
+    why: "The KES 1 connection test is for administrators. Ask an admin to run it from the console.",
+  };
+}
+
 /* The whole M-Pesa integration: ONE function, ONE address, ONE deploy.
  *
  *   https://<project>.supabase.co/functions/v1/pay
@@ -723,6 +889,7 @@ function canPay(booking: BookingRow | null, userId: string, alreadyPaid: boolean
 
 
 
+
 /* Daraja's expected envelope. Every callback answer is this, so Safaricom stops
    retrying; a non-200 would make it try for hours. */
 const ACCEPTED = { ResultCode: 0, ResultDesc: "Accepted" };
@@ -732,13 +899,26 @@ const SELF = "pay";
 function health() {
   const cb = callbackAddress();
   const shortcode = env("MPESA_SHORTCODE");
+  const token = env("MPESA_CALLBACK_TOKEN");
+  /* S5 made the token mandatory, so a deployment without one cannot take a
+     payment it can prove. The health answer says so before a learner finds out
+     at the prompt. */
+  const tokenOk = Boolean(token);
   return json({
     function: SELF,
-    configured: configured(),
+    configured: configured() && cb.ok && tokenOk,
     mode: mode(),
-    callback: { ok: cb.ok, url: cb.url, why: cb.why || null },
+    callback: {
+      ok: cb.ok && tokenOk,
+      url: cb.url,
+      why: cb.why ||
+        (tokenOk
+          ? null
+          : "MPESA_CALLBACK_TOKEN is not set, so a payment confirmation cannot be trusted. Set it in Supabase → Edge Functions → Secrets, and add ?t=<the same value> to the Daraja callback URL."),
+    },
+    callback_token: tokenOk,
     shortcode_tail: shortcode ? shortcode.slice(-4) : "",
-    missing: missing(),
+    missing: missing().concat(tokenOk ? [] : ["MPESA_CALLBACK_TOKEN"]),
     currency: "KES",
   });
 }
@@ -817,6 +997,36 @@ async function status(who: { id: string }, checkoutRequestId: string) {
   });
 }
 
+/* A sha-256 of the normalised number, so a rate limit can recognise a number
+   without ever storing it. The masked form is not enough: two lines can share it. */
+async function msisdnHash(msisdn: string): Promise<string> {
+  const bytes = new TextEncoder().encode("pf:" + msisdn);
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/** The caller's role, read from the database rather than from the request. */
+async function roleOf(id: string): Promise<string> {
+  const { data } = await admin().from("profiles").select("role").eq("id", id)
+    .maybeSingle();
+  return data?.role || "";
+}
+
+/** How many prompts this person / this number has had inside the window. */
+async function recentPushes(
+  db: ReturnType<typeof admin>,
+  where: { learner_id?: string; msisdn_hash?: string },
+  minutes: number,
+): Promise<number> {
+  let q = db.from("payments").select("id", { count: "exact", head: true })
+    .gte("created_at", new Date(Date.now() - minutes * 60000).toISOString());
+  if (where.learner_id) q = q.eq("learner_id", where.learner_id);
+  if (where.msisdn_hash) q = q.eq("msisdn_hash", where.msisdn_hash);
+  const { count, error } = await q;
+  if (error) return 0; /* a database that cannot count must not block a payer */
+  return count || 0;
+}
+
 /* ---------- putting a prompt on a phone ----------
    The browser sends two things: which session, and which number. Everything that
    decides money is read from the database here. A tampered request can only
@@ -843,7 +1053,24 @@ async function start(
 
   /* ---- the KES 1 connection test: one shilling, no session ---- */
   if (body.test === true) {
+    /* S6: this used to be open to every signed-in account — a free way to put a
+       prompt on any Safaricom number. It is the console's tool, so it is the
+       console's role. */
+    const allowed = testPromptAllowed(await roleOf(who.id));
+    if (!allowed.ok) {
+      return json({ error: allowed.why, code: allowed.code }, 403);
+    }
+    const hash = await msisdnHash(msisdn);
     const db = admin();
+    const mineTest = await recentPushes(db, { learner_id: who.id }, TEST_THROTTLE.windowMinutes);
+    const numberTest = await recentPushes(db, { msisdn_hash: hash }, TEST_THROTTLE.windowMinutes);
+    const limitTest = throttle(Math.max(mineTest, numberTest), TEST_THROTTLE);
+    if (!limitTest.ok) {
+      return json(
+        { error: limitTest.why, code: limitTest.code, retry_after: limitTest.retryAfterSeconds },
+        429,
+      );
+    }
     const masked = maskMsisdn(msisdn);
     const amount = 1;
     const { data: row, error: insErr } = await db
@@ -854,6 +1081,7 @@ async function start(
         tutor_id: null,
         amount_kes: amount,
         msisdn_masked: masked,
+        msisdn_hash: hash,
         status: "pending",
         note: "live test of the Daraja connection",
       })
@@ -990,8 +1218,27 @@ async function start(
     );
   }
 
-  /* No attempt limit. The database's one-success-per-session index is what stops
-     a double charge, and Safaricom's own prompt does the rest. */
+  /* S6: a payer may try again as often as they like — but not in a burst, and not
+     to an endless list of numbers. Three prompts per ten minutes, counted per
+     person and per number, so a stolen account cannot be used to ring Kenya. */
+  const hash = await msisdnHash(msisdn);
+  const mine = await recentPushes(db, { learner_id: who.id }, THROTTLE.windowMinutes);
+  const onThisNumber = await recentPushes(db, { msisdn_hash: hash }, THROTTLE.windowMinutes);
+  const byAccount = throttle(mine, THROTTLE, "account");
+  if (!byAccount.ok) {
+    return json(
+      { error: byAccount.why, code: byAccount.code, retry_after: byAccount.retryAfterSeconds },
+      429,
+    );
+  }
+  const byNumber = throttle(onThisNumber, THROTTLE, "number");
+  if (!byNumber.ok) {
+    return json(
+      { error: byNumber.why, code: byNumber.code, retry_after: byNumber.retryAfterSeconds },
+      429,
+    );
+  }
+
   const masked = maskMsisdn(msisdn);
   const { data: row, error: insErr } = await db
     .from("payments")
@@ -1001,6 +1248,7 @@ async function start(
       tutor_id: booking!.tutor_id,
       amount_kes: amount,
       msisdn_masked: masked,
+      msisdn_hash: hash,
       status: "pending",
     })
     .select("id")
@@ -1068,18 +1316,23 @@ async function start(
 }
 
 /* ---------- Safaricom calling back ----------
-   Public by necessity, guarded four ways: the optional token (`?t=` or the last
-   path segment), the CheckoutRequestID must belong to a row this project wrote,
-   the amount must equal the amount stored, and a receipt is required before
-   anything is called a success. A repeat on an already-successful payment is
+   Public by necessity, guarded five ways now: the token (`?t=` or the last path
+   segment) is REQUIRED and must match; the CheckoutRequestID must belong to a row
+   this project wrote; the amount must equal the amount stored; a receipt is
+   required; and a claimed success is confirmed with an STK query to Safaricom
+   before the row is written. A repeat on an already-successful payment is
    ignored, in the read and in the write. */
 async function callback(req: Request, payload: unknown, url: URL) {
-  const expected = env("MPESA_CALLBACK_TOKEN");
-  if (expected) {
-    const tail = url.pathname.split("/").filter(Boolean).pop() || "";
-    const got = url.searchParams.get("t") ||
-      (tail !== SELF ? decodeURIComponent(tail) : "");
-    if (got !== expected) return json({ error: "Bad callback token" }, 401);
+  /* S5: the token is required, not optional. An unset token used to mean "no
+     check needed", and the two things a payer already knows — their own checkout
+     id and their own amount — were the whole of the other checks. */
+  const tail = url.pathname.split("/").filter(Boolean).pop() || "";
+  const got = url.searchParams.get("t") ||
+    (tail !== SELF ? decodeURIComponent(tail) : "");
+  const token = callbackToken(env("MPESA_CALLBACK_TOKEN"), got);
+  if (!token.ok) {
+    console.error("pay: callback refused", { code: token.code });
+    return json({ error: token.why, code: token.code }, 401);
   }
   if (!serviceKey()) return json({ error: "Function is not configured" }, 500);
 
@@ -1098,6 +1351,7 @@ async function callback(req: Request, payload: unknown, url: URL) {
   const state = stateFor(cb.resultCode);
   let status: string = state;
   let desc = cb.resultDesc || null;
+  let receipt = cb.receipt || null;
 
   if (state === "success") {
     if (cb.amount === null || Number(cb.amount) !== Number(row.amount_kes)) {
@@ -1108,6 +1362,37 @@ async function callback(req: Request, payload: unknown, url: URL) {
     } else if (!cb.receipt) {
       status = "failed";
       desc = "Safaricom reported success without a receipt number";
+    } else {
+      /* S5: a body that claims success is not money yet. Ask Safaricom. Only a
+         query that agrees turns this into a payment; a query that has not
+         answered leaves the row waiting for the real callback, and a query that
+         disagrees fails it. */
+      try {
+        const q = await stkQuery(cb.checkoutRequestId);
+        const verdict = queryVerdict(q, Number(row.amount_kes));
+        if (verdict.status === "failed") {
+          status = "failed";
+          desc = verdict.why;
+        } else if (verdict.status === "pending") {
+          console.log("pay: callback arrived before the query could confirm it", {
+            id: row.id,
+          });
+          return json(ACCEPTED);
+        } else if (verdict.receipt && verdict.receipt !== cb.receipt) {
+          status = "failed";
+          desc = "Safaricom's query and its callback disagree about the receipt";
+        } else {
+          receipt = verdict.receipt || cb.receipt;
+          desc = desc || verdict.why;
+        }
+      } catch (e) {
+        /* Daraja not answering is not a licence to believe the body */
+        console.error("pay: could not confirm the callback with a query", {
+          id: row.id,
+          error: String((e as Error).message || e),
+        });
+        return json(ACCEPTED);
+      }
     }
   }
 
@@ -1117,7 +1402,7 @@ async function callback(req: Request, payload: unknown, url: URL) {
       status,
       result_code: cb.resultCode,
       result_desc: desc ? desc.slice(0, 240) : null,
-      mpesa_receipt: status === "success" ? cb.receipt : null,
+      mpesa_receipt: status === "success" ? receipt : null,
       ...(cb.msisdn
         ? { msisdn_masked: maskMsisdn(normaliseMsisdn(cb.msisdn) || cb.msisdn) }
         : {}),
