@@ -1279,6 +1279,196 @@
   gap: 16px;
   align-items: flex-start;
 }
+/* ---------- the directory card (the 121241 shape) ----------
+   Four across on a desktop, two on a tablet, one on a phone. Every card is a
+   column: face + status chip on top, the name, the star line, the subjects,
+   the bio, where and how fast, then the rate with the honest payment line and
+   two doors (Request, Message). Checkout and Report are quiet rows below so
+   the two things a learner came to do are never crowded out. */
+.tv-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+  align-items: stretch;
+}
+@media (max-width: 1280px) {
+  .tv-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (max-width: 980px) {
+  .tv-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 640px) {
+  .tv-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.tv-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  align-items: stretch;
+  padding: 20px;
+}
+.tv-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.tv-top .avatar {
+  border-radius: 16px;
+  overflow: hidden;
+}
+.tv-status {
+  flex: 0 0 auto;
+  font-size: 11px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.tv-name {
+  font-size: 18px;
+  font-weight: 800;
+  font-family: var(--font-d);
+  color: var(--pine3);
+  letter-spacing: -0.01em;
+  margin: 0 0 4px;
+}
+.tv-rate-line {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+  color: var(--muted);
+  margin-bottom: 10px;
+}
+.tv-rate-line b {
+  color: var(--pine3);
+  font-family: var(--font-d);
+}
+.tv-stars {
+  color: #d99a00;
+  letter-spacing: 1px;
+  font-size: 12px;
+}
+.tv-stars.is-new {
+  color: var(--muted);
+  letter-spacing: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.tv-dot {
+  opacity: 0.55;
+}
+.tv-subj {
+  margin: 0 0 8px;
+  gap: 5px;
+}
+.tv-chip {
+  font-weight: 600;
+  font-size: 11.5px;
+  padding: 4px 10px;
+  background: var(--wash-9);
+  border-color: transparent;
+  color: var(--pine3);
+}
+.tv-bio {
+  margin: 0 0 10px;
+  line-height: 1.5;
+  min-height: 2.9em;
+}
+.tv-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 11.5px;
+  color: var(--muted);
+  margin-bottom: 12px;
+}
+.tv-meta span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.tv-meta .ic {
+  color: var(--pine2);
+  flex: 0 0 auto;
+}
+.tv-foot {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-top: 12px;
+  margin-top: auto;
+  border-top: 1px dashed var(--line);
+}
+.tv-foot .rate-tag {
+  font-size: 17px;
+}
+.tv-foot .rate-tag small {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--muted);
+  margin-left: 2px;
+}
+.tv-pay {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--muted);
+  text-align: right;
+  flex: 1 1 120px;
+  line-height: 1.3;
+}
+.tv-wait {
+  margin-top: 10px;
+  font-size: 12.5px;
+}
+.tv-acts {
+  display: flex;
+  gap: 8px;
+  flex-wrap: nowrap;
+  margin-top: 12px;
+}
+.tv-acts .btn {
+  flex: 1 1 auto;
+  justify-content: center;
+  min-width: 0;
+}
+.tv-acts .btn-dark {
+  flex: 1.4 1 0;
+}
+.tv-quiet {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--line);
+}
+.tv-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 0;
+  background: none;
+  padding: 0;
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--muted);
+  cursor: pointer;
+  text-decoration: none;
+}
+.tv-link:hover {
+  color: var(--pine);
+}
 .tutor-head {
   flex: 1;
   min-width: 0;
@@ -13663,6 +13853,261 @@ textarea.input {
   }
 }
 
+/* ============================================================
+   The institution sheets (121214 detail, 121159 compare)
+   ------------------------------------------------------------
+   Both are the same grammar: a plain header, a wide cover with a quiet
+   tag, then facts in boxes. Nothing is centred and nothing is decorative;
+   a learner is reading two numbers and a fee band, and the boxes keep
+   them in the same place on every sheet. */
+.isd-head {
+  align-items: flex-start;
+  gap: 12px;
+}
+.isd-sub {
+  margin: 2px 0 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+.isd-cover {
+  position: relative;
+  width: 100%;
+  height: 210px;
+  border-radius: 18px;
+  overflow: hidden;
+  margin: 14px 0 14px;
+  background: var(--cream2);
+}
+.isd-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.isd-cover.is-art svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.isd-tag {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  background: rgba(8, 22, 17, 0.78);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  border-radius: 99px;
+  padding: 5px 11px;
+  backdrop-filter: blur(4px);
+}
+.isd-tag.is-quiet {
+  background: rgba(8, 22, 17, 0.55);
+}
+.isd-chips {
+  display: flex;
+  gap: 7px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+.isd-chip {
+  font-size: 12px;
+  font-weight: 700;
+  padding: 6px 12px;
+}
+.isd-chip.type {
+  background: var(--green-soft);
+  border-color: #bfe3c6;
+  color: #15633c;
+}
+.isd-chip.field {
+  background: #e8f1fb;
+  border-color: #c5dcf5;
+  color: #1f5c93;
+}
+.isd-boxes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+@media (max-width: 640px) {
+  .isd-boxes {
+    grid-template-columns: 1fr;
+  }
+  .isd-cover {
+    height: 160px;
+  }
+}
+.isd-box {
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--wash-9);
+  padding: 14px 16px;
+  min-width: 0;
+}
+.isd-lab {
+  display: block;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-bottom: 6px;
+}
+.isd-box > b {
+  display: block;
+  font-family: var(--font-d);
+  font-size: 17px;
+  color: var(--pine3);
+  letter-spacing: -0.01em;
+}
+.isd-box > b.isd-soft {
+  font-size: 15px;
+  font-weight: 700;
+}
+.isd-box p b {
+  font: inherit;
+  color: inherit;
+}
+.isd-box p {
+  margin-top: 6px;
+  line-height: 1.5;
+}
+.isd-box .inst-bar {
+  margin: 8px 0 2px;
+}
+.isd-h4 {
+  margin: 0 0 10px;
+  font-size: 16px;
+  font-family: var(--font-d);
+  color: var(--pine3);
+}
+.isd-progs {
+  margin: 0 0 8px;
+}
+.isd-note {
+  margin: 0;
+}
+.isd-acts {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 16px;
+}
+.isd-acts .btn {
+  min-height: 42px;
+}
+.cmpx-head {
+  align-items: flex-start;
+}
+.cmpx-grid {
+  display: grid;
+  gap: 12px;
+  align-items: start;
+}
+@media (max-width: 760px) {
+  .cmpx-grid {
+    grid-template-columns: 1fr !important;
+  }
+}
+.cmpx-card {
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  padding: 0 0 14px;
+  background: var(--card);
+  min-width: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.cmpx-cover {
+  position: relative;
+  height: 128px;
+  background: var(--cream2);
+  overflow: hidden;
+}
+.cmpx-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.cmpx-cover.is-art svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.cmpx-cover .isd-tag {
+  left: 10px;
+  bottom: 10px;
+  font-size: 10px;
+  padding: 4px 9px;
+}
+.cmpx-name {
+  margin: 14px 14px 10px;
+  font-family: var(--font-d);
+  font-size: 16px;
+  font-weight: 800;
+  line-height: 1.25;
+  color: var(--pine3);
+  letter-spacing: -0.01em;
+}
+.cmpx-row {
+  padding: 0 14px 10px;
+}
+.cmpx-row span {
+  display: block;
+  font-size: 11px;
+  color: var(--muted);
+  margin-bottom: 2px;
+}
+.cmpx-row b {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--pine3);
+  line-height: 1.35;
+}
+.cmpx-site {
+  margin: 6px 14px 0;
+  justify-content: center;
+}
+
+/* ---------- v44: a face beside the other person's words (Ask 10) ----------
+   The bubble is still a bubble; when the message came from the database with a
+   picture, the picture sits in the gutter to its left. Your own messages never
+   carry one — a face next to your own sentence is decoration, and the stream is
+   narrow on a phone. */
+.msg.has-face {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  padding-left: 0;
+  background: none !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+.msg.has-face .msg-face {
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  overflow: hidden;
+  display: grid;
+}
+.msg.has-face .msg-in {
+  background: var(--cream2);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  border-bottom-left-radius: 4px;
+  padding: 9px 12px;
+  box-shadow: 0 1px 2px rgba(46, 16, 101, 0.04);
+  color: var(--pine3);
+  min-width: 0;
+}
+
 /* ==========================================================================
    The phone pass
    --------------------------------------------------------------------------
@@ -13673,12 +14118,9 @@ textarea.input {
 
    Five complaints, one fix each:
      1. A row of chips with a link after them (the quiz's "Change stage or
-        subjects") had no layout at all, so the link wrapped in the middle of a
-        sentence and ended up as a two-line underlined fragment.
-     2. Tables and tab strips that scroll sideways gave no sign they scroll, so
-        the last tab looked chopped in half.
-     3. Stat cards collapsed to one per screen — four cards, four screens of
-        scrolling to read four numbers.
+        subjects") had no layout, so the link wrapped mid-sentence.
+     2. Tables and tab strips that scroll sideways gave no sign they scroll.
+     3. Stat cards collapsed to one per screen — four screens for four numbers.
      4. Checkboxes and small icon buttons were 22–30px, under a fingertip.
      5. A full stop after an emphasised phrase could land on a line of its own.
    ========================================================================== */
@@ -13842,20 +14284,20 @@ textarea.input {
   background: var(--card);
   padding: 10px 12px 12px;
 }
-.cal-head {
+.reqcal .cal-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
   margin-bottom: 8px;
 }
-.cal-head b {
+.reqcal .cal-head b {
   font-family: var(--font-d);
   font-size: 14px;
   color: var(--pine3);
   letter-spacing: -0.01em;
 }
-.cal-nav {
+.reqcal .cal-nav {
   width: 32px;
   height: 32px;
   display: grid;
@@ -13866,15 +14308,15 @@ textarea.input {
   color: var(--pine3);
   cursor: pointer;
 }
-.cal-nav:hover {
+.reqcal .cal-nav:hover {
   background: var(--cream2);
 }
-.cal-grid {
+.reqcal .cal-grid {
   display: grid;
   grid-template-columns: repeat(7, 1fr);
   gap: 4px;
 }
-.cal-dow {
+.reqcal .cal-dow {
   text-align: center;
   font-size: 10px;
   font-weight: 800;
@@ -13883,7 +14325,7 @@ textarea.input {
   color: var(--muted);
   padding-bottom: 2px;
 }
-.cal-cell {
+.reqcal .cal-cell {
   position: relative;
   aspect-ratio: 1;
   min-height: 34px;
@@ -13898,19 +14340,19 @@ textarea.input {
   cursor: default;
   font-variant-numeric: tabular-nums;
 }
-.cal-cell.pad {
+.reqcal .cal-cell.pad {
   background: none;
 }
-.cal-cell.has {
+.reqcal .cal-cell.has {
   background: rgba(16, 185, 129, 0.12);
   border-color: rgba(16, 185, 129, 0.28);
   color: var(--pine3);
   cursor: pointer;
 }
-.cal-cell.has:hover {
+.reqcal .cal-cell.has:hover {
   background: rgba(16, 185, 129, 0.2);
 }
-.cal-cell.has i {
+.reqcal .cal-cell.has i {
   position: absolute;
   top: 3px;
   right: 4px;
@@ -13920,17 +14362,17 @@ textarea.input {
   color: var(--pine3);
   opacity: 0.65;
 }
-.cal-cell.on {
+.reqcal .cal-cell.on {
   background: var(--pine);
   border-color: var(--pine);
   color: #fff;
   box-shadow: 0 6px 14px -8px rgba(14, 115, 87, 0.75);
 }
-.cal-cell.on i {
+.reqcal .cal-cell.on i {
   color: #fff;
   opacity: 0.85;
 }
-.cal-cell.off {
+.reqcal .cal-cell.off {
   opacity: 0.4;
 }
 [data-theme="night"] .reqcal {
@@ -13965,10 +14407,10 @@ textarea.input {
   white-space: normal;
   overflow: visible;
 }
-.side-foot .foot-link span,
-.side-foot a span {
+.side-foot .foot-link span, .side-foot a span {
   overflow: visible;
   text-overflow: clip;
   white-space: normal;
   min-width: 0;
 }
+

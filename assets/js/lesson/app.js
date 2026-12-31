@@ -811,6 +811,31 @@ function lessonRoomHandlers() {
       uiPeople(people);
       uiVideo(Media.tileList());
     },
+    /* Ask 2: somebody pressed Mute on this person. Two levels, both honest:
+       a tutor's mute (force) turns this device's microphone off at the source,
+       so the room really stops hearing you; anyone's mute is applied on the
+       other side by their own mediaMuteRemote() against the remote track. */
+    mute: (p) => {
+      const b = LSN.brief || {};
+      const myId = String(b.my_id || "");
+      const myName = String(b.my_name || "").trim().toLowerCase();
+      const mine =
+        (p.to && myId && String(p.to) === myId) ||
+        (!p.to && p.toName && myName && String(p.toName).trim().toLowerCase() === myName);
+      if (!mine) return;
+      if (p.on && p.force) {
+        LSN.remoteMuted = true;
+        if (LSN.micOn) {
+          LSN.micOn = false;
+          Promise.resolve(typeof mediaSetMic === "function" ? mediaSetMic(false) : null).catch(() => {});
+          uiMic(false);
+        }
+        toast((p.by || "The tutor") + " muted your microphone", "warn");
+      } else if (!p.on) {
+        LSN.remoteMuted = false;
+        toast("You can speak again");
+      }
+    },
     ended: () => lessonOtherEnded(),
     extend: (p) => settleOnEvent(p),
     settle: (p) => settleOnEvent(p)
@@ -860,6 +885,36 @@ async function lessonToggleMic() {
   uiMic(next);
   if (next && typeof mediaMicLevel === "function" && !Lesson.meterStop) lessonStartMeter();
   return true;
+}
+
+/* ---------- muting another person (Ask 2) ----------
+   The mute button in the People list. It does the thing a person expects —
+   that participant is silent in your ears — and, when a tutor presses it, it
+   also turns their microphone off at their end over the room broadcast.
+   Channel mode has no server-side mute (the SDK's muteRemote() is P2P-only), so
+   this is the only mechanism that exists; the toast says exactly which half
+   happened rather than claiming more. */
+async function lessonMutePerson(id, name, on) {
+  const who = String(name || "This person");
+  UI.muted = UI.muted || {};
+  UI.muted[who] = Boolean(on);
+  let local = false;
+  try {
+    if (typeof mediaMuteRemote === "function") local = await mediaMuteRemote(who, Boolean(on), id);
+  } catch (e) {
+    local = false;
+  }
+  const tutor = LSN.role === "tutor";
+  roomSend({ t: "mute", to: id || "", toName: who, on: Boolean(on), force: tutor, by: (LSN.brief && LSN.brief.my_name) || "" });
+  uiPeople(LSN.people || []);
+  if (on) {
+    if (tutor) toast(who + " is muted — their microphone is off for this room");
+    else if (local) toast(who + " is muted for you");
+    else toast(who + " has been asked to mute", "warn");
+  } else {
+    toast(who + " can be heard again");
+  }
+  return local;
 }
 
 async function lessonToggleCam() {

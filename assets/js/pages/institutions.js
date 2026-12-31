@@ -299,40 +299,59 @@ function instDetail(id) {
   if (!i) return;
   const pts = Number(i.minPts) || 0;
   const star = S.shortlist.includes(i.id);
+  const cmp = S.compare.includes(i.id);
+  const sub = [i.type, [i.town || i.region, i.town && i.region && i.town !== i.region ? i.region : ""].filter(Boolean).join(", ")]
+    .filter(Boolean)
+    .join(" · ");
+  /* the sheet is the 121214 shape: a plain header (name + type · place),
+     the campus photo (or the labelled drawing where no photo is held), the
+     fact chips, two quiet boxes — cut-off and fees — the programme chips,
+     then one row of four doors. */
+  const cover = i.photo
+    ? `<div class="isd-cover has-photo"><img src="${instPhotoRoot()}${esc(i.photo)}" alt="${esc(i.name)} campus" loading="lazy" decoding="async"><span class="isd-tag">Campus photo</span></div>`
+    : `<div class="isd-cover is-art" role="img" aria-label="Illustration of a campus for ${esc(i.name)} — no photograph of this campus is held">${instSceneSVG(i)}<span class="isd-tag is-quiet">Campus illustration — no photo held</span></div>`;
   openModal(
-    `<div class="inst-detail-head"><div class="inst-logo is-${instCrestSize(i.code)}" style="background:linear-gradient(135deg,${i.color},${i.color}cc)">${esc(i.code)}</div>
-      <div style="flex:1;min-width:0"><h3 style="font-size:20px">${esc(i.name)}</h3>
-        <div class="inst-meta"><span class="chip lime">${esc(i.type)}</span><span class="chip">${ic("i-pin", "sm")} ${esc(
-          [i.region, i.town && i.town !== i.region ? i.town : ""].filter(Boolean).join(" · ") || "Kenya"
-        )}</span>${i.field ? `<span class="chip">${esc(i.field)}</span>` : ""}${
-          i.chartered ? `<span class="chip">${ic("i-award", "sm")} Chartered ${i.chartered}</span>` : ""
-        }</div></div>
+    `<div class="inst-detail-head isd-head">
+      <div style="flex:1;min-width:0"><h3 style="font-size:22px">${esc(i.name)}</h3>
+        <p class="isd-sub">${esc(sub || "Kenya")}</p></div>
       <button class="modal-x" data-close aria-label="Close">${ic("i-x")}</button></div>
-    <div class="divider"></div>
-    ${
-      pts
-        ? `<div class="inst-cut"><div class="inst-cut-h"><b>${pts}</b><span>min cluster points</span><small>of 48</small></div>
-           <div class="inst-bar" role="img" aria-label="Cut-off ${pts} of 48 cluster points"><i style="width:${instPtsPct(pts)}%"></i></div>
-           <p class="tiny muted">KUCCPS places on <b>cluster points</b>, not on mean grade alone. ${esc(i.cutoff)} — the range moves with demand each year.</p></div>`
-        : `<div class="inst-cut inst-cut-alt"><div class="inst-cut-h"><b>${ic("i-award", "sm")} Entry requirement</b><small>${esc(i.cutoff)}</small></div>
-           <p class="tiny muted">This one does not run through KUCCPS central placement, so there is no cluster cut-off to show — apply to the institution and it decides from your KCSE grades.</p></div>`
-    }
-    <div class="cmp-cell"><span>Fees</span><b>${esc(i.fees)}</b></div>
-    <div class="cmp-cell"><span>Funding</span><b>${esc(i.funding)}</b></div>
-    <div class="cmp-cell"><span>Programmes listed</span><b>${i.progs.length}</b></div>
+    ${cover}
+    <div class="isd-chips">
+      <span class="chip isd-chip type">${esc(i.type)}</span>
+      ${i.chartered ? `<span class="chip isd-chip">Chartered ${esc(String(i.chartered))}</span>` : ""}
+      ${i.field ? `<span class="chip isd-chip field">Strength: ${esc(i.field)}</span>` : ""}
+    </div>
+    <div class="isd-boxes">
+      <div class="isd-box">
+        <span class="isd-lab">Indicative cluster cut-off</span>
+        ${
+          pts
+            ? `<b>${pts} of 48</b><div class="inst-bar" role="img" aria-label="Cut-off ${pts} of 48 cluster points"><i style="width:${instPtsPct(pts)}%"></i></div>
+               <p class="tiny muted">${esc(i.cutoff)} — KUCCPS places on <b>cluster points</b>, not on mean grade alone. The range moves with demand each year; confirm on KUCCPS before applying.</p>`
+            : `<b class="isd-soft">${esc(i.cutoff || "Entry requirement")}</b>
+               <p class="tiny muted">This one does not run through KUCCPS central placement, so there is no cluster cut-off to show — apply to the institution and it decides from your KCSE grades.</p>`
+        }
+      </div>
+      <div class="isd-box">
+        <span class="isd-lab">Fees (indicative)</span>
+        <b>${esc(i.fees)}</b>
+        <p class="tiny muted">${esc(i.funding)}</p>
+      </div>
+    </div>
+    <h4 class="isd-h4">Programmes</h4>
     ${
       i.progs.length
-        ? `<h4 style="margin:18px 0 10px;font-size:15px">All ${i.progs.length} programmes in this dataset</h4>
-    <div class="prog-chips">${i.progs.map((p) => `<span class="chip">${esc(p)}</span>`).join("")}</div>`
-        : `<div class="empty compact" style="margin-top:14px">${ic("i-file")}<b>No programme list for this one yet</b>
+        ? `<div class="prog-chips isd-progs">${i.progs.map((p) => `<span class="chip">${esc(p)}</span>`).join("")}</div>
+           <p class="tiny muted isd-note">All ${i.progs.length} programmes in this dataset.</p>`
+        : `<div class="empty compact" style="margin-top:10px">${ic("i-file")}<b>No programme list for this one yet</b>
     <p class="small">Charter and location are confirmed; its programme cut-offs are not in this dataset, so none are shown. Check the university's prospectus or the KUCCPS portal.</p></div>`
     }
     <p class="tiny muted" style="margin-top:10px">${ic("i-info", "sm")} Programmes and cut-offs are reference data for the 2025/2026 intake. Always confirm on the official KUCCPS portal before you submit choices.</p>
-    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:18px">
-      <button class="btn btn-ghost btn-sm" data-star="${i.id}">${ic("i-star", "sm")} ${star ? "Remove from shortlist" : "Add to shortlist"}</button>
-      ${i.site ? `<a class="btn btn-line btn-sm" href="${i.site}" target="_blank" rel="noopener">Official website ${ic("i-ext", "sm")}</a>` : ""}
-      <a class="btn btn-line btn-sm" href="https://students.kuccps.ac.ke/programmes/search/" target="_blank" rel="noopener">KUCCPS search ${ic("i-ext", "sm")}</a>
-      <button class="btn btn-dark btn-sm" data-close style="margin-left:auto">Done</button>
+    <div class="isd-acts">
+      ${i.site ? `<a class="btn btn-dark btn-sm" href="${i.site}" target="_blank" rel="noopener">Official university website ${ic("i-ext", "sm")}</a>` : ""}
+      <a class="btn btn-ghost btn-sm" href="https://students.kuccps.ac.ke/programmes/search/" target="_blank" rel="noopener">Search on KUCCPS ${ic("i-ext", "sm")}</a>
+      <button class="btn btn-ghost btn-sm" data-star="${i.id}">${ic("i-star", "sm")} ${star ? "In shortlist" : "Add to shortlist"}</button>
+      <button class="btn btn-ghost btn-sm" data-cmp-sheet="${i.id}">${ic("i-grid", "sm")} ${cmp ? "In compare" : "Compare"}</button>
     </div>`
   );
   const starBtn = $("#modalBox [data-star]");
@@ -344,19 +363,53 @@ function instDetail(id) {
       renderInst();
       toast(S.shortlist.includes(i.id) ? "Added to shortlist" : "Removed from shortlist", "i-star");
     });
+  const cmpBtn = $("#modalBox [data-cmp-sheet]");
+  if (cmpBtn)
+    cmpBtn.addEventListener("click", () => {
+      if (S.compare.includes(i.id)) S.compare = S.compare.filter((x) => x !== i.id);
+      else if (S.compare.length >= 3) return toast("Compare up to 3 at once", "i-info");
+      else S.compare.push(i.id);
+      save();
+      closeModal();
+      renderInst();
+      renderCompareBar();
+      toast(S.compare.includes(i.id) ? "Added to compare" : "Removed from compare", "i-grid");
+    });
 }
 function openCompare() {
   const list = S.compare.map((id) => pfInstOne(id)).filter(Boolean);
-  const rows = [
-    ["Type", "type"],
-    ["Region", "region"],
-    ["Field", "field"],
-    ["Cut-off", "cutoff"],
-    ["Fees", "fees"],
-    ["Funding", "funding"]
-  ];
+  /* the 121159 shape: heading and one honest line, then up to three cards
+     side by side. Each card is the photo, the name, and the same six facts in
+     the same order, so the eye reads down one column and compares it to the
+     next. Cut-offs and fees are labelled indicative because they are. */
+  const card = (i) => {
+    const cover = i.photo
+      ? `<div class="cmpx-cover has-photo"><img src="${instPhotoRoot()}${esc(i.photo)}" alt="${esc(i.name)} campus" loading="lazy" decoding="async"><span class="isd-tag">Campus photo</span></div>`
+      : `<div class="cmpx-cover is-art">${instSceneSVG(i)}<span class="isd-tag is-quiet">Campus illustration</span></div>`;
+    const row = (lab, val) => (val ? `<div class="cmpx-row"><span>${lab}</span><b>${val}</b></div>` : "");
+    return `<div class="cmpx-card">
+      ${cover}
+      <h4 class="cmpx-name">${esc(i.name)}</h4>
+      ${row("Type &amp; location", esc([i.type, i.town || i.region].filter(Boolean).join(" · ")))}
+      ${row("Chartered", i.chartered ? esc(String(i.chartered)) : "")}
+      ${row("Indicative cut-off", i.minPts ? esc(i.cutoff || "Cluster ~" + i.minPts) : esc(i.cutoff || ""))}
+      ${row("Fees", esc(i.fees))}
+      ${row("Funding", esc(i.funding))}
+      ${
+        i.site
+          ? `<a class="btn btn-ghost btn-sm cmpx-site" href="${i.site}" target="_blank" rel="noopener">Visit website ${ic("i-ext", "sm")}</a>`
+          : `<button class="btn btn-ghost btn-sm cmpx-site" data-detail="${esc(i.id)}">See details</button>`
+      }
+    </div>`;
+  };
   openModal(
-    `<div style="display:flex;align-items:center;gap:10px;margin-bottom:14px"><h3 style="font-size:20px">Compare</h3><button class="modal-x" data-close style="margin-left:auto">${ic("i-x")}</button></div><div style="display:grid;grid-template-columns:repeat(${list.length},1fr);gap:12px" class="cmp-grid">${list.map((i) => `<div style="border:1px solid var(--line);border-radius:16px;padding:14px;min-width:0"><div style="display:flex;gap:10px;align-items:center;margin-bottom:10px"><div class="inst-logo is-${instCrestSize(i.code)}" style="width:40px;height:40px;flex-basis:40px;border-radius:11px;background:linear-gradient(135deg,${i.color},${i.color}cc)">${esc(i.code)}</div><b style="font-family:var(--font-d);font-size:13.5px;line-height:1.2">${esc(i.name)}</b></div>${rows.map((r) => `<div class="cmp-cell"><span>${r[0]}</span><b>${esc(i[r[1]])}</b></div>`).join("")}</div>`).join("")}</div><style>@media(max-width:760px){.cmp-grid{grid-template-columns:1fr !important}}</style>`
+    `<div class="inst-detail-head cmpx-head">
+      <div style="flex:1;min-width:0"><h3 style="font-size:21px">Side-by-side comparison</h3>
+        <p class="isd-sub">Compare up to ${Math.max(list.length, 3) === 3 ? "3" : String(list.length)} institutions. Cut-offs and fees are indicative.</p></div>
+      <button class="modal-x" data-close aria-label="Close">${ic("i-x")}</button>
+    </div>
+    <div class="cmpx-grid" style="grid-template-columns:repeat(${Math.max(list.length, 1)},minmax(0,1fr))">${list.map(card).join("")}</div>
+    <p class="tiny muted" style="margin-top:12px">${ic("i-info", "sm")} Cut-offs move every intake and fees vary by programme. Confirm both on KUCCPS and the university's own page before you submit choices.</p>`
   );
 }
 /* The list can be eighty-odd cards: wait for the typist to pause, and let the

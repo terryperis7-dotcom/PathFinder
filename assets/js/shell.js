@@ -924,6 +924,47 @@ function navTips() {
   /* seeded notes come first so the badge is right on the very first paint */
   if (typeof seedNotes === "function") seedNotes();
   renderShell();
+  /* Ask 8: the learner's "Tutors" sidebar row carries a count, and on a build
+     with a backend that count is the live directory — which nothing loaded
+     until the tutors or checkout page was opened, so the badge read 0 on every
+     other page. Read the directory from the shell once, then repaint the
+     badge. A learner's sidebar is the only place the number shows; a tutor's
+     and an admin's sidebar do not list Tutors, so this is scoped to them being
+     signed in at all, and a failed read leaves the badge absent rather than 0
+     claiming an empty directory. */
+  (function pfCountTutors() {
+    try {
+      if (!SESSION || SESSION.role !== "student") return;
+      if (typeof tutorDirectoryLoad !== "function") return;
+      /* a demo account on a live build reads the sample directory, never the
+         network — the same rule every other write and read follows */
+      if (typeof pfDemoDirectoryOn === "function" ? pfDemoDirectoryOn() : false) return;
+      if (typeof pfLiveDeploy === "function" && !pfLiveDeploy()) return;
+      if (PF_LIVE_TUTORS.loadedAt || PF_LIVE_TUTORS.loading) return;
+      PF_LIVE_TUTORS.loading = true;
+      tutorDirectoryLoad()
+        .catch(() => {
+          PF_LIVE_TUTORS.error = true;
+          PF_LIVE_TUTORS.loadedAt = Date.now();
+        })
+        .then(() => {
+          PF_LIVE_TUTORS.loading = false;
+          /* the page may be gone by the time the read lands (a navigation, a
+             torn-down frame): a repaint that cannot find its document is not
+             an error, it is a page that no longer exists */
+          try {
+            if (typeof document === "undefined" || !document.getElementById("snav")) return;
+            /* this request is now the one that lands the directory, so the
+               pages that paint from it (directory, checkout, shell badge) are
+               repainted here — pfDirectoryLoadThen() bails while loading is
+               true and would otherwise leave "Loading the tutor directory…" */
+            if (typeof renderTutors === "function") renderTutors();
+            if (typeof renderCheckout === "function") renderCheckout();
+            renderShell();
+          } catch (e) {}
+        });
+    } catch (e) {}
+  })();
   pfWatchDecorate();
   renderPubRight();
   /* the bell is part of the chrome on every page, before any page script runs */

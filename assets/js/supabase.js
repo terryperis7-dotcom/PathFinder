@@ -165,10 +165,21 @@ const sb = {
   upsert: (table, rows) => sb.call("POST", table, rows, "resolution=merge-duplicates,return=minimal"),
   /* The role always comes from the database, never from the browser. */
   async myProfile(id) {
-    const rows = await this.select(
-      "profiles?id=eq." + encodeURIComponent(id) + "&select=id,name,email,role,county,suspended,onboarded_at"
-    );
-    return rows && rows[0];
+    /* Ask 10: avatar_url joins the row. A deployment that has not run
+       20261230100002_profile_avatars.sql has no such column and PostgREST
+       answers 400 for the whole select — so the picture is asked for twice
+       rather than failing the sign-in over a missing column. */
+    try {
+      const rows = await this.select(
+        "profiles?id=eq." + encodeURIComponent(id) + "&select=id,name,email,role,county,suspended,onboarded_at,avatar_url"
+      );
+      return rows && rows[0];
+    } catch (e) {
+      const rows = await this.select(
+        "profiles?id=eq." + encodeURIComponent(id) + "&select=id,name,email,role,county,suspended,onboarded_at"
+      );
+      return rows && rows[0];
+    }
   }
 };
 function queueSync(t, rows, filter) {
@@ -226,6 +237,8 @@ async function flushSync() {
 const DIR_COLS =
   "tutor_id,profile_id,name,county,area,subjects,mode,rate_kes,bio," +
   "check_tsc,check_id,check_conduct,check_safe,verified,verified_at,slots,created_at";
+/* Ask 10: the tutor's own picture, when the database has the column */
+const DIR_COLS_AV = DIR_COLS + ",avatar_url";
 const SELF_COLS =
   "id,profile_id,subjects,area,mode,rate_kes,bio," +
   "check_tsc,check_id,check_conduct,check_safe,verified_at,suspended,created_at";
@@ -255,6 +268,10 @@ function pfTutorRecord(x, extra) {
     verified: !!(x.verified !== undefined ? x.verified : x.check_tsc && x.check_id && x.check_conduct && x.check_safe),
     verifiedAt: x.verified_at || null,
     suspended: !!x.suspended,
+    /* Ask 10: the tutor's picture from profiles.avatar_url (directory rows) or
+       the session_board column (tutor_avatar) — tutorAvatar() already knows how
+       to draw a photo, it just never had one to draw */
+    avatarUrl: x.avatar_url || x.tutor_avatar || "",
     /* the directory view returns jsonb — a list of {day, band} — while a
        database older than 20261119120000 returns "Day|Band" strings. Both are
        read here, and both come out as the same {d, t, key} the slot grid uses,
@@ -283,9 +300,16 @@ async function tutorDirectoryLoad() {
   const token = (typeof SESSION !== "undefined" && SESSION && SESSION.token) || "";
   const h = { apikey: SUPABASE.anonKey, Accept: "application/json" };
   if (token) h.Authorization = "Bearer " + token;
-  const r = await fetch(SUPABASE.url + "/rest/v1/tutor_directory?select=" + DIR_COLS + "&order=created_at.desc", {
+  /* first with the picture, then without it: a deployment that has not run
+     20261230100002_profile_avatars.sql answers 400 for the unknown column and
+     the directory must still load — faceless rather than empty */
+  let r = await fetch(SUPABASE.url + "/rest/v1/tutor_directory?select=" + DIR_COLS_AV + "&order=created_at.desc", {
     headers: h
   });
+  if (!r.ok && r.status === 400)
+    r = await fetch(SUPABASE.url + "/rest/v1/tutor_directory?select=" + DIR_COLS + "&order=created_at.desc", {
+      headers: h
+    });
   if (!r.ok) {
     const e = new Error(
       r.status === 401 || r.status === 403
@@ -369,14 +393,21 @@ const BOARD_COLS =
   "id,learner_id,tutor_id,tutor_profile_id,subject,slot_day,slot_time,mode,note," +
   "status,minutes,extra_minutes,started_at,ended_at,created_at,fee_kes,paid_at," +
   "learner_name,tutor_name";
+/* Ask 10: the two faces, when the view has them */
+const BOARD_COLS_AV = BOARD_COLS + ",learner_avatar,tutor_avatar";
 
 async function sessionBoardLoad() {
   try {
-    return (await sb.select("session_board?select=" + BOARD_COLS + "&order=created_at.desc")) || [];
+    return (await sb.select("session_board?select=" + BOARD_COLS_AV + "&order=created_at.desc")) || [];
   } catch (e) {
-    /* an older database without the money columns still has the sessions */
-    const lean = BOARD_COLS.replace(",fee_kes,paid_at", "");
-    return (await sb.select("session_board?select=" + lean + "&order=created_at.desc")) || [];
+    try {
+      /* a deployment without 20261230100002 has no avatar columns */
+      return (await sb.select("session_board?select=" + BOARD_COLS + "&order=created_at.desc")) || [];
+    } catch (e2) {
+      /* an older database without the money columns still has the sessions */
+      const lean = BOARD_COLS.replace(",fee_kes,paid_at", "");
+      return (await sb.select("session_board?select=" + lean + "&order=created_at.desc")) || [];
+    }
   }
 }
 
@@ -390,7 +421,7 @@ async function sessionMessagesLoad(bookingId) {
     const rows = await sb.select(
       "session_messages?booking_id=eq." +
         encodeURIComponent(bookingId) +
-        "&select=id,booking_id,sender_id,sender_name,from_learner,body,created_at&order=created_at.asc"
+        "&select=id,booking_id,sender_id,sender_name,from_learner,body,created_at,sender_avatar&order=created_at.asc"
     );
     return rows || [];
   } catch (e) {
@@ -405,6 +436,34 @@ async function sessionMessagesLoad(bookingId) {
     }
     return [];
   }
+}
+
+/* ---------- the picture, on the account ----------
+   Ask 10: the picker wrote S.profile.avatar and nothing else, so signing in on
+   another phone brought the initials back. The server copy is one text column
+   (profiles.avatar_url). Only a photo is sent: an illustrated face or an
+   initials monogram is drawn from the id locally on every device already, and
+   sending eighteen colour variants of nothing would be noise in the row. */
+async function pfAvatarPush(avatar) {
+  if (!SESSION || !SESSION.id || SESSION.demo) return false;
+  if (typeof sb === "undefined" || !sb.live()) return false;
+  const a = avatar && typeof avatar === "object" ? avatar : null;
+  const url = a && a.kind === "upload" && /^data:image\//i.test(String(a.data || "")) ? String(a.data) : null;
+  try {
+    await sb.patch("profiles", "id=eq." + encodeURIComponent(SESSION.id), { avatar_url: url });
+    return true;
+  } catch (e) {
+    /* a database without the column: the picture stays on this device, which
+       is where it was before, and the caller is told the truth */
+    return false;
+  }
+}
+
+/* and the read: a photo that came back with the profile row */
+function pfAvatarFromRow(row) {
+  const url = row && typeof row.avatar_url === "string" ? row.avatar_url : "";
+  if (!/^(data:image\/(png|jpeg|jpg|webp);base64,|https:\/\/)/i.test(url)) return null;
+  return { kind: "upload", data: url };
 }
 
 /* ---------- a tutor's own record ----------
@@ -440,11 +499,27 @@ async function tutorSelfLoad() {
   }
   /* the rest of the app keys bookings, chat and evidence by tutor id */
   if (SESSION.tutorId !== row.id) {
+    /* Ask 6: availability published before the record existed sat under the
+       "tx-<account>" key; the real row id is what the grid reads now, so the
+       local copy moves with the id instead of looking lost */
+    S.tutorSlots = S.tutorSlots || {};
+    const legacy = "tx-" + SESSION.id;
+    if (Array.isArray(S.tutorSlots[legacy]) && S.tutorSlots[legacy].length) {
+      S.tutorSlots[row.id] = Array.from(new Set((S.tutorSlots[row.id] || []).concat(S.tutorSlots[legacy])));
+      delete S.tutorSlots[legacy];
+      try {
+        save();
+      } catch (e) {}
+    }
     SESSION.tutorId = row.id;
     try {
       store.set("pf-session-v1", SESSION);
     } catch (e) {}
   }
+  /* Ask 6: the grid shows what the server has, not only what this device saw */
+  try {
+    await pfAvailabilityLoad(row.id);
+  } catch (e) {}
   return PF_LIVE_SELF_TUTOR;
 }
 
@@ -481,14 +556,75 @@ async function tutorSelfSave(patch) {
   return { ok: true, tutor: rec };
 }
 
+/* ---------- availability: on the server, and read back ----------
+   Ask 6: a tutor published their week, closed the page, came back and the grid
+   was empty — "availability is not stored and they have to redo it again".
+   The write path existed (pfAvailabilitySync) but nothing ever READ the rows
+   back, so after any reload the grid was rebuilt from S.tutorSlots, which is
+   per-device. Worse, the first click on the new page synced `[that one window]`
+   as the whole truth and DELETED every other published row.
+
+   So there are now two calls. Load first (merge: what the server has plus what
+   this device has), and only then sync (diff, never a blind wipe). */
+const PF_AVAIL_LOADED = {};
+
+async function pfAvailabilityLoad(tutorId, opts) {
+  const id = String(tutorId || "");
+  const seen = { rows: [], ok: false };
+  if (!id || !SESSION || !SESSION.token) {
+    PF_AVAIL_LOADED[id] = { ok: false, rows: [] };
+    return seen;
+  }
+  try {
+    const have = await sb.select(
+      "availability?tutor_id=eq." + encodeURIComponent(id) + "&select=day,band,open"
+    );
+    const keys = (have || []).filter((r) => r && r.open).map((r) => r.day + "|" + r.band);
+    PF_AVAIL_LOADED[id] = { ok: true, rows: keys };
+    /* the server's rows are the record when there are any: a window closed on
+       another device must stay closed here, not be resurrected by a stale
+       local copy. When the server has none but this device does (a publish
+       made before the first successful sync), the local set is pushed up
+       instead of being dropped — the one case where the merge goes the other
+       way. */
+    S.tutorSlots = S.tutorSlots || {};
+    const local = Array.isArray(S.tutorSlots[id]) ? S.tutorSlots[id] : [];
+    if (keys.length) {
+      if (!opts || !opts.keepLocal) {
+        if (JSON.stringify(keys.slice().sort()) !== JSON.stringify(local.slice().sort())) {
+          S.tutorSlots[id] = keys.slice();
+          try {
+            save();
+          } catch (e) {}
+        }
+      }
+    } else if (local.length && (!opts || !opts.noPush)) {
+      /* repair: the grid on this device has windows the server never got */
+      pfAvailabilitySync(id, local).catch(() => {});
+    }
+    return { ok: true, rows: keys };
+  } catch (e) {
+    PF_AVAIL_LOADED[id] = { ok: false, rows: [] };
+    return seen;
+  }
+}
+
 /* the availability grid writes one row per published window */
 async function pfAvailabilitySync(tutorId, keys) {
   if (!tutorId || !SESSION || !SESSION.token) return false;
+  /* an id that is not a tutor_profiles uuid (the pre-record "tx-…" key) cannot
+     be written to a uuid foreign key — keep it on this device and say so */
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(tutorId)))
+    return false;
   const want = (keys || []).map((k) => {
     const [day, ...rest] = String(k).split("|");
     return { tutor_id: tutorId, day, band: rest.join("|"), open: true };
   });
   try {
+    /* Ask 6: a sync on a page that never loaded the server's rows would treat
+       "the one cell just clicked" as the whole week and delete the rest. Load
+       first, once per tutor per page. */
+    if (!PF_AVAIL_LOADED[tutorId]) await pfAvailabilityLoad(tutorId);
     const have = await sb.select(
       "availability?tutor_id=eq." + encodeURIComponent(tutorId) + "&select=day,band,open"
     );
@@ -508,6 +644,7 @@ async function pfAvailabilitySync(tutorId, keys) {
     const had = new Set((have || []).filter((r) => r.open).map((r) => r.day + "|" + r.band));
     const add = want.filter((w) => !had.has(w.day + "|" + w.band));
     if (add.length) await sb.upsert("availability", add);
+    PF_AVAIL_LOADED[tutorId] = { ok: true, rows: want.map((w) => w.day + "|" + w.band) };
     return true;
   } catch (e) {
     return false;

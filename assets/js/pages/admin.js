@@ -44,8 +44,12 @@ const AD_SECTION = {
 
 /* ---------- derived state ---------- */
 const adTab = () => (AD_TABS.some((t) => t.k === S.adTab) ? S.adTab : "dash");
-const adBookings = () => (Array.isArray(S.bookings) ? S.bookings : []);
-const adReports = () => (Array.isArray(S.reports) ? S.reports : []);
+/* Ask 5: a DEMO row is a sample this browser made. On a live console it is a
+   fake booking in a real queue, so it is dropped from every list here — the
+   rows still sit in local storage, they just cannot be mistaken for real work. */
+const adDemoDrop = (rows) => (adIsLive() ? rows.filter((r) => !(r && r.demo)) : rows);
+const adBookings = () => adDemoDrop(Array.isArray(S.bookings) ? S.bookings : []);
+const adReports = () => adDemoDrop(Array.isArray(S.reports) ? S.reports : []);
 const adPending = () => adBookings().filter((b) => pfIs(b, "Requested"));
 const adOpenReports = () => adReports().filter((r) => r.status === "open");
 const adResolved = () => adReports().filter((r) => r.status !== "open");
@@ -71,11 +75,23 @@ const adTabCount = (k) => {
   return 0;
 };
 const adHot = (k) => k === "requests" || k === "safety";
+/* Ask 5: is this console connected to the database right now? One place, so
+   every "demo" phrase and every sample-derived row below can be dropped the
+   moment it is, instead of a live console describing itself as a demo. */
+const adIsLive = () => {
+  try {
+    return typeof sb !== "undefined" && typeof sb.live === "function" && sb.live();
+  } catch (e) {
+    return false;
+  }
+};
 const adContact = (b) => {
   const acct = ACCOUNTS.find((a) => a.name === b.learner && a.email);
   if (acct) return acct.email;
   if (SESSION && SESSION.email && SESSION.name === b.learner) return SESSION.email;
-  return "Not captured in this demo";
+  /* on a live console the demo phrase would be a lie: a real request simply
+     has no address recorded against it here */
+  return adIsLive() ? "No email on file" : "Not captured in this demo";
 };
 const adMask = (v) => {
   const s = String(v || "");
@@ -433,7 +449,7 @@ function adDash() {
         <div class="ac-sec" style="margin:0 0 8px"><div><h2 style="font-size:15px">Money</h2><p>From settled sessions on this device.</p></div></div>
         <div class="ac-money">
           <div><span>Collected</span><b>KES ${collected.toLocaleString()}</b></div>
-          <div><span>Owed to tutors</span><b>KES ${Math.round(owed * (1 - cutPc / 100)).toLocaleString()}</b></div>
+          <div><span>Owed to tutors</span><b>KES ${(owed - Math.round((owed * cutPc) / 100)).toLocaleString()}</b></div>
           <div><span>Platform commission</span><b>KES ${cut.toLocaleString()}</b></div>
           <div><span>Commission rate</span><b>${cutPc}%</b></div>
         </div>
@@ -820,8 +836,12 @@ function adSafety() {
 /* ---------- data audit ---------- */
 function adAudit() {
   const rows = [];
-  const push = (s, t, d) => rows.push({ s, t, d });
-  const ok = (cond, t, d, adv) => (cond ? push("pass", t, d) : push(adv ? "adv" : "fail", t, d));
+  /* `demoOnly` marks a check that is about the browser's samples rather than
+     the platform's data. In live mode those rows are dropped rather than shown
+     as a pass — a live console has no pilot-tutor list of eight. */
+  const push = (s, t, d, demoOnly) => rows.push({ s, t, d, demoOnly: !!demoOnly });
+  const ok = (cond, t, d, adv) =>
+    cond ? push("pass", t, d) : push(adv ? "adv" : "fail", t, d);
 
   ok(
     PF_INST.length >= 80,
@@ -856,7 +876,20 @@ function adAudit() {
     "KUCCPS-style weighted points."
   );
   ok(PF_PATHS.length === 6, "6 pathways", PF_PATHS.map((p) => p.name.split(" ")[0]).join(" · "));
-  ok(PF_TUTORS.length === 8, "8 pilot tutors", adUnverified().length + " with incomplete checks (labelled pending).");
+  /* Ask 5: the pilot list is the demo's. Live, the same line reports the
+     database's tutor records instead; with none loaded it is left out. */
+  if (adIsLive()) {
+    const lv = adLiveTutorRows();
+    if (lv.length)
+      push(
+        "pass",
+        `${lv.length} tutor record${lv.length === 1 ? "" : "s"} in the database`,
+        lv.filter((t) => !(t.check_tsc && t.check_id && t.check_conduct && t.check_safe)).length +
+          " with incomplete checks (learners see them as pending)."
+      );
+  } else {
+    ok(PF_TUTORS.length === 8, "8 pilot tutors", adUnverified().length + " with incomplete checks (labelled pending).", false, true);
+  }
   ok(
     PF_QUESTIONS.length === 6 && PF_QUESTIONS.every((q) => (q.options || q.o || []).length === 4),
     "Career check: 6 questions × 4 options",
@@ -893,8 +926,14 @@ function adAudit() {
     "Cluster definitions need a yearly review",
     "Subject lists and weights follow the published cluster documents; verify each cycle."
   );
-  push("adv", "No live reviewer backend", "Verification and request decisions are recorded on this device only.");
-  return rows;
+  /* the last two advisories describe the local build; a live console writes
+     checks through pf_record_check and does not need to be told it has no
+     backend */
+  if (!adIsLive()) {
+    push("adv", "No live reviewer backend", "Verification and request decisions are recorded on this device only.");
+    return rows;
+  }
+  return rows.filter((r) => !r.demoOnly);
 }
 function adData() {
   const rows = adAudit();
@@ -2515,6 +2554,7 @@ function adRefundPanel() {
 
 /* ---------- messaging ---------- */
 function adThreads() {
+  if (adIsLive()) return (Array.isArray(S.threads) ? S.threads : []).filter((t) => !(t && t.demo));
   S.threads = Array.isArray(S.threads) ? S.threads : [];
   if (!S.threadsSeeded) {
     S.threadsSeeded = true;

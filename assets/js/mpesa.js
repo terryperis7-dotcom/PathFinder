@@ -353,11 +353,31 @@ async function pfPayDemoStart(b, phoneRaw) {
    the money is not touched here. */
 function pfRefundModal(b) {
   const amount = pfPayAmount(b);
+  /* Ask 9: the arithmetic before the question — what is in dispute, what the
+     tutor has earned for the time used, and what PathFinder's cut would do to
+     it. The commission comes out of the tutor's share, never the learner's. */
+  const q = typeof pfRefundQuote === "function" ? pfRefundQuote(b, "learner") : null;
+  const paid = q && q.paid ? q.paid : amount;
+  const maths =
+    q && paid
+      ? `<div class="cal-money" style="margin-bottom:4px">
+           <div><span>You paid</span><b>KES ${Math.round(paid).toLocaleString()}</b></div>
+           ${
+             q.earned
+               ? `<div><span>Time used (${q.used} min) — the tutor earned</span><b>KES ${Math.round(q.earned).toLocaleString()}</b></div>`
+               : ""
+           }
+           <div><span>PathFinder's ${q.commissionPct}% (from the tutor's share)</span><b>not charged to you</b></div>
+           <div class="tot"><span>In dispute, before any decision</span><b>KES ${Math.round(paid).toLocaleString()}</b></div>
+         </div>
+         <p class="tiny muted" style="margin-bottom:6px">An admin decides the whole figure — a full refund, a partial one for the time used, or a decision that the lesson ran. Nothing is deducted from you for asking.</p>`
+      : "";
   openModal(`<div style="display:flex;gap:12px;align-items:center;margin-bottom:8px">
       <span class="tile tone-rose">${ic("i-flag", "lg")}</span>
       <div style="flex:1;min-width:0"><h3 style="font-size:18px">Ask for a refund</h3>
         <p class="tiny muted">${esc(b.subject || "Session")}${amount ? " · KES " + amount : ""}. An admin reads this, asks the tutor, and decides within 3 days.</p></div>
       <button class="modal-x" data-close>${ic("i-x")}</button></div>
+    ${maths}
     <label class="flab" for="refundWhy">What went wrong</label>
     <textarea class="input" id="refundWhy" rows="3" placeholder="e.g. the tutor joined 25 minutes late and left early"></textarea>
     <div id="refundErr" class="alert-red" style="display:none;margin-top:10px"></div>

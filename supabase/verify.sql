@@ -361,6 +361,13 @@ with checks as (
     'same migration'
   union all
   select
+    'profiles · a picture belongs to the account, not the browser',
+    exists (select 1 from information_schema.columns
+             where table_schema = 'public' and table_name = 'profiles' and column_name = 'avatar_url')
+    and exists (select 1 from pg_constraint where conname = 'profiles_avatar_url_shape'),
+    'run supabase/migrations/20261230100002_profile_avatars.sql'
+  union all
+  select
     'verification · the directory lists verified tutors only',
     case when to_regclass('public.tutor_directory') is null then false
          else coalesce((

@@ -109,7 +109,7 @@ function renderFind(box) {
       if (n.pending) bits.push(n.pending + " awaiting verification");
       if (n.sample) bits.push(n.sample + " sample" + (n.sample === 1 ? "" : "s"));
       return bits.join(" · ");
-    })()}</span></div>${subj ? `<div class="alert-violet" style="margin-bottom:14px">Showing tutors for <b>${esc(subj)}</b>. <button style="background:none;border:0;color:var(--pine);font-weight:700" id="clearSubj">Clear</button></div>` : ""}<div class="alert-green" style="margin-bottom:16px">${ic("i-shield", "sm")} <b>Learner-safe:</b> chat blocks phone numbers, socials and abuse; every tutor can be reported; admins can suspend instantly.</div><div class="grid g2" id="tutorList"></div>
+    })()}</span></div>${subj ? `<div class="alert-violet" style="margin-bottom:14px">Showing tutors for <b>${esc(subj)}</b>. <button style="background:none;border:0;color:var(--pine);font-weight:700" id="clearSubj">Clear</button></div>` : ""}<div class="alert-green" style="margin-bottom:16px">${ic("i-shield", "sm")} <b>Learner-safe:</b> chat blocks phone numbers, socials and abuse; every tutor can be reported; admins can suspend instantly.</div><div class="grid tv-grid" id="tutorList"></div>
     <div class="grid g3" style="margin-top:18px" id="tutorSteps">
       ${[
         [
@@ -176,25 +176,63 @@ function renderFind(box) {
     const s = $("#tutSubj").value,
       m = $("#tutMode").value;
     const list = list0.filter((t) => (!s || t.subjects.includes(s)) && (!m || t.mode === m || t.mode === "both"));
+    /** One directory card, in the 121241 shape: status chip on the corner,
+       the face, the name, the rating line, subjects, bio, where and when,
+       then the rate with the honest payment line, and two doors.
+       Every fact on it comes from the tutor record — nothing is invented, and
+       "Pay after lesson" is deliberately NOT printed: the fee is paid by
+       M-Pesa once the tutor confirms, and that payment is what opens the room. */
+    const card = (t) => {
+      const st = tutorStatus(t);
+      const slots = typeof pfTutorSlots === "function" ? pfTutorSlots(t).length : (t.slots || []).length;
+      const where = [t.area || t.county || "", t.mode === "both" ? "Online & in-person" : t.mode === "online" ? "Online" : t.mode === "inperson" ? "In-person" : ""]
+        .filter(Boolean)
+        .join(" · ");
+      const chip =
+        st.k === "sample"
+          ? `<span class="chip tv-status" title="Demonstration record: not a real tutor">${ic("i-info", "sm")} Sample</span>`
+          : st.k === "verified"
+            ? `<span class="chip green tv-status" title="All four checks recorded by a reviewer">${ic("i-check", "sm")} Verified 4/4</span>`
+            : `<span class="chip amber tv-status" title="A reviewer has recorded ${st.n} of 4 checks">${ic("i-clock", "sm")} ${st.n}/4 checks</span>`;
+      const stars =
+        t.rating == null
+          ? `<span class="tv-stars is-new">${ic("i-spark", "sm")} New tutor</span>`
+          : `<span class="tv-stars" aria-label="Rated ${esc(String(t.rating))} out of 5">★★★★★</span> <b>${esc(String(t.rating))}</b> <span class="tv-dot">·</span> ${Number(t.sessions) || 0} session${Number(t.sessions) === 1 ? "" : "s"}`;
+      const meta = [
+        where ? `<span>${ic("i-pin", "sm")} ${esc(where)}</span>` : "",
+        t.resp || slots ? `<span>${ic("i-clock", "sm")} ${[t.resp ? "Replies " + esc(t.resp) : "", slots ? slots + " open slot" + (slots === 1 ? "" : "s") : ""].filter(Boolean).join(" · ")}</span>` : ""
+      ]
+        .filter(Boolean)
+        .join("");
+      return `<div class="card tutor-card tv-card">
+        <div class="tv-top">${tutorAvatar(t, 56)}${chip}</div>
+        <h3 class="tv-name">${esc(t.name)}</h3>
+        <div class="tv-rate-line">${stars}</div>
+        <div class="prog-chips tv-subj">${(t.subjects || []).map((x) => `<span class="chip tv-chip">${esc(x)}</span>`).join("")}</div>
+        <p class="tv-bio small muted">${esc(t.bio || (t.live ? "This tutor has not written a description yet." : ""))}</p>
+        ${meta ? `<div class="tv-meta">${meta}</div>` : ""}
+        <div class="tv-foot">
+          <b class="rate-tag">KES ${esc(String(t.rate))}<small>/hr</small></b>
+          <span class="tv-pay">Fee by M-Pesa after the tutor confirms</span>
+        </div>
+        ${
+          st.k === "pending"
+            ? `<div class="alert-mock tv-wait">${ic("i-clock", "sm")} <b>Waiting on verification.</b> ${st.n} of 4 checks are recorded; they can be booked once a reviewer has completed all four.</div>`
+            : ""
+        }
+        <div class="tutor-actions tv-acts">${
+          st.k === "pending"
+            ? `<button class="btn btn-ghost btn-sm" disabled title="A reviewer has not finished the four checks">${ic("i-lock", "sm")} Awaiting verification</button>`
+            : `<button class="btn btn-dark btn-sm" data-req="${esc(String(t.id))}">${ic("i-cal", "sm")} Request session</button>`
+        }<button class="btn btn-ghost btn-sm" data-msg-tutor="${esc(String(t.id))}">${ic("i-chat", "sm")} Message</button></div>
+        <div class="tv-quiet">
+          ${st.k === "pending" ? "" : `<a class="tv-link" href="${urlFor("checkout", { tutor: t.id })}">${ic("i-shield", "sm")} Safeguarded checkout</a>`}
+          <button class="tv-link" data-report="${esc(String(t.id))}" title="Report this tutor">${ic("i-flag", "sm")} Report</button>
+        </div>
+      </div>`;
+    };
     $("#tutorList").innerHTML = list.length
-      ? list
-          .map(
-            (t) =>
-              `<div class="card tutor-card">${tutorAvatar(t)}<div class="tutor-head"><h3>${esc(t.name)} <span class="rate-tag">KES ${t.rate}/hr</span></h3><div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:7px">${tutorStatusChip(t)}${vBadges(t)}</div><div class="prog-chips">${(t.subjects || []).map((x) => `<span class="chip lime">${esc(x)}</span>`).join("")}</div><p class="small muted" style="margin-top:8px">${esc(t.bio || (t.live ? "This tutor has not written a description yet." : ""))}</p><div class="tutor-stats">${
-                t.rating == null
-                  ? `<span>${ic("i-spark", "sm")} New tutor</span>`
-                  : `<span><span class="star">★</span> <b>${t.rating}</b></span>`
-              }<span><b>${t.sessions || 0}</b> session${t.sessions === 1 ? "" : "s"}</span><span>${ic("i-pin", "sm")} ${esc(t.area || t.county || "—")}</span></div>${
-                tutorStatus(t).k === "pending"
-                  ? `<div class="alert-mock" style="margin-top:10px;font-size:12.5px">${ic("i-clock", "sm")} <b>Waiting on verification.</b> ${tutorStatus(t).n} of 4 checks are recorded; they can be booked once a reviewer has completed all four.</div>`
-                  : ""
-              }<div class="tutor-actions">${
-                tutorStatus(t).k === "pending"
-                  ? `<button class="btn btn-ghost btn-sm" disabled title="A reviewer has not finished the four checks">${ic("i-lock", "sm")} Awaiting verification</button>`
-                  : `<button class="btn btn-dark btn-sm" data-req="${t.id}">${ic("i-cal", "sm")} Request session</button><a class="btn btn-ghost btn-sm" href="${urlFor("checkout", { tutor: t.id })}">${ic("i-shield", "sm")} Safeguarded checkout</a>`
-              }<button class="btn btn-ghost btn-sm" data-msg-tutor="${t.id}">${ic("i-chat", "sm")} Message</button><button class="btn btn-ghost btn-sm" data-report="${t.id}" title="Report this tutor">${ic("i-flag", "sm")} Report</button></div></div></div>`
-          )
-          .join("")
+      ? list.map(card).join("")
       : `<div class="empty" style="grid-column:1/-1">${ic("i-users")}<b style="display:block;color:var(--pine3);font-family:var(--font-d)">No tutors match yet</b>Try all subjects.</div>`;
   };
   $("#tutSubj").addEventListener("change", apply);

@@ -465,6 +465,38 @@
     if (typeof toast === "function") toast(message, tone);
   }
 
+  /* ---------- the fee, pro-rated as the clock runs ----------
+     The design's rail ends with one line: "Pro-rated Fee  KSh 650". It is the
+     published rate applied to the minutes used so far — the same arithmetic as
+     pf_session_fee() and the settlement — so the number the learner glances at
+     mid-lesson is the number they will be asked for at the end. In a demo it
+     reads from the brief's own rate; in a live lesson from the same fields the
+     settlement uses. Nothing here invents a currency or a discount. */
+  function paintFee() {
+    const el = $("#liveFee");
+    if (!el) return;
+    const b = brief();
+    let fee = 0;
+    try {
+      const rate = Math.max(0, Math.round(Number(b.rate_kes) || 0));
+      const started = typeof Settle !== "undefined" && Settle.startedAt ? Settle.startedAt : 0;
+      const agreed = Math.max(15, Math.round(Number(b.minutes) || 60));
+      const extra = Math.max(0, Math.round(Number(b.extra_minutes) || 0));
+      if (!rate) {
+        /* no rate on the brief: the server's own figure is the honest one */
+        el.textContent = b.fee_label || "—";
+        return;
+      }
+      const used = started ? Math.max(1, Math.round((Date.now() - started) / 60000)) : agreed;
+      const billed = started ? Math.min(Math.max(used, 1), agreed + extra + 15) : agreed;
+      fee = Math.min(100000, Math.max(10, Math.round((rate * billed) / 60 / 10) * 10));
+    } catch (e) {
+      return;
+    }
+    const label = "KSh " + fee.toLocaleString();
+    if (el.textContent !== label) el.textContent = label;
+  }
+
   /* ---------- the board, from both ends ----------
      The bar's Whiteboard button and the header's "Full whiteboard" segment are
      the same idea, so they stay in step. */
@@ -647,6 +679,7 @@
     paintNotes();
     paintChatCount();
     paintBoardButton();
+    paintFee();
     watchLocalMic();
     hookVolume();
     painted = true;

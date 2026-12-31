@@ -168,7 +168,7 @@ function openSessionFee(id) {
   const input = $("#sessFee");
   const preview = () => {
     const v = Math.round(Number(input.value) || 0);
-    const keep = Math.max(0, Math.round(v * (1 - cutPc / 100)));
+    const keep = Math.max(0, v - Math.round((v * cutPc) / 100));
     const box = $("#feePreview");
     if (box)
       box.innerHTML = `<div><span>Learner pays</span><b>KES ${v.toLocaleString()}</b></div>
@@ -273,7 +273,7 @@ function renderTspace() {
     <div class="grid g2" style="align-items:start">
       <div class="card"><h3 style="font-size:17px;margin-bottom:6px">Incoming requests</h3>${pending.length ? pending.map((b) => `<div style="border:1.5px solid var(--line);border-radius:16px;padding:16px;margin-top:12px"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><div class="avatar" style="width:38px;height:38px;flex-basis:38px;font-size:12px;background:linear-gradient(135deg,#ff7a59,#ffb020)">${esc(initials(b.learner))}</div><b style="font-family:var(--font-d)">${esc(b.learner)}</b><span class="status-pill req">Requested</span></div><p class="small muted" style="margin-top:8px"><b style="color:var(--pine3)">${esc(b.subject)}</b> · ${esc(b.slot)}</p>${b.note ? `<p class="tiny muted">“${esc(b.note)}”</p>` : ""}<div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap"><button class="btn btn-dark btn-sm" data-accept="${b.id}">${ic("i-check", "sm")} Accept</button><button class="btn btn-danger btn-sm" data-decline="${b.id}">Decline</button><button class="btn btn-ghost btn-sm" data-chat="${b.id}" data-side="tutor">${ic("i-chat", "sm")}</button><button class="btn btn-ghost btn-sm" data-report-learner="${esc(b.learner || "Learner")}" aria-label="Report this learner">${ic("i-flag", "sm")}</button></div></div>`).join("") : `<div class="empty" style="margin-top:12px;padding:26px">${ic("i-check")}<b style="display:block;color:var(--pine3);font-family:var(--font-d)">Queue clear</b>No pending requests right now.</div>`}</div>
       <div class="card"><h3 style="font-size:17px;margin-bottom:6px">Your rate</h3>
-        <p class="small muted" style="margin-bottom:14px">Learners see this on your card and it is what a lesson is priced at. PathFinder keeps <b>${cut}%</b> of each settled lesson; you receive <b id="rateNet">KES ${(t.rate * (1 - cut / 100)).toLocaleString(undefined, { maximumFractionDigits: 0 })}</b> an hour.</p>
+        <p class="small muted" style="margin-bottom:14px">Learners see this on your card and it is what a lesson is priced at. PathFinder keeps <b>${cut}%</b> of each settled lesson; you receive <b id="rateNet">KES ${(typeof pfTutorNet === "function" ? pfTutorNet(t.rate) : Math.round(t.rate * (1 - cut / 100))).toLocaleString()}</b> an hour.</p>
         <div class="grid g2" style="gap:12px"><div><label class="flab" for="estRate">Hourly rate (KES)</label><input class="input" id="estRate" type="number" min="${typeof PF_RATE_MIN === "number" ? PF_RATE_MIN : 300}" max="${typeof PF_RATE_MAX === "number" ? PF_RATE_MAX : 2500}" step="50" value="${t.rate}"></div><div><label class="flab" for="estHrs">Hours / week</label><input class="input" id="estHrs" type="number" min="1" max="40" value="${S.tutorHours || 4}"></div></div>
         <div class="pine-panel" style="padding:18px;border-radius:16px;margin-top:14px"><div class="kpi-lab" style="color:#e4efe9">You keep, per month (4 wks, after ${cut}%)</div><div style="font-family:var(--font-d);font-weight:800;font-size:30px;margin-top:4px" id="estOut">KES ${est.toLocaleString()}</div><div class="tiny" style="color:#c9dcd2;margin-top:2px" id="estGross">Billed ${"KES " + gross.toLocaleString()} · PathFinder ${"KES " + Math.round(gross * (cut / 100)).toLocaleString()}</div></div>
       </div>
@@ -360,8 +360,16 @@ function renderTspace() {
       if (d && i >= 0) grid[d + "|" + SCHED_BANDS[i]] = b;
     });
     const cellCount = SCHED_DAYS.length * SCHED_BANDS.length;
-    const open = slots.size;
-    const booked = mine.length;
+    /* Ask 7: the two counters overlapped. A confirmed session that sits on a
+       published window was counted once in `booked` and again in `open`, so the
+       capacity below was too big and the fill rate too small (and could pass
+       for full on a week with empty windows). Booked cells inside the grid are
+       taken out of `open` before the capacity is worked out, and the rate is
+       booked ÷ (booked + free), capped at 100. */
+    const bookedInGrid = Object.keys(grid).length;
+    const busyOpen = Array.from(slots).filter((k) => grid[k]).length;
+    const open = Math.max(0, slots.size - busyOpen);
+    const booked = bookedInGrid;
     const fill = Math.min(100, Math.round((booked / Math.max(1, booked + open)) * 100));
     const rules = S.tutorRules || (S.tutorRules = { evenings: false, weekends: false });
     const ruleCells = {

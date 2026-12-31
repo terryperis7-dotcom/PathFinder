@@ -68,15 +68,32 @@ async function mediaAcquire(lite) {
      speaker and one open microphone in the same room and everybody hears
      themselves. Agora's echo canceller, noise suppressor and gain control are
      asked for explicitly here rather than relied on as defaults, because a
-     device that gets it wrong is the loudest bug in the call. */
+     device that gets it wrong is the loudest bug in the call.
+
+     Ask 3 (clean audio): the three switches above are the whole echo story, so
+     they stay on every path. On top of them the microphone is asked to behave
+     like a voice device rather than a music recorder: the speech encoder
+     profile, and a music-free audio scenario where the SDK has one. The room
+     also documents the honest limit: browser AEC is what kills speaker echo,
+     so a phone on loudspeaker is told below to use headphones. */
   const MIC = { encoderConfig: "speech_standard", AEC: true, ANS: true, AGC: true };
 
+  /* Ask 4 (sharp video): 480p at 30 fps when the line can carry it — a 15 fps
+     tap is what made writing on the board look like a slideshow. On 3G Lite it
+     drops to 240p/15 fps, which is the same trade as before. The client is
+     asked to maintain frame rate under pressure (a frozen face is worse than a
+     soft one) and to optimise for motion, not for a fixed screen. */
+  const VIDEO = Media.lite
+    ? { encoderConfig: "240p_1", optimizationMode: "motion", degradationPreference: "maintain-framerate" }
+    : { encoderConfig: "480p_2", optimizationMode: "motion", degradationPreference: "maintain-framerate" };
+
   try {
-    const tracks = await AgoraRTC.createMicrophoneAndCameraTracks(MIC, { encoderConfig: quality });
+    const tracks = await AgoraRTC.createMicrophoneAndCameraTracks(MIC, VIDEO);
     Media.mic = tracks[0];
     Media.cam = tracks[1];
     result.cam = true;
     result.mic = true;
+    mediaTune(Media.cam, Media.mic);
     return result;
   } catch (both) {
     result.error = mediaErrorText(both);
@@ -85,14 +102,16 @@ async function mediaAcquire(lite) {
   try {
     Media.mic = await AgoraRTC.createMicrophoneAudioTrack(MIC);
     result.mic = true;
+    mediaTune(null, Media.mic);
   } catch (micErr) {
     result.mic = false;
     if (!result.error) result.error = mediaErrorText(micErr);
   }
 
   try {
-    Media.cam = await AgoraRTC.createCameraVideoTrack({ encoderConfig: quality });
+    Media.cam = await AgoraRTC.createCameraVideoTrack(VIDEO);
     result.cam = true;
+    mediaTune(Media.cam, null);
   } catch (camErr) {
     result.cam = false;
     if (!result.error) result.error = mediaErrorText(camErr);
@@ -102,6 +121,47 @@ async function mediaAcquire(lite) {
     result.error = result.error || "This device has no usable camera or microphone. You can still watch and chat.";
   }
   return result;
+}
+
+/* Ask 3/4: the tuning that only exists on a real SDK build. Every call is
+   guarded: the test double, and older SDKs, simply do not have these methods,
+   and a missing method is not an error — it is one less knob. */
+function mediaTune(cam, mic) {
+  const safe = (fn) => {
+    try {
+      return fn();
+    } catch (e) {
+      return null;
+    }
+  };
+  if (mic) {
+    /* the voice scenario: speech, not music. setParameters is the documented
+       escape hatch for the audio scenario; where it is absent nothing happens */
+    safe(() => {
+      if (typeof mic.setParameters === "function") return mic.setParameters({ audioScenario: "chorus" });
+      return null;
+    });
+    /* DTX suppresses packets while nobody speaks — quieter uplink, less data */
+    safe(() => {
+      if (typeof mic.setDtx === "function") return mic.setDtx(true);
+      return null;
+    });
+  }
+  if (cam) {
+    safe(() => {
+      if (typeof cam.setOptimizationMode === "function") return cam.setOptimizationMode("motion");
+      return null;
+    });
+    /* Ask 4: low-light lifting. Agora's beauty/lighting pipeline is a no-op
+       when it is not enabled; enabling only the low-light part on a dim room
+       is what turns "why is my video dark" into a picture a person can see.
+       It ships on the camera track where the build has the method. */
+    safe(() => {
+      if (typeof cam.setBeautyEffect === "function")
+        return cam.setBeautyEffect(true, { lighteningContrastLevel: 2, lighteningLevel: 0.4, smoothnessLevel: 0, rednessLevel: 0 });
+      return null;
+    });
+  }
 }
 
 function mediaPlayLocal(el) {
@@ -166,13 +226,21 @@ async function mediaJoin(cfg) {
   }
   await Media.client.join(cfg.appId, cfg.channel, cfg.token, cfg.uid);
   Media.joined = true;
-  if (Media.lite) {
-    try {
-      await Media.client.enableDualStream();
-    } catch (e) {
-      /* not fatal: the big stream still arrives */
-    }
+  /* Ask 4 (no lagging): dual stream is enabled for every room, not only Lite.
+     The sender publishes one main and one small stream; the receiver asks for
+     the small one when it is Lite or when the line wobbles. Without this a
+     learner on a weak link had no cheaper stream to fall back to. */
+  try {
+    await Media.client.enableDualStream();
+  } catch (e) {
+    /* not fatal: the big stream still arrives */
   }
+  /* Ask 3: the room optimises the received audio for speech. Where the SDK
+     exposes a global audio-quality switch it is set once here; the track-level
+     flags (AEC/ANS/AGC) were already asked for at creation. */
+  try {
+    if (typeof Media.client.setAudioProfile === "function") Media.client.setAudioProfile("speech_standard");
+  } catch (e) {}
   return Media.client;
 }
 
@@ -220,6 +288,8 @@ function mediaWireClient() {
          re-subscribe after a reconnect will do it — doubles their volume and
          sounds like an echo, so the room keeps a list of who is already heard. */
       Media.audioHeard = Media.audioHeard || {};
+      Media.audioTracks = Media.audioTracks || {};
+      Media.audioTracks[user.uid] = user.audioTrack;
       if (Media.audioHeard[user.uid]) return;
       try {
         user.audioTrack.play();
@@ -259,6 +329,48 @@ Media.tileList = function tileList() {
   });
 };
 
+/* ---------- muting one other person, on this device ----------
+   "Mute a user whenever you want" has to work even when the SDK offers no
+   server-side mute (channel mode has none: muteRemote() is P2P-only and is not
+   in this bundle's RTC path). Two honest halves:
+
+     · locally, the remote audio track is disabled — they are silent in your ears
+       (setEnabled(false) on a RemoteAudioTrack is a supported call; the
+       fallback is setVolume(0) on an older build);
+     · everybody else is told over the room broadcast ({t:"mute", to, on}), so a
+       tutor's mute reaches the learner's own microphone, and the learner's
+       track really stops sending.
+
+   The lookup is by name because presence carries no Agora uid; when a uid is
+   known (a person row with agora_uid) that is used directly. */
+function mediaRemoteUidFor(name, uidHint) {
+  if (uidHint !== undefined && uidHint !== null && uidHint !== "") return String(uidHint);
+  const want = String(name || "").trim().toLowerCase();
+  if (!want) return "";
+  const remotes = (Media.remote && Object.keys(Media.remote)) || [];
+  const hit = remotes.find((id) => String(mediaRemoteName(id) || "").trim().toLowerCase() === want);
+  return hit || "";
+}
+
+async function mediaMuteRemote(name, on, uidHint) {
+  const uid = mediaRemoteUidFor(name, uidHint);
+  const track = uid && Media.audioTracks ? Media.audioTracks[uid] : null;
+  if (!track) return false;
+  try {
+    if (typeof track.setEnabled === "function") {
+      await track.setEnabled(!on);
+      return true;
+    }
+  } catch (e) {}
+  try {
+    if (typeof track.setVolume === "function") {
+      track.setVolume(on ? 0 : 100);
+      return true;
+    }
+  } catch (e) {}
+  return false;
+}
+
 function mediaRemoteName(uid) {
   const people = (typeof LSN !== "undefined" && LSN.people) || [];
   const hit = people.find((p) => String(p.agora_uid) === String(uid));
@@ -268,17 +380,17 @@ function mediaRemoteName(uid) {
 /* ---------- quality ---------- */
 async function mediaSetLite(lite) {
   Media.lite = Boolean(lite);
-  const quality = Media.lite ? "240p_1" : "480p_1";
+  const quality = Media.lite ? "240p_1" : "480p_2";
   try {
     if (Media.cam && typeof Media.cam.setEncoderConfiguration === "function") {
       await Media.cam.setEncoderConfiguration(quality);
     }
   } catch (e) {}
   try {
-    if (Media.client && Media.joined) {
-      if (Media.lite) await Media.client.enableDualStream();
-      else await Media.client.disableDualStream();
-    }
+    /* dual stream stays on in both directions: the small stream is simply not
+       requested when Lite is off, so turning Lite back off does not take away
+       the fallback the next weak moment needs */
+    if (Media.client && Media.joined && Media.lite) await Media.client.enableDualStream();
   } catch (e) {}
   const remotes = Object.keys(Media.remote);
   for (let i = 0; i < remotes.length; i++) {

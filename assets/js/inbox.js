@@ -566,7 +566,13 @@ function sessCardHTML(b) {
 
   return `<article class="sess-card" data-session="${b.id}">
       <header class="sess-head">
-        <span class="sess-av">${role === "tutor" ? esc(initials(other)) : tutorAvatar(t, 38)}</span>
+        <span class="sess-av">${
+          role === "tutor"
+            ? b.learnerAvatar
+              ? pfFaceHTML(other, b.learnerAvatar, 38)
+              : esc(initials(other))
+            : tutorAvatar(t, 38)
+        }</span>
         <div class="sess-who">
           <div class="sess-title"><b>${esc(b.subject || "Session")}</b><span class="chip ${tone}">${esc(
             pfPhaseWord(phase)

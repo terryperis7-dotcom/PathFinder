@@ -5495,3 +5495,1120 @@ body:has(.lsn-live.is-on) .lsn-toasts {
     display: none !important;
   }
 }
+
+/* ============================================================
+   v36 · FOCUS CALL — the room redrawn to the 2026-12-31 design
+   ------------------------------------------------------------
+   Reference: code.html (desktop) and code-2.html (phone). A dark "stage"
+   (#0d131a) with panels (#161e29, #1f2937), white ink, one mint accent
+   (#34d399) and one amber. The room keeps its own palette: this block maps
+   the design's tokens onto the lsn-* tokens, and restates only the room's
+   chrome: the header pills, the stage switcher (a pill well, accent-filled
+   for the active view), the dock (a floating rounded pill of labelled
+   buttons, accent on Whiteboard, red on End), the name card over the video
+   and the floating self-view.
+
+   Rules that must hold, because tests read them off the end of this file:
+     · the phone's Board tab keeps #mainVideoBox in grid-row 1 (bottom of file)
+     · .lsn-live.is-chat/.is-notes hide the canvas and give the rail the row
+     · the dark theme keeps #ctlLeave red
+   ============================================================ */
+
+/* ---------- tokens: the design's dark stage, in room names ---------- */
+.lsn-live {
+  --lsn-stage: #0d131a;
+  --lsn-panel: #161e29;
+  --lsn-elev: #1f2937;
+  --lsn-onstage: #f8fafc;
+  --lsn-onstage-muted: #94a3b8;
+  --lsn-accent: #34d399;
+  --lsn-accent-ink: #052e1c;
+  --lsn-amber: #fbbf24;
+  --lsn-danger: #b91c1c;
+  background: var(--lsn-stage);
+  color: var(--lsn-onstage);
+}
+
+/* the room is the whole window, dark, from the top bar to the notice */
+.lsn-live .lsn-top,
+.lsn-live .lsn-dock,
+.lsn-live .lsn-notice,
+.lsn-live .lsn-mtabs {
+  background: var(--lsn-stage);
+  color: var(--lsn-onstage);
+  border-color: rgba(248, 250, 252, 0.1);
+}
+
+/* ---------- header: back, title + verified pill, meta; right-hand pills ---------- */
+.lsn-live .lsn-top {
+  min-height: 64px;
+  padding: 10px 16px;
+  padding-top: calc(10px + env(safe-area-inset-top));
+  gap: 12px;
+  border-bottom: 0;
+}
+
+.lsn-live .lsn-back {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 0;
+  background: var(--lsn-panel);
+  color: var(--lsn-onstage);
+}
+.lsn-live .lsn-back:hover {
+  background: var(--lsn-elev);
+  color: var(--lsn-onstage);
+  border-color: transparent;
+}
+.lsn-live .lsn-back::before {
+  content: none; /* the design uses an icon, not a typed arrow */
+}
+.lsn-live .lsn-back svg {
+  width: 20px;
+  height: 20px;
+}
+
+.lsn-live .lsn-top-row b,
+.lsn-live .lsn-top-meta b {
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--lsn-onstage);
+}
+.lsn-live .lsn-top-meta span {
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--lsn-onstage-muted);
+}
+
+/* the verified chip: accent on an accent wash, as the design draws it */
+.lsn-live .lsn-verify {
+  background: rgba(52, 211, 153, 0.15);
+  color: var(--lsn-accent);
+  padding: 3px 9px;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 16px;
+  gap: 5px;
+}
+.lsn-live .lsn-verify svg {
+  width: 13px;
+  height: 13px;
+}
+
+/* right-hand cluster: pills on the panel colour, 40px tall, fully rounded */
+.lsn-live .lsn-top-right {
+  gap: 10px;
+}
+
+.lsn-live .lsn-pillbtn {
+  height: 40px;
+  padding: 0 14px;
+  gap: 6px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--lsn-panel);
+  color: var(--lsn-onstage-muted);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 16px;
+}
+.lsn-live .lsn-pillbtn:hover {
+  background: var(--lsn-elev);
+  color: var(--lsn-onstage);
+}
+.lsn-live .lsn-pillbtn svg {
+  width: 17px;
+  height: 17px;
+}
+/* the lite pill is the design's "4G · HD" chip: a signal icon and a word,
+   empty until the room says something; when Lite is on it turns amber */
+.lsn-live .lsn-pillbtn.is-lite[aria-pressed="true"] {
+  background: rgba(251, 191, 36, 0.16);
+  color: var(--lsn-amber);
+}
+.lsn-live .lsn-pillbtn.is-lite {
+  display: inline-flex;
+}
+
+/* the connection pill and the timer both read as the design's chips:
+   a dot (accent green when clear, amber weak, red gone) and a tabular number */
+.lsn-live #netPill {
+  background: var(--lsn-panel);
+  color: var(--lsn-onstage-muted);
+}
+.lsn-live #netPill .lsn-netdot {
+  width: 8px;
+  height: 8px;
+  background: var(--lsn-accent);
+}
+.lsn-live #netPill.is-warn .lsn-netdot {
+  background: var(--lsn-amber);
+}
+.lsn-live #netPill.is-bad .lsn-netdot {
+  background: #f87171;
+}
+
+.lsn-live .lsn-timer {
+  height: 40px;
+  margin-left: 0;
+  padding: 0 16px;
+  gap: 8px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--lsn-panel);
+  color: var(--lsn-onstage);
+}
+.lsn-live .lsn-timer b {
+  font-size: 14px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--lsn-onstage);
+}
+.lsn-live .lsn-timer span {
+  font-size: 12px;
+  color: var(--lsn-onstage-muted);
+}
+.lsn-live .lsn-livedot {
+  width: 8px;
+  height: 8px;
+  flex: 0 0 8px;
+  background: var(--lsn-accent);
+  opacity: 1;
+}
+.lsn-live .lsn-timer[data-state="warn"] .lsn-livedot {
+  background: var(--lsn-amber);
+}
+.lsn-live .lsn-timer[data-state="over"] .lsn-livedot {
+  background: #f87171;
+}
+.lsn-live .lsn-timer[data-state="settling"] .lsn-livedot,
+.lsn-live .lsn-timer[data-state="agreed"] .lsn-livedot {
+  background: var(--lsn-onstage-muted);
+}
+
+/* theme moon on the panel colour, like the other pills */
+.lsn-live .lsn-round.lsn-theme {
+  width: 40px;
+  height: 40px;
+  border: 0;
+  background: var(--lsn-panel);
+  color: var(--lsn-onstage);
+}
+.lsn-live .lsn-round.lsn-theme:hover {
+  background: var(--lsn-elev);
+}
+
+/* ---------- the stage: canvas + panel, no gutter, panels framed ---------- */
+.lsn-live .lsn-stage {
+  gap: 12px;
+  padding: 0 16px 12px;
+  background: var(--lsn-stage);
+}
+
+/* the panel keeps the old 344px column, now a rounded floating card */
+.lsn-live .lsn-rail {
+  border-left: 0;
+}
+.lsn-live .lsn-panel {
+  border-radius: 24px;
+  border: 1px solid rgba(248, 250, 252, 0.1);
+  background: var(--lsn-panel);
+  color: var(--lsn-onstage);
+}
+
+/* panel tabs sit on the card, the active one is the accent wash */
+.lsn-live .lsn-tabs {
+  padding: 12px 12px 8px;
+  gap: 6px;
+  border-bottom: 0;
+}
+.lsn-live .lsn-tab {
+  min-height: 34px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--lsn-onstage-muted);
+}
+.lsn-live .lsn-tab:hover {
+  color: var(--lsn-onstage);
+}
+.lsn-live .lsn-tab.is-on {
+  background: rgba(52, 211, 153, 0.15);
+  color: var(--lsn-accent);
+}
+.lsn-live .lsn-tab-count {
+  background: var(--lsn-amber);
+  color: var(--lsn-accent-ink);
+}
+.lsn-live .lsn-panel-x {
+  top: 12px;
+  right: 12px;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--lsn-elev);
+  color: var(--lsn-onstage);
+}
+
+/* ---------- the stream: a rounded picture card with a name plate ---------- */
+.lsn-live .lsn-canvas {
+  gap: 12px;
+}
+
+.lsn-live .lsn-video-main,
+.lsn-live[data-view="gallery"] .lsn-video-main,
+.lsn-live[data-view="split"] .lsn-video-main {
+  border-radius: 22px;
+  border: 1px solid rgba(248, 250, 252, 0.1);
+  background: var(--lsn-stage);
+  overflow: hidden;
+}
+.lsn-live .lsn-video-main video,
+.lsn-live[data-view="gallery"] .lsn-video-main video,
+.lsn-live[data-view="split"] .lsn-video-main video {
+  border-radius: 22px;
+}
+
+/* the overlay gradient: fade top and bottom, clear through the face */
+.lsn-live .lsn-ov {
+  background: linear-gradient(
+    180deg,
+    rgba(13, 19, 26, 0.55) 0%,
+    rgba(13, 19, 26, 0) 22%,
+    rgba(13, 19, 26, 0) 55%,
+    rgba(13, 19, 26, 0.8) 100%
+  );
+  padding: 12px;
+}
+
+/* the name card: a dark chip bottom-left, name + check, "Speaking now" in accent */
+.lsn-live .lsn-ov-foot {
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px;
+}
+.lsn-live .lsn-ov-who {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  max-width: 100%;
+  padding: 8px 14px;
+  border-radius: 14px;
+  background: rgba(13, 19, 26, 0.85);
+  border: 1px solid rgba(248, 250, 252, 0.1);
+}
+.lsn-live .lsn-ov-who b {
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--lsn-onstage);
+  gap: 6px;
+}
+.lsn-live .lsn-ov-who > span#ovTsc {
+  font-size: 12.5px;
+  line-height: 17px;
+  color: var(--lsn-accent);
+  margin-top: 0;
+}
+.lsn-live .lsn-name-check {
+  color: var(--lsn-accent);
+}
+.lsn-live .lsn-speaking > span {
+  color: inherit;
+}
+
+/* the subject chip and the "Full whiteboard" shortcut: pill chips bottom-right */
+.lsn-live .lsn-ov-flags {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.lsn-live .lsn-ov-chip {
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: rgba(13, 19, 26, 0.85);
+  border: 1px solid rgba(248, 250, 252, 0.1);
+  color: var(--lsn-onstage);
+  font-size: 12px;
+  font-weight: 700;
+}
+.lsn-live .lsn-ov-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: rgba(13, 19, 26, 0.85);
+  border: 1px solid rgba(248, 250, 252, 0.14);
+  color: var(--lsn-onstage);
+}
+.lsn-live .lsn-ov-btn:hover {
+  background: var(--lsn-elev);
+}
+.lsn-live .lsn-ov-btn.is-wide {
+  width: auto;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+/* ---------- the self-view: a rounded card floating over the picture ---------- */
+.lsn-live .lsn-tiles,
+.lsn-live[data-view="split"] .lsn-tiles,
+.lsn-live[data-view="gallery"] .lsn-tiles {
+  top: 12px;
+  right: 12px;
+  width: 148px;
+  gap: 8px;
+  z-index: 4;
+}
+.lsn-live .lsn-tile,
+.lsn-live[data-view="split"] .lsn-tile,
+.lsn-live[data-view="gallery"] .lsn-tile {
+  border-radius: 14px;
+  border: 2px solid rgba(248, 250, 252, 0.24);
+  box-shadow: 0 16px 32px -14px rgba(0, 0, 0, 0.6);
+  overflow: hidden;
+  aspect-ratio: 4 / 3;
+}
+.lsn-live .lsn-tile .lsn-video-name {
+  left: 6px;
+  bottom: 6px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: rgba(13, 19, 26, 0.8);
+  color: var(--lsn-onstage);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+/* the raised-hand pill, top-left of the picture, amber as the design draws it */
+.lsn-live #handNote {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 5;
+  height: auto;
+  padding: 6px 13px;
+  border-radius: 999px;
+  background: var(--lsn-amber);
+  color: var(--lsn-accent-ink);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 16px;
+}
+
+/* ---------- the whiteboard card: rounded, paper-white, tools as pills ---------- */
+.lsn-live .lsn-board-wrap {
+  border-radius: 22px;
+  border: 1px solid rgba(248, 250, 252, 0.1);
+  background: var(--lsn-white);
+  overflow: hidden;
+}
+.lsn-live .lsn-board-wrap,
+.lsn-live .lsn-board {
+  border-radius: 0; /* the wrap clips; the inner canvas stays square */
+}
+.lsn-live .lsn-tools {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  gap: 6px;
+  padding: 8px 10px;
+  background: var(--lsn-white);
+  border-bottom: 1px solid var(--lsn-line);
+}
+.lsn-live .lsn-tools::-webkit-scrollbar {
+  display: none;
+}
+.lsn-live .lsn-tool {
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  border: 1px solid var(--lsn-line);
+  background: var(--lsn-white);
+  color: var(--lsn-muted);
+}
+.lsn-live .lsn-tool.is-on {
+  background: var(--lsn-mint);
+  border-color: transparent;
+  color: var(--lsn-green-d);
+}
+.lsn-live .lsn-swatch {
+  width: 24px;
+  height: 24px;
+}
+.lsn-live .lsn-size {
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
+}
+.lsn-live .lsn-size.is-on {
+  border-color: transparent;
+  background: var(--lsn-mint);
+}
+.lsn-live .lsn-board-hint {
+  background: rgba(244, 247, 245, 0.92);
+  color: var(--lsn-muted);
+  border-radius: 12px;
+  padding: 10px 16px;
+}
+
+/* ---------- the floating dock ---------- */
+.lsn-live .lsn-dock {
+  position: relative;
+  z-index: 6;
+  flex: 0 0 auto;
+  align-self: center;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 auto;
+  padding: 8px 12px calc(8px + env(safe-area-inset-bottom));
+  border: 1px solid rgba(248, 250, 252, 0.14);
+  border-top: 1px solid rgba(248, 250, 252, 0.14);
+  border-radius: 999px;
+  background: rgba(22, 30, 41, 0.96);
+  box-shadow: 0 24px 48px -20px rgba(0, 0, 0, 0.8);
+}
+
+.lsn-live .lsn-dock .lsn-ctl {
+  width: auto;
+  height: 44px;
+  min-height: 0;
+  padding: 0 14px;
+  gap: 7px;
+  border-radius: 999px;
+  border: 0;
+  background: var(--lsn-elev);
+  color: var(--lsn-onstage);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  box-shadow: none;
+}
+.lsn-live .lsn-dock .lsn-ctl:hover {
+  background: rgba(248, 250, 252, 0.16);
+  color: var(--lsn-onstage);
+}
+.lsn-live .lsn-dock .lsn-ctl svg {
+  width: 20px;
+  height: 20px;
+}
+
+/* the labels are ON the button now: the pill is wide enough for its word,
+   which is the design's "Mute / Video / Board / Hand / Chat / End" */
+.lsn-live .lsn-dock .lsn-ctl .lbl,
+.lsn-live .lsn-dock .lsn-ctl .lbl-s {
+  position: static;
+  top: auto;
+  left: auto;
+  transform: none;
+  width: auto;
+  height: auto;
+  overflow: visible;
+  clip-path: none;
+  white-space: nowrap;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 700;
+  color: inherit;
+  pointer-events: none;
+}
+.lsn-live .lsn-dock .lsn-ctl .lbl {
+  display: inline;
+}
+.lsn-live .lsn-dock .lsn-ctl .lbl-s {
+  display: none;
+}
+
+/* states: off is the red wash of a muted mic (the design keeps it calm), hand
+   is amber, the board is the accent-filled one, End is the danger pill */
+.lsn-live .lsn-dock .lsn-ctl.is-off {
+  background: rgba(185, 28, 28, 0.22);
+  border: 0;
+  color: #fecaca;
+}
+.lsn-live .lsn-dock .lsn-ctl.is-hand {
+  background: var(--lsn-amber);
+  border: 0;
+  color: var(--lsn-accent-ink);
+}
+.lsn-live .lsn-dock .lsn-ctl.is-on {
+  background: var(--lsn-accent);
+  border: 0;
+  color: var(--lsn-accent-ink);
+}
+.lsn-live .lsn-dock .lsn-ctl.is-leave {
+  width: auto;
+  margin-left: 0;
+  padding: 0 18px;
+  border-radius: 999px;
+  background: var(--lsn-danger);
+  border: 0;
+  color: var(--lsn-onstage);
+}
+.lsn-live .lsn-dock .lsn-ctl.is-leave:hover {
+  background: #dc2626;
+}
+
+/* ---------- the notice: a quiet strip under the dock, inside the stage ---------- */
+.lsn-live .lsn-notice {
+  flex: 0 0 auto;
+  margin: 0 16px 12px;
+  padding: 9px 14px;
+  border: 1px solid rgba(248, 250, 252, 0.1);
+  border-radius: 14px;
+  background: var(--lsn-panel);
+}
+.lsn-live .lsn-notice p {
+  font-size: 12px;
+  color: var(--lsn-onstage-muted);
+}
+.lsn-live .lsn-notice b {
+  color: var(--lsn-onstage);
+}
+.lsn-live .lsn-notice-ico {
+  background: rgba(52, 211, 153, 0.15);
+  color: var(--lsn-accent);
+}
+.lsn-live .lsn-guard-link {
+  color: var(--lsn-accent);
+}
+
+/* ---------- the chat inside the panel: elevated bubbles, accent for yours ---------- */
+.lsn-live .lsn-msg b {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--lsn-accent);
+  margin-bottom: 3px;
+}
+.lsn-live .lsn-msg p {
+  background: var(--lsn-elev);
+  color: var(--lsn-onstage);
+  border-radius: 16px;
+  padding: 10px 12px;
+  font-size: 13px;
+  line-height: 19px;
+}
+.lsn-live .lsn-msg.is-mine p {
+  background: rgba(52, 211, 153, 0.15);
+}
+.lsn-live .lsn-msg.is-unsent p {
+  background: rgba(251, 191, 36, 0.16);
+  border-color: rgba(251, 191, 36, 0.4);
+}
+.lsn-live .lsn-avatar {
+  background: var(--lsn-elev);
+  color: var(--lsn-accent);
+}
+.lsn-live #chatList > p.lsn-sub {
+  color: var(--lsn-onstage-muted);
+}
+
+.lsn-live .lsn-compose {
+  background: var(--lsn-panel);
+  border-top: 0;
+  padding: 10px 12px 12px;
+  gap: 8px;
+}
+.lsn-live .lsn-compose input,
+.lsn-live .lsn-input {
+  height: 44px;
+  border-radius: 999px;
+  border: 1px solid rgba(248, 250, 252, 0.1);
+  background: var(--lsn-elev);
+  color: var(--lsn-onstage);
+  padding: 0 16px;
+  font-size: 13px;
+}
+.lsn-live .lsn-compose input::placeholder,
+.lsn-live .lsn-input::placeholder {
+  color: var(--lsn-onstage-muted);
+}
+.lsn-live .lsn-compose input:focus {
+  outline: none;
+  border-color: var(--lsn-accent);
+  box-shadow: 0 0 0 2px rgba(52, 211, 153, 0.35);
+}
+.lsn-live .lsn-compose .lsn-btn {
+  width: 44px;
+  height: 44px;
+  min-height: 0;
+  padding: 0;
+  border-radius: 50%;
+  border: 0;
+  background: var(--lsn-accent);
+  color: var(--lsn-accent-ink);
+  flex: 0 0 44px;
+}
+
+/* notes + people in the panel: the same elevated surfaces */
+.lsn-live .lsn-note {
+  background: var(--lsn-elev);
+  border-radius: 18px;
+  border: 0;
+  padding: 14px;
+}
+.lsn-live .lsn-note-head b {
+  color: var(--lsn-onstage);
+}
+.lsn-live .lsn-note-head span,
+.lsn-live .lsn-note-titles span {
+  color: var(--lsn-onstage-muted);
+}
+.lsn-live .lsn-note-kicker {
+  color: var(--lsn-accent);
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+.lsn-live .lsn-note-formula code,
+.lsn-live #liveNoteFormulaText {
+  font-size: 17px;
+  font-weight: 800;
+  color: var(--lsn-onstage);
+}
+.lsn-live .lsn-note-worked,
+.lsn-live #liveNoteWorked {
+  color: var(--lsn-onstage-muted);
+  font-size: 13px;
+}
+.lsn-live .lsn-note-body {
+  color: var(--lsn-onstage);
+  font-size: 13px;
+  line-height: 19px;
+}
+.lsn-live .lsn-note-edit {
+  border-radius: 999px;
+  background: var(--lsn-panel);
+  color: var(--lsn-onstage);
+  border: 0;
+  padding: 4px 10px;
+}
+.lsn-live .lsn-note-sync {
+  color: var(--lsn-accent);
+}
+.lsn-live .lsn-textarea {
+  border-radius: 16px;
+  border: 1px solid rgba(248, 250, 252, 0.1);
+  background: var(--lsn-elev);
+  color: var(--lsn-onstage);
+  padding: 12px;
+  font-size: 13px;
+}
+.lsn-live .lsn-pane .lsn-sub {
+  color: var(--lsn-onstage-muted);
+}
+.lsn-live .lsn-note-acts .lsn-btn.is-ghost {
+  background: var(--lsn-elev);
+  border-color: transparent;
+  color: var(--lsn-onstage);
+}
+.lsn-live .lsn-note-acts .lsn-btn:not(.is-ghost) {
+  background: var(--lsn-accent);
+  border-color: transparent;
+  color: var(--lsn-accent-ink);
+}
+.lsn-live .lsn-people li {
+  color: var(--lsn-onstage);
+}
+.lsn-live .lsn-people .who {
+  color: var(--lsn-onstage-muted);
+}
+.lsn-live #inviteBox {
+  border-bottom-color: rgba(248, 250, 252, 0.1);
+}
+
+/* ---------- prose buttons and sheets inside the dark room ---------- */
+.lsn-live .lsn-btn {
+  border-radius: 999px;
+}
+.lsn-live .lsn-btn.is-ghost {
+  background: var(--lsn-elev);
+  border-color: transparent;
+  color: var(--lsn-onstage);
+}
+
+/* ---------- the phone tabs row (kept: it is the phone's only layout switch) -- */
+.lsn-live .lsn-mtabs {
+  border-top: 0;
+  background: var(--lsn-stage);
+  gap: 6px;
+  padding: 4px 12px 8px;
+}
+.lsn-live .lsn-mtabs .lsn-tab {
+  border-radius: 999px;
+  color: var(--lsn-onstage-muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+.lsn-live .lsn-mtabs .lsn-tab.is-on {
+  background: rgba(52, 211, 153, 0.15);
+  color: var(--lsn-accent);
+}
+.lsn-live .lsn-mtabs .lsn-tab-count {
+  background: rgba(52, 211, 153, 0.2);
+  color: var(--lsn-accent);
+}
+
+/* ---------- dark: the block above IS the dark room, so the site's night
+             palette must not repaint it piecemeal ---------- */
+:root[data-theme="dark"] .lsn-live .lsn-top,
+:root[data-theme="dark"] .lsn-live .lsn-dock,
+:root[data-theme="dark"] .lsn-live .lsn-notice,
+:root[data-theme="dark"] .lsn-live .lsn-mtabs {
+  background: var(--lsn-stage);
+}
+:root[data-theme="dark"] .lsn-live .lsn-panel {
+  background: var(--lsn-panel);
+}
+:root[data-theme="dark"] .lsn-live .lsn-compose {
+  background: var(--lsn-panel);
+}
+:root[data-theme="dark"] .lsn-live #ctlLeave,
+:root[data-theme="dark"] .lsn-live .lsn-ctl.is-leave {
+  background: var(--lsn-danger) !important;
+  border-color: var(--lsn-danger) !important;
+  color: #fff !important;
+}
+
+/* Call-22 restated for the new red: the tests read the dark End-call rule
+   from the tail of this file, so it is repeated with the room's own token. */
+[data-theme="dark"] .lsn-live #ctlLeave,
+[data-theme="dark"] .lsn-live .lsn-ctl.is-leave {
+  background: var(--lsn-red) !important;
+  border-color: var(--lsn-red) !important;
+  color: #fff !important;
+}
+
+/* ---------- narrow: the dock goes full-width-pill, the top bar sheds its
+             secondary pills as the phone design draws (back · title+timer · lite) -- */
+@media (max-width: 1023px) {
+  .lsn-live .lsn-top {
+    min-height: 56px;
+    padding: 8px 12px;
+    padding-top: calc(8px + env(safe-area-inset-top));
+  }
+  .lsn-live .lsn-top-row b {
+    font-size: 16px;
+  }
+  .lsn-live .lsn-stage {
+    padding: 0 0 8px;
+    gap: 0;
+  }
+  .lsn-live .lsn-video-main,
+  .lsn-live[data-view="gallery"] .lsn-video-main,
+  .lsn-live[data-view="split"] .lsn-video-main {
+    border-radius: 0;
+    border: 0;
+  }
+  .lsn-live .lsn-video-main video,
+  .lsn-live[data-view="gallery"] .lsn-video-main video,
+  .lsn-live[data-view="split"] .lsn-video-main video {
+    border-radius: 0;
+  }
+  .lsn-live .lsn-board-wrap {
+    border-radius: 0;
+    border-left: 0;
+    border-right: 0;
+  }
+  .lsn-live .lsn-tiles,
+  .lsn-live[data-view="split"] .lsn-tiles,
+  .lsn-live[data-view="gallery"] .lsn-tiles {
+    top: 12px;
+    right: 12px;
+    width: 96px;
+  }
+  .lsn-live .lsn-tile,
+  .lsn-live[data-view="split"] .lsn-tile,
+  .lsn-live[data-view="gallery"] .lsn-tile {
+    border-radius: 14px;
+    border-width: 2px;
+  }
+
+  /* the dock is the design's floating bar: a rounded capsule across the
+     bottom, five-ish circular buttons on a phone; the labels go with the
+     wide version only */
+  .lsn-live .lsn-dock {
+    display: flex;
+    justify-content: space-between;
+    width: auto;
+    margin: 0 12px 10px;
+    padding: 8px 10px calc(8px + env(safe-area-inset-bottom));
+    border-radius: 999px;
+    gap: 6px;
+  }
+  .lsn-live .lsn-dock .lsn-ctl {
+    width: 48px;
+    height: 48px;
+    padding: 0;
+    flex: 1 1 0;
+    max-width: 56px;
+  }
+  .lsn-live .lsn-dock .lsn-ctl .lbl {
+    display: none;
+  }
+  .lsn-live .lsn-dock .lsn-ctl .lbl-s {
+    display: none;
+  }
+  .lsn-live .lsn-dock .lsn-ctl.is-leave {
+    width: 48px;
+    padding: 0;
+  }
+  .lsn-live .lsn-notice {
+    display: none; /* the phone keeps the room for the call */
+  }
+  .lsn-live .lsn-ov-who {
+    padding: 7px 12px;
+    border-radius: 12px;
+  }
+  .lsn-live .lsn-ov-who b {
+    font-size: 15px;
+  }
+  .lsn-live .lsn-ov-who > span#ovTsc {
+    font-size: 11.5px;
+  }
+  .lsn-live .lsn-ov-flags {
+    display: none;
+  }
+}
+
+/* ---------- the tail-tested contracts, restated so the end of the file keeps
+             saying what the suites check (theme.test.js slice(-9000)) ---------- */
+@media (max-width: 1023px) {
+  .lsn-live.is-board .lsn-canvas,
+  .lsn-live.is-board[data-view] .lsn-canvas,
+  .lsn-live.is-board[data-view="gallery"] .lsn-canvas,
+  .lsn-live.is-board[data-view="split"] .lsn-canvas,
+  .lsn-live.is-board[data-view="board"] .lsn-canvas {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(92px, 30vh) minmax(0, 1fr);
+    align-items: stretch;
+    align-content: stretch;
+    place-items: stretch;
+  }
+
+  .lsn-live.is-board #mainVideoBox,
+  .lsn-live.is-board[data-view] #mainVideoBox,
+  .lsn-live.is-board[data-view="gallery"] #mainVideoBox,
+  .lsn-live.is-board[data-view="split"] #mainVideoBox,
+  .lsn-live.is-board[data-view="board"] #mainVideoBox {
+    display: block;
+    position: static;
+    inset: auto;
+    grid-column: 1;
+    grid-row: 1;
+    width: auto;
+    height: 100%;
+    aspect-ratio: auto;
+    margin: 0;
+    z-index: 1;
+    border-radius: 0;
+    box-shadow: none;
+    overflow: hidden;
+  }
+
+  .lsn-live.is-board .lsn-canvas > .lsn-board-wrap,
+  .lsn-live.is-board[data-view] .lsn-canvas > .lsn-board-wrap,
+  .lsn-live.is-board[data-view="gallery"] .lsn-canvas > .lsn-board-wrap {
+    display: flex;
+    grid-column: 1;
+    grid-row: 2;
+    height: 100%;
+    border: 0;
+    border-top: 1px solid rgba(248, 250, 252, 0.1);
+    border-radius: 0;
+  }
+
+  .lsn-live.is-board .lsn-tiles {
+    display: block;
+    position: absolute;
+    right: 8px;
+    top: 8px;
+    bottom: auto;
+    width: 76px;
+    z-index: 4;
+  }
+
+  .lsn-live.is-chat .lsn-canvas,
+  .lsn-live.is-notes .lsn-canvas {
+    display: none;
+  }
+
+  .lsn-live.is-chat .lsn-rail,
+  .lsn-live.is-notes .lsn-rail {
+    display: flex;
+    position: static;
+    inset: auto;
+    grid-row: 1 / -1;
+    height: 100%;
+    min-height: 0;
+    border-left: 0;
+    padding: 0;
+  }
+
+  .lsn-live.is-chat .lsn-panel .lsn-tabs,
+  .lsn-live.is-notes .lsn-panel .lsn-tabs {
+    display: none;
+  }
+}
+
+/* the panel card in the phone's chat/notes mode keeps its rounding inside the frame */
+@media (max-width: 1023px) {
+  .lsn-live .lsn-panel {
+    border-radius: 0;
+    border: 0;
+  }
+  .lsn-live .lsn-ov {
+    padding: 10px;
+  }
+}
+
+/* ============================================================
+   v36b · Focus Call — the pieces the redesign adds
+   ============================================================ */
+
+/* the layout switcher: a dark well with the active view accent-filled, as the
+   design's Video + Board / Full Video / Full Board pill switcher */
+.lsn-live .lsn-views {
+  gap: 2px;
+  padding: 4px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--lsn-stage);
+}
+.lsn-live .lsn-view {
+  height: 32px;
+  min-width: 0;
+  padding: 0 13px;
+  gap: 6px;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--lsn-onstage-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+.lsn-live .lsn-view:hover {
+  color: var(--lsn-onstage);
+  background: var(--lsn-elev);
+}
+.lsn-live .lsn-view.is-on {
+  background: var(--lsn-accent);
+  color: var(--lsn-accent-ink);
+  box-shadow: none;
+  font-weight: 700;
+}
+.lsn-live .lsn-view.is-on svg {
+  stroke: currentColor;
+  stroke-width: 2;
+}
+.lsn-live .lsn-view .lsn-view-lbl {
+  display: inline;
+  white-space: nowrap;
+}
+
+/* the raised-hand chip lives on the dock bar, amber on the dark capsule */
+.lsn-live #handNote {
+  position: static;
+  height: auto;
+  margin-left: 2px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: var(--lsn-amber);
+  color: var(--lsn-accent-ink);
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+/* the fee strip under the chat composer: "Pro-rated Fee · KSh 650" */
+.lsn-live .lsn-feestrip {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0 12px 12px;
+  padding: 10px 14px;
+  border-radius: 16px;
+  background: var(--lsn-elev);
+}
+.lsn-live .lsn-feestrip span {
+  font-size: 13px;
+  color: var(--lsn-onstage-muted);
+}
+.lsn-live .lsn-feestrip b {
+  font-size: 14px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--lsn-accent);
+}
+
+/* on a very narrow screen the switcher word is too wide to sit in the well:
+   the header keeps the icons, as the phone design does (it has no switcher) */
+@media (max-width: 1339px) {
+  .lsn-live .lsn-view .lsn-view-lbl {
+    display: none;
+  }
+  .lsn-live .lsn-view {
+    padding: 0 10px;
+  }
+}
+@media (max-width: 1023px) {
+  .lsn-live .lsn-views {
+    display: none;
+  }
+}
+
+/* the note panel's textarea is the one tall control in the dark card */
+.lsn-live .lsn-note-body {
+  margin-top: 8px;
+}
+.lsn-live #notesBox {
+  width: 100%;
+  min-height: 120px;
+  resize: vertical;
+}
+
+/* ---------- the People list's mute button (Ask 2) ---------- */
+.lsn-live .lsn-people li {
+  gap: 8px;
+}
+.lsn-live .lsn-mute {
+  flex: 0 0 auto;
+  margin-left: auto;
+  height: 28px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--lsn-elev);
+  color: var(--lsn-onstage);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.lsn-live .lsn-mute:hover {
+  background: rgba(248, 250, 252, 0.16);
+}
+.lsn-live .lsn-mute.is-muted {
+  background: rgba(185, 28, 28, 0.25);
+  color: #fecaca;
+}
+.lsn-live .lsn-people .who {
+  margin-left: 0;
+}

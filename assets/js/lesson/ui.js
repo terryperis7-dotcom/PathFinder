@@ -347,6 +347,7 @@ function uiPeople(people) {
   const list = document.getElementById("peopleList");
   const rows = Array.isArray(people) ? people : [];
   LSN.people = rows;
+  UI.muted = UI.muted || {};
   const seats = Number((LSN.brief && (LSN.brief.people_total || LSN.brief.seats_total)) || 2) || 2;
   /* Call-8: the people stream lists the *others*; count yourself once joined. */
   const count = Math.max(rows.length, typeof LSN !== "undefined" && LSN.joined ? 1 : 0);
@@ -364,18 +365,57 @@ function uiPeople(people) {
       const isMe = String(p.id) === String((LSN.brief && LSN.brief.my_id) || "");
       const role = p.role === "tutor" ? "Tutor" : "Learner";
       const hand = p.hand ? " · hand raised" : "";
+      /* Ask 2: every other person in the room carries a Mute button. Pressing
+         it silences them here (the remote audio track is disabled) and tells
+         the room; a tutor's press also turns that person's microphone off at
+         the microphone itself, which is the only way it works in channel mode
+         — the SDK's muteRemote() is P2P-only and is not in this RTC path. */
+      const muted = Boolean(UI.muted && UI.muted[String(p.name || p.id)]);
+      const btn = isMe
+        ? ""
+        : '<button class="lsn-mute' +
+          (muted ? " is-muted" : "") +
+          '" type="button" data-mute-id="' +
+          esc(p.id || "") +
+          '" data-mute-name="' +
+          esc(p.name || "") +
+          '" aria-pressed="' +
+          String(muted) +
+          '" aria-label="' +
+          (muted ? "Unmute " : "Mute ") +
+          esc(p.name || "this person") +
+          '">' +
+          (muted ? "Unmute" : "Mute") +
+          "</button>";
       return (
-        '<li><span class="lsn-avatar">' +
+        '<li data-person="' +
+        esc(p.id || "") +
+        '"><span class="lsn-avatar">' +
         esc(initials(p.name)) +
         "</span><span>" +
         esc(p.name || "Someone") +
         (isMe && p.name && p.name !== "You" ? " (you)" : "") +
         '</span><span class="who">' +
-        esc(role + hand) +
-        "</span></li>"
+        esc((muted ? "Muted · " : "") + role + hand) +
+        "</span>" +
+        btn +
+        "</li>"
       );
     })
     .join("");
+  /* the buttons are wired here, once per paint: the list is rebuilt on every
+     presence change, so a listener on the list itself survives the rebuild */
+  if (!list.dataset.muteWired) {
+    list.dataset.muteWired = "1";
+    list.addEventListener("click", (ev) => {
+      const btn = ev.target.closest && ev.target.closest("[data-mute-name]");
+      if (!btn) return;
+      const name = btn.dataset.muteName || "";
+      const id = btn.dataset.muteId || "";
+      const on = !(UI.muted && UI.muted[name]);
+      if (typeof lessonMutePerson === "function") lessonMutePerson(id, name, on);
+    });
+  }
 }
 
 /* ---------- notes ---------- */

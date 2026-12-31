@@ -150,6 +150,29 @@ alter table public.bookings add column if not exists fee_kes       integer;
 /* the safety onboarding is a fact about the account, not about the browser: a
    tutor signing in on a second device is not asked to sign the documents again */
 alter table public.profiles add column if not exists onboarded_at timestamptz;
+/* v41: the picture belongs to the account, not to the browser that picked it.
+   An image data URL or an https URL only — a data:text/html "picture" would be
+   a script with a face on it — and capped so a row cannot be used as a file
+   host. See supabase/migrations/20261230100002_profile_avatars.sql. */
+alter table public.profiles add column if not exists avatar_url text;
+alter table public.profiles add column if not exists avatar_updated_at timestamptz;
+do $$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'profiles_avatar_url_shape') then
+    alter table public.profiles
+      add constraint profiles_avatar_url_shape
+      check (
+        avatar_url is null
+        or (
+          char_length(avatar_url) <= 200000
+          and (
+            avatar_url ~* '^data:image/(png|jpeg|jpg|webp);base64,'
+            or avatar_url ~* '^https://'
+          )
+        )
+      );
+  end if;
+end $$;
 do $$
 begin
   if not exists (select 1 from pg_constraint where conname = 'bookings_status_check') then
@@ -493,7 +516,8 @@ select t.id, p.name, t.subjects,
   t.id as tutor_id, t.profile_id, p.county,
   t.check_tsc, t.check_id, t.check_conduct, t.check_safe,
   (t.check_tsc and t.check_id and t.check_conduct and t.check_safe) as verified,
-  t.verified_at, t.created_at
+  t.verified_at, t.created_at,
+  p.avatar_url
 from public.tutor_profiles t
 join public.profiles p on p.id = t.profile_id
 where t.suspended = false and not p.suspended and not p.demo
@@ -521,7 +545,9 @@ select
   b.started_at, b.ended_at, b.created_at,
   b.fee_kes, b.paid_at,
   lp.name                            as learner_name,
-  tp.name                            as tutor_name
+  tp.name                            as tutor_name,
+  lp.avatar_url                      as learner_avatar,
+  tp.avatar_url                      as tutor_avatar
 from public.bookings b
 join public.profiles lp       on lp.id = b.learner_id
 join public.tutor_profiles t  on t.id  = b.tutor_id
@@ -539,7 +565,8 @@ select
   m.id, m.booking_id, m.sender_id,
   p.name                             as sender_name,
   (b.learner_id = m.sender_id)       as from_learner,
-  m.body, m.created_at
+  m.body, m.created_at,
+  p.avatar_url                       as sender_avatar
 from public.messages m
 join public.bookings b        on b.id = m.booking_id
 join public.tutor_profiles t  on t.id = b.tutor_id
@@ -818,6 +845,20 @@ end $$;
 drop trigger if exists profiles_guard on public.profiles;
 create trigger profiles_guard before update on public.profiles
   for each row execute function public.guard_profile();
+
+/* v41: a changed picture is stamped with its time by the database, so the
+   browser does not have to remember to send it (and cannot lie about it) */
+create or replace function public.touch_avatar() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if new.avatar_url is distinct from old.avatar_url then
+    new.avatar_updated_at := now();
+  end if;
+  return new;
+end $$;
+drop trigger if exists profiles_avatar_touch on public.profiles;
+create trigger profiles_avatar_touch before update on public.profiles
+  for each row execute function public.touch_avatar();
 
 create or replace function public.guard_tutor_profile() returns trigger
 language plpgsql security definer set search_path = public as $$

@@ -122,7 +122,7 @@ function settleLocalBooking(edit) {
 /* ---------- begin ---------- */
 function settleBegin(brief, state) {
   if (!brief) return;
-  Settle.minutes = Math.max(15, Math.round(Number(brief.minutes) || 60));
+  Settle.minutes = Math.min(240, Math.max(15, Math.round(Number(brief.minutes) || 60)));
   Settle.extra = Math.max(0, Math.round(Number(brief.extra_minutes) || 0));
   Settle.rate = Math.max(0, Math.round(Number(brief.rate_kes) || 0));
   settleSkewFrom(brief.server_now);
@@ -432,7 +432,10 @@ function settleWriteLocalEnd() {
 function settleDemoFee() {
   const rate = Math.max(0, Math.round(Number(Settle.rate) || 0));
   const used = Settle.startedAt > 0 ? Math.max(1, Math.round((Date.now() - Settle.startedAt) / 60000)) : Settle.minutes;
-  const billed = Math.min(Math.max(used, 1), Settle.minutes + Settle.extra);
+  /* the same ceiling the server bills to (pf_session_fee: agreed + extra + 15).
+     Without the grace a demo lesson that ran five minutes over was priced
+     lower here than the identical lesson priced by the database. */
+  const billed = Math.min(Math.max(used, 1), Settle.minutes + Settle.extra + 15);
   const fee = Math.max(10, Math.round((rate * billed) / 60 / 10) * 10);
   return { fee: Math.min(100000, fee), billed: billed };
 }
@@ -889,6 +892,113 @@ function settleOnEvent(p) {
   if (p.t === "settle") settleRefresh();
 }
 
+/* ---------- the refund sheet (Ask 9) ----------
+   The learner's side of "I paid and was not taught". The arithmetic comes
+   first: what was paid, what the lesson earned for the minutes used, what
+   PathFinder keeps (out of the tutor's share, not the learner's), and what is
+   in dispute. Then a reason, then the request. The room records the request;
+   an admin decides — nothing here moves money. */
+function settleRefundLines() {
+  const el = document.getElementById("refundLines");
+  if (!el) return;
+  const paid = Math.max(0, Math.round(Number(LSN.brief && LSN.brief.fee_kes) || Settle.amount || 0));
+  const rate = Math.max(0, Math.round(Number(Settle.rate) || 0));
+  const used = Settle.startedAt ? Math.max(1, Math.min(Settle.billed || Settle.minutes, Math.round((Date.now() - Settle.startedAt) / 60000))) : 0;
+  const billable = Math.min(Math.max(used, 0), Settle.minutes + Settle.extra + 15);
+  const earned = rate && billable ? Math.min(paid, Math.min(100000, Math.max(10, Math.round((rate * billable) / 60 / 10) * 10))) : 0;
+  const cutPct = typeof pfCommissionPct === "function" ? pfCommissionPct() : 10;
+  const rows = [
+    ["You paid", stKes(paid)],
+    ["Time used", billable + " min"],
+    ["The tutor earned for it", stKes(earned)],
+    ["PathFinder's " + cutPct + "% (from the tutor's share, never yours)", "not charged to you"],
+    ["In dispute, before the admin decides", stKes(paid)]
+  ];
+  el.innerHTML = rows
+    .map(([k, v], i) => '<div class="lsn-line' + (i === rows.length - 1 ? " is-total" : "") + '"><dt>' + esc(k) + "</dt><dd>" + esc(v) + "</dd></div>")
+    .join("");
+}
+
+function settleRefundOpen() {
+  const modal = document.getElementById("refundModal");
+  if (!modal) return;
+  settleRefundLines();
+  const err = document.getElementById("refundErr");
+  if (err) {
+    err.hidden = true;
+    err.textContent = "";
+  }
+  modal.hidden = false;
+  const close = document.getElementById("refundClose");
+  const cancel = document.getElementById("refundCancel");
+  const go = document.getElementById("refundGo");
+  const shut = () => {
+    modal.hidden = true;
+  };
+  if (close && !close.dataset.wired) {
+    close.dataset.wired = "1";
+    close.addEventListener("click", shut);
+  }
+  if (cancel && !cancel.dataset.wired) {
+    cancel.dataset.wired = "1";
+    cancel.addEventListener("click", shut);
+  }
+  if (go && !go.dataset.wired) {
+    go.dataset.wired = "1";
+    go.addEventListener("click", () => settleRefundSend(go));
+  }
+  const why = document.getElementById("refundWhy");
+  if (why && typeof why.focus === "function") why.focus();
+}
+
+async function settleRefundSend(btn) {
+  const why = (document.getElementById("refundWhy") || {}).value || "";
+  const err = document.getElementById("refundErr");
+  const say = (m) => {
+    if (err) {
+      err.hidden = false;
+      err.textContent = m;
+    } else toast(m, "warn");
+  };
+  if (String(why).trim().length < 10) {
+    say("Say what happened — one line is enough, ten characters minimum.");
+    return;
+  }
+  if (LSN.demo) {
+    /* nothing was paid in a demo call: record it on this device only, and say so */
+    settleLocalBooking((b) => {
+      b.status = "Refund requested";
+      b.refundReason = String(why).trim();
+      b.refundAskedAt = Date.now();
+      b.refundDueAt = Date.now() + 72 * 3600 * 1000;
+    });
+    const modal = document.getElementById("refundModal");
+    if (modal) modal.hidden = true;
+    toast("Refund requested on this device (demo) — an admin decides within 3 days.");
+    return;
+  }
+  if (btn) btn.disabled = true;
+  try {
+    await apiCall("/rest/v1/rpc/pf_request_refund", {
+      method: "POST",
+      body: { p_booking: Number(LSN.bookingId), p_reason: String(why).trim() }
+    });
+    settleLocalBooking((b) => {
+      b.status = "Refund requested";
+      b.refundReason = String(why).trim();
+      b.refundAskedAt = Date.now();
+      b.refundDueAt = Date.now() + 72 * 3600 * 1000;
+    });
+    const modal = document.getElementById("refundModal");
+    if (modal) modal.hidden = true;
+    toast("Refund requested — an admin decides within 3 days");
+  } catch (e) {
+    say((e && e.message) || "The request could not be sent. Try again.");
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
 /* ---------- the ended screen ---------- */
 function settleEndedOffer() {
   const host = document.getElementById("endedSettle");
@@ -899,6 +1009,11 @@ function settleEndedOffer() {
     return;
   }
   const fee = stKes(Settle.amount);
+  /* Ask 9: the learner's other lever at the end of a lesson they paid for */
+  const refundBtn =
+    LSN.role === "learner"
+      ? '<button class="lsn-btn is-sm is-ghost" id="endedRefundBtn" type="button">Ask for a refund</button>'
+      : "";
   if (agreed) {
     host.innerHTML =
       '<span class="lsn-ended-agreed"><svg><use href="#li-check" /></svg> Fee agreed at ' +
@@ -906,22 +1021,26 @@ function settleEndedOffer() {
       "</span>" +
       (LSN.role === "learner"
         ? '<a class="lsn-btn is-sm" href="../student/sessions.html#pay">Pay ' + esc(fee) + "</a>"
-        : '<a class="lsn-btn is-sm is-ghost" href="../tutor/sessions.html">My sessions</a>');
+        : '<a class="lsn-btn is-sm is-ghost" href="../tutor/sessions.html">My sessions</a>') +
+      refundBtn;
   } else {
     host.innerHTML =
       '<span class="lsn-sub">The fee is worked out: ' +
       esc(fee) +
       ". Both of you need to sign it.</span>" +
-      '<button class="lsn-btn is-sm" id="endedSettleBtn" type="button">Agree the fee and sign</button>';
+      '<button class="lsn-btn is-sm" id="endedSettleBtn" type="button">Agree the fee and sign</button>' +
+      refundBtn;
     stWire("endedSettleBtn", () => settleShow());
   }
+  const ask = document.getElementById("endedRefundBtn");
+  if (ask) ask.addEventListener("click", () => settleRefundOpen());
 }
 
 /* The lesson was already over when this page opened: show what was agreed, or
    offer the signature if one is still missing. */
 function settleFromBrief(brief) {
   if (!brief) return;
-  Settle.minutes = Math.max(15, Math.round(Number(brief.minutes) || 60));
+  Settle.minutes = Math.min(240, Math.max(15, Math.round(Number(brief.minutes) || 60)));
   Settle.extra = Math.max(0, Math.round(Number(brief.extra_minutes) || 0));
   Settle.rate = Math.max(0, Math.round(Number(brief.rate_kes) || 0));
   if (brief.started_at) settleSetStart(Date.parse(brief.started_at));

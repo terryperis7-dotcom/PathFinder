@@ -52,6 +52,22 @@ async function liveSession(r) {
     throw new Error("This account is suspended. Contact support if you think that is a mistake.");
   }
   setSession(p, r.access_token, r.refresh_token);
+  /* Ask 10: the picture that belongs to the account, not to the phone that
+     picked it. The local shelf is written first by setSession, so a device that
+     already has a newer picture keeps it; the row fills in when the device has
+     none (a new phone, a cleared browser). */
+  try {
+    const remote = typeof pfAvatarFromRow === "function" ? pfAvatarFromRow(p) : null;
+    const local = (S.profile && S.profile.avatar) || null;
+    const hasLocal = Boolean(local && local.kind && local.kind !== "initials");
+    if (remote && !hasLocal) {
+      /* pfSaveProfile is the one write that puts it on the device shelf as
+         well, so the next reload on this phone does not have to fetch it again */
+      if (typeof pfSaveProfile === "function") pfSaveProfile({ avatar: remote });
+      else S.profile.avatar = remote;
+      refreshShell();
+    }
+  } catch (e) {}
 }
 /* A new login must not inherit the last person's cached admin view. */
 function liveReset() {

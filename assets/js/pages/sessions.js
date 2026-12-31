@@ -395,12 +395,19 @@ function pfCalOpen(id) {
     <div class="sheet-card">${typeof sessCardHTML === "function" ? sessCardHTML(b) : ""}</div>
     <footer class="sheet-foot">
       ${
-        pfSessCanCancel(b)
-          ? `<button type="button" class="btn btn-danger btn-sm" data-cal-cancel="${esc(String(b.id))}">${ic("i-x", "sm")} Cancel this session</button>
-             <span class="tiny muted">A cancellation is a partial refund: ${pfRefundFeePct()}% of what you paid stays as the cancellation fee.</span>`
-          : `<span class="tiny muted">${
-              pfIsClosed(b) ? "This session is closed." : "A completed session cannot be cancelled."
-            }</span>`
+        (typeof meRole === "function" && meRole() === "tutor")
+          ? typeof pfSessCanCancelTutor === "function" && pfSessCanCancelTutor(b)
+            ? `<button type="button" class="btn btn-danger btn-sm" data-cal-cancel="${esc(String(b.id))}">${ic("i-x", "sm")} Cancel this session</button>
+               <span class="tiny muted">You are calling it off, so the cancellation fee falls on your side — the learner gets back everything that was not used.</span>`
+            : `<span class="tiny muted">${
+                pfIsClosed(b) ? "This session is closed." : "A completed session cannot be cancelled."
+              }</span>`
+          : pfSessCanCancel(b)
+            ? `<button type="button" class="btn btn-danger btn-sm" data-cal-cancel="${esc(String(b.id))}">${ic("i-x", "sm")} Cancel this session</button>
+               <span class="tiny muted">A cancellation is a partial refund: ${pfRefundFeePct()}% of the unused part stays as the cancellation fee.</span>`
+            : `<span class="tiny muted">${
+                pfIsClosed(b) ? "This session is closed." : "A completed session cannot be cancelled."
+              }</span>`
       }
     </footer>`;
   el.hidden = false;
@@ -416,7 +423,13 @@ function pfCalCancelAsk(id) {
   if (!b) return;
   const el = pfCalSheetEl();
   const paid = pfSessPaidAmount(b);
-  const money = paid > 0 ? pfRefundOf(paid) : null;
+  /* ask 9: whoever opened this sheet is the one leaving, and that decides whose
+     side the fee falls on */
+  const leaving = (typeof meRole === "function" && meRole() === "tutor") ? "tutor" : "learner";
+  /* Ask 9: the quote, not just the percentage — what the lesson earned for the
+     time already used, the fee on the rest, and the figure that comes back */
+  const money = paid > 0 ? (typeof pfRefundQuote === "function" ? pfRefundQuote(b, leaving) : pfRefundOf(paid)) : null;
+  const grossPaid = money ? (money.paid != null ? money.paid : money.gross) : 0;
   el.innerHTML = `<div class="sheet-grab" aria-hidden="true"></div>
     <header class="sheet-head">
       <span class="sheet-dot t-red" aria-hidden="true"></span>
@@ -425,13 +438,34 @@ function pfCalCancelAsk(id) {
       <button type="button" class="modal-x" data-cal-close aria-label="Close">${ic("i-x")}</button>
     </header>
     ${
-      money
+      leaving === "tutor"
+        ? money
+          ? `<div class="cal-money">
+              <div><span>The learner paid</span><b>${pfCalMoney(grossPaid)}</b></div>
+              ${
+                money.earned
+                  ? `<div><span>Time already used (${money.used} min) — you keep</span><b>${pfCalMoney(money.earned)}</b></div>`
+                  : ""
+              }
+              <div><span>Unused part</span><b>${pfCalMoney(money.unearned)}</b></div>
+              <div><span>Cancellation fee (on your side)</span><b>none</b></div>
+              <div class="tot"><span>Goes back to the learner in full</span><b>${pfCalMoney(money.net)}</b></div>
+            </div>
+            <p class="tiny muted">You are leaving first. The time already used is still paid for; everything unused goes back to the learner with no percentage taken, because the fee for leaving falls on your side. The admin sends the refund from the M-Pesa portal.</p>`
+          : `<p class="small">Nothing has been charged for this session. Cancelling just frees the slot for someone else.</p>`
+        : money
         ? `<div class="cal-money">
-            <div><span>You paid</span><b>${pfCalMoney(money.gross)}</b></div>
+            <div><span>You paid</span><b>${pfCalMoney(grossPaid)}</b></div>
+            ${
+              money.earned
+                ? `<div><span>Time already used (${money.used} min) — the tutor keeps</span><b>− ${pfCalMoney(money.earned)}</b></div>`
+                : ""
+            }
+            <div><span>Unused part${money.earned ? "" : " (nothing used)"}</span><b>${pfCalMoney(money.unearned)}</b></div>
             <div><span>Cancellation fee (${money.feePct}%)</span><b>− ${pfCalMoney(money.fee)}</b></div>
             <div class="tot"><span>Comes back to you</span><b>${pfCalMoney(money.net)}</b></div>
           </div>
-          <p class="tiny muted">The tutor held that window for you, so the fee is kept. The refund is sent by the admin from the M-Pesa portal — usually the same day, and it is logged here.</p>`
+          <p class="tiny muted">You are leaving first, so the fee falls on the unused part. PathFinder's ${money.commissionPct}% comes out of what the tutor earns, never out of your refund. The refund is sent by the admin from the M-Pesa portal — usually the same day, and it is logged here.</p>`
         : `<p class="small">Nothing has been charged for this session, so there is nothing to refund. Cancelling just frees the slot.</p>`
     }
     <label class="flab" for="calCancelWhy">Why are you cancelling?</label>
@@ -527,7 +561,11 @@ document.addEventListener("click", (e) => {
   const yes = t.closest("[data-cal-cancel-yes]");
   if (yes) {
     const ta = document.getElementById("calCancelWhy");
-    const res = pfCancelBooking(yes.dataset.calCancelYes, ta ? ta.value : "");
+    const tutorHere = typeof meRole === "function" && meRole() === "tutor";
+    const res =
+      tutorHere && typeof pfCancelByTutor === "function"
+        ? pfCancelByTutor(yes.dataset.calCancelYes, ta ? ta.value : "")
+        : pfCancelBooking(yes.dataset.calCancelYes, ta ? ta.value : "");
     if (!res.ok) {
       toast(res.why, "i-info", true);
       return;
@@ -535,7 +573,9 @@ document.addEventListener("click", (e) => {
     pfCalClose();
     toast(
       res.refund > 0
-        ? "Cancelled. " + pfCalMoney(res.refund) + " comes back to you — " + pfCalMoney(res.fee) + " is the " + res.feePct + "% fee."
+        ? tutorHere
+          ? "Cancelled. " + pfCalMoney(res.refund) + " goes back to the learner in full."
+          : "Cancelled. " + pfCalMoney(res.refund) + " comes back to you — " + pfCalMoney(res.fee) + " is the " + res.feePct + "% fee."
         : "Cancelled. Nothing had been charged.",
       "i-check"
     );

@@ -234,11 +234,80 @@ function pfSessPaidAmount(b) {
    leaves from the M-Pesa portal and an admin marks it sent, or through a B2C
    function later. A page that claims to have refunded a learner would be lying.
    ============================================================ */
+/* ---------- what a refund is actually worth ----------
+   Ask 9: "how much would I get back?" had no answer anywhere on the learner's
+   side. The old helper (pfRefundOf) knew only the percentage. Three things
+   decide the figure:
+
+     time        — minutes already used are the tutor's: the lesson earned its
+                   pro-rated share before anybody walked out
+     commission  — PathFinder's cut comes out of what the tutor earned, never
+                   out of the learner's refund, so the learner is not charged
+                   for it twice
+     who left    — the person who walked away first carries the cancellation
+                   fee; if the tutor left first the learner gets the unused
+                   part back without paying for somebody else's exit
+
+   One function so the cancel sheet, the sessions card, the lesson room and the
+   record a cancellation writes cannot disagree. */
+function pfRefundQuote(b, who) {
+  const paid = typeof pfSessPaidAmount === "function" ? pfSessPaidAmount(b) : 0;
+  const leaver = who === "tutor" ? "tutor" : "learner";
+  const out = {
+    paid: paid,
+    used: 0,
+    earned: 0,
+    tutorNet: 0,
+    unearned: paid,
+    feePct: 0,
+    fee: 0,
+    net: paid,
+    leaver: leaver,
+    commissionPct: typeof pfCommissionPct === "function" ? pfCommissionPct() : 10
+  };
+  if (paid <= 0) return out;
+  const used = typeof pfSessUsedMin === "function" ? pfSessUsedMin(b) : 0;
+  const rate = typeof pfSessRate === "function" ? pfSessRate(b) : 0;
+  if (used > 0 && rate > 0) {
+    const agreed = typeof pfAgreedMinutes === "function" ? pfAgreedMinutes(b) : 60;
+    const extra = typeof pfSessExtra === "function" ? pfSessExtra(b) : 0;
+    const billable = Math.min(used, agreed + extra + PF_SESS_GRACE);
+    out.used = billable;
+    out.earned = Math.min(paid, Math.min(PF_SESSION_FEE_MAX, Math.max(10, Math.round((rate * billable) / 60 / 10) * 10)));
+  }
+  out.unearned = Math.max(0, paid - out.earned);
+  out.tutorNet = typeof pfTutorNet === "function" ? pfTutorNet(out.earned) : Math.round(out.earned * (1 - (out.commissionPct || 0) / 100));
+  if (leaver === "learner") {
+    /* the learner walked: the fee comes out of the unused part, the time
+       already used stays with the tutor */
+    out.feePct = typeof pfRefundFeePct === "function" ? pfRefundFeePct() : 15;
+    out.fee = Math.round((out.unearned * out.feePct) / 100);
+    out.net = Math.max(0, out.unearned - out.fee);
+  } else {
+    /* the tutor walked: the learner gets the unused part back in full — no
+       percentage is taken out of it, because the fee for leaving falls on the
+       side that left. The time already used is still the tutor's. */
+    out.feePct = 0;
+    out.fee = 0;
+    out.net = out.unearned;
+  }
+  return out;
+}
+
 function pfSessCanCancel(b) {
   if (!b) return false;
   if (pfIsClosed(b)) return false;
   if (pfPhase(b) === "Completed") return false;
   return pfCanMove(b, "Cancelled", "learner");
+}
+/* The tutor's side: a tutor may call off a Confirmed or Running session (both
+   people may move it) but never one that is only Requested — that is a
+   Decline, and the request queue has the button for it. */
+function pfSessCanCancelTutor(b) {
+  if (!b) return false;
+  if (pfIsClosed(b)) return false;
+  if (pfPhase(b) === "Completed") return false;
+  return pfCanMove(b, "Cancelled", "tutor");
 }
 function pfCancelBooking(id, reason) {
   const b = typeof id === "object" && id ? id : pfSessFind(id);
@@ -252,7 +321,9 @@ function pfCancelBooking(id, reason) {
     };
   }
   const gross = pfSessPaidAmount(b);
-  const money = gross > 0 ? pfRefundOf(gross) : null;
+  /* Ask 9: the figure is the quote — minutes already used stay with the tutor,
+     the fee is on the unused part because the learner is the one leaving */
+  const money = gross > 0 ? pfRefundQuote(b, "learner") : null;
   /* written before the move, because the move is what tells the tutor, and the
      sentence it sends depends on whether money came in */
   b.cancel = {
@@ -260,6 +331,8 @@ function pfCancelBooking(id, reason) {
     by: "learner",
     reason: why,
     gross: gross,
+    used: money ? money.used : 0,
+    earned: money ? money.earned : 0,
     feePct: money ? money.feePct : pfRefundFeePct(),
     fee: money ? money.fee : 0,
     refund: money ? money.net : 0,
@@ -291,6 +364,51 @@ function pfCancelBooking(id, reason) {
   save();
   return { ok: true, gross: gross, fee: b.cancel.fee, refund: b.cancel.refund, feePct: b.cancel.feePct };
 }
+/* The other way a session stops early: the tutor calls it off.
+   The learner did not choose this and must not pay for it, so the fee falls on
+   the leaver — the tutor — which means the learner's unused part comes back
+   whole, with no cancellation percentage taken out of it. */
+function pfCancelByTutor(id, reason) {
+  const b = typeof id === "object" && id ? id : pfSessFind(id);
+  if (!b) return { ok: false, why: "That session is not here." };
+  const why = String(reason || "").trim();
+  if (why.length < 4) return { ok: false, why: "Say why in a few words — the learner reads it." };
+  if (!pfCanMove(b, "Cancelled", "tutor")) {
+    return { ok: false, why: "This session cannot be cancelled from where it is." };
+  }
+  const gross = pfSessPaidAmount(b);
+  const money = gross > 0 ? pfRefundQuote(b, "tutor") : null;
+  b.cancel = {
+    at: Date.now(),
+    by: "tutor",
+    reason: why,
+    gross: gross,
+    used: money ? money.used : 0,
+    earned: money ? money.earned : 0,
+    /* the leaver pays: no percentage is taken from the learner's side */
+    feePct: 0,
+    fee: 0,
+    refund: money ? money.net : 0,
+    state: money ? "due" : "none",
+    sentAt: 0,
+    reference: ""
+  };
+  if (!pfMove(b, "Cancelled", { by: "tutor" })) {
+    delete b.cancel;
+    return { ok: false, why: "That session cannot be cancelled from where it is." };
+  }
+  if (money) {
+    pfSessSay(
+      b,
+      "The tutor called this session off. KES " +
+        money.net +
+        " goes back to the learner in full — the cancellation fee falls on whoever left first, and that was the tutor."
+    );
+  }
+  save();
+  return { ok: true, gross: gross, fee: 0, refund: b.cancel.refund, feePct: 0 };
+}
+
 /* The console's half: the money has left, and who sent it is recorded. */
 function pfMarkRefundSent(id, reference) {
   const b = typeof id === "object" && id ? id : pfSessFind(id);
@@ -459,9 +577,12 @@ function pfMove(id, to, o) {
       Ended: "The clock has stopped. KES " + pfSessFee(b) + " is due.",
       Completed: "Thanks for learning with PathFinder.",
       Declined: "The tutor could not take this one. Nothing was charged.",
-      Cancelled: b.cancel && Number(b.cancel.refund) > 0
-        ? "KES " + b.cancel.refund + " is on its way back to you. We keep KES " + b.cancel.fee + " (" + b.cancel.feePct + "%) of the KES " + b.cancel.gross + " you paid as the cancellation fee."
-        : "Nothing was charged, so there is nothing to refund."
+      Cancelled:
+        b.cancel && Number(b.cancel.refund) > 0
+          ? b.cancel.by === "tutor" || !Number(b.cancel.fee)
+            ? "KES " + b.cancel.refund + " goes back to you in full — the tutor called the session off, so no cancellation fee is taken."
+            : "KES " + b.cancel.refund + " is on its way back to you. We keep KES " + b.cancel.fee + " (" + b.cancel.feePct + "%) of the KES " + b.cancel.gross + " you paid as the cancellation fee."
+          : "Nothing was charged, so there is nothing to refund."
     }[to];
     pfSessTell(b, PF_PHASE_SAY[to], (b.subject || "Session") + " · " + (line || ""));
   }
@@ -499,6 +620,9 @@ function pfBoardRow(r) {
     minutes: Number(r.minutes) || 60,
     ts: Date.parse(r.created_at) || Date.now(),
     learner: r.learner_name || "Learner",
+    /* Ask 10: the two faces the session_board view carries */
+    learnerAvatar: r.learner_avatar || "",
+    tutorAvatar: r.tutor_avatar || "",
     mine: !!(SESSION && r.learner_id === SESSION.id),
     startedAt: r.started_at ? Date.parse(r.started_at) : null,
     endedAt: r.ended_at ? Date.parse(r.ended_at) : null,
@@ -529,7 +653,7 @@ function pfApplyBoard(rows) {
       return;
     }
     const b = S.bookings[at];
-    ["status", "minutes", "startedAt", "endedAt", "extraMinutes", "feeDue", "paidAt", "learner", "tutorName", "slot", "note", "mode", "subject"].forEach(
+    ["status", "minutes", "startedAt", "endedAt", "extraMinutes", "feeDue", "paidAt", "learner", "tutorName", "slot", "note", "mode", "subject", "learnerAvatar", "tutorAvatar"].forEach(
       (k) => {
         if (row[k] !== undefined && b[k] !== row[k]) {
           b[k] = row[k];
@@ -782,7 +906,9 @@ function pfSessFee(b) {
   const extra = pfSessExtra(b);
   const used = pfSessUsedMin(b);
   const billed = pfSessStarted(b) ? Math.min(Math.max(used, 1), agreed + extra + PF_SESS_GRACE) : agreed;
-  return Math.max(10, Math.round((rate * billed) / 60 / 10) * 10);
+  /* the same ceiling the server applies (pf_session_fee, amountForSession):
+     a figure above 100,000 cannot have come from an honest clock */
+  return Math.min(PF_SESSION_FEE_MAX, Math.max(10, Math.round((rate * billed) / 60 / 10) * 10));
 }
 function pfSessMinutesBilled(b) {
   const fresh = Math.round(Number(b && b.agreedMinutes));
@@ -799,7 +925,7 @@ function pfSessFeeSoFar(b) {
   if (!rate || used <= 0) return 0;
   const agreed = pfAgreedMinutes(b);
   const billed = Math.min(used, agreed + pfSessExtra(b) + PF_SESS_GRACE);
-  return Math.max(10, Math.round((rate * billed) / 60 / 10) * 10);
+  return Math.min(PF_SESSION_FEE_MAX, Math.max(10, Math.round((rate * billed) / 60 / 10) * 10));
 }
 
 /* Both people signed the figure in the lesson room: pin it on the booking so
@@ -1077,7 +1203,7 @@ function acceptRequestModal(bk) {
   let pick = Number(bk.minutes) || 60;
   const rate = Number(S.tutorRate) || 450;
   const who = String(bk.learner || "the learner").split(" ")[0];
-  const money = (m) => Math.max(10, Math.round((rate * m) / 60 / 10) * 10);
+  const money = (m) => Math.min(PF_SESSION_FEE_MAX, Math.max(10, Math.round((rate * m) / 60 / 10) * 10));
   openModal(`<div style="display:flex;gap:12px;align-items:center;margin-bottom:8px">
       <span class="tile lime">${ic("i-cal", "lg")}</span>
       <div style="flex:1;min-width:0"><h3 style="font-size:18px">Accept ${esc(bk.subject)} with ${esc(who)}</h3>

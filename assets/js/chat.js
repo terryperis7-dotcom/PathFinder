@@ -150,7 +150,13 @@ function pfChatMsgHTML(m) {
   const miss = m.failed
     ? `<small class="msg-unsent">${ic("i-info", "sm")} Not sent — this device only. It goes through when the session reaches the server.</small>`
     : "";
-  return `<div class="msg ${mine ? "me" : "tutor"}${att}${m.failed ? " is-unsent" : ""}">${body}${miss}<small>${esc(who)} · ${time}</small></div>`;
+  /* Ask 10: the sender's face, when the row from the database carries one.
+     Only on their side — your own face beside your own words is decoration. */
+  const face =
+    !mine && m.avatar
+      ? `<span class="msg-face" aria-hidden="true">${pfFaceHTML(who, m.avatar, 24)}</span>`
+      : "";
+  return `<div class="msg ${mine ? "me" : "tutor"}${att}${m.failed ? " is-unsent" : ""}${face ? " has-face" : ""}">${face}<div class="msg-in">${body}${miss}<small>${esc(who)} · ${time}</small></div></div>`;
 }
 function pfChatPreview(m) {
   if (!m) return "No messages yet";
@@ -373,7 +379,7 @@ async function pfChatReload() {
         twin.sid = r.id;
         return;
       }
-      list.push({ sid: r.id, from, text: r.body, ts, read: true });
+      list.push({ sid: r.id, from, text: r.body, ts, read: true, avatar: r.sender_avatar || "" });
       changed = true;
     });
     list.sort((a, b) => (a.ts || 0) - (b.ts || 0));
@@ -651,7 +657,11 @@ function openChat(bid, side, host) {
       .filter(Boolean)
       .join(" · "),
     status: PF_CHAT.status,
-    avatar: tutorSide ? esc(initials(b.learner || "L")) : tutorAvatar(t, 40),
+    /* Ask 10: the learner's picture if the session row carries one, otherwise
+       the initials it always showed */
+    avatar: tutorSide
+      ? (b.learnerAvatar ? pfFaceHTML(b.learner || "L", b.learnerAvatar, 40) : esc(initials(b.learner || "L")))
+      : tutorAvatar(t, 40),
     report: tutorSide ? "Report learner" : "Report tutor",
     call: typeof pfIsClosed === "function" && pfIsClosed(b) ? "" : call,
     callLabel

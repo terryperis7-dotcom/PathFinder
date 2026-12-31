@@ -298,7 +298,7 @@
               title="Video call"
             >
               <svg><use href="#li-grid" /></svg>
-              <span class="lsn-view-lbl">Video call</span>
+              <span class="lsn-view-lbl">Full Video</span>
             </button>
             <button
               class="lsn-view"
@@ -308,7 +308,7 @@
               title="Board and video"
             >
               <svg><use href="#li-split" /></svg>
-              <span class="lsn-view-lbl">Board + video</span>
+              <span class="lsn-view-lbl">Video + Board</span>
             </button>
             <button
               class="lsn-view"
@@ -318,7 +318,7 @@
               title="Full whiteboard"
             >
               <svg><use href="#li-pen" /></svg>
-              <span class="lsn-view-lbl">Full whiteboard</span>
+              <span class="lsn-view-lbl">Full Board</span>
             </button>
           </div>
           <button
@@ -592,6 +592,10 @@
                   <svg><use href="#li-send" /></svg>
                 </button>
               </div>
+              <div class="lsn-feestrip" id="liveFeeStrip">
+                <span id="liveFeeLabel">Pro-rated fee</span>
+                <b id="liveFee">—</b>
+              </div>
             </div>
             <div class="lsn-pane" id="paneNotes" role="tabpanel">
               <div class="lsn-note" id="liveNoteCard">
@@ -844,6 +848,41 @@
         </p>
 
         <div class="lsn-sheet-acts" id="settleActs"></div>
+      </div>
+    </div>
+
+    <!-- a learner who was not taught can ask for the money back from the room
+         itself: the arithmetic is shown before the question is asked -->
+    <div class="lsn-modal" id="refundModal" hidden>
+      <div class="lsn-sheet is-narrow" role="dialog" aria-modal="true" aria-labelledby="refundTitle">
+        <div class="lsn-sheet-head">
+          <div>
+            <span class="lsn-eyebrow">After the lesson</span>
+            <h2 class="lsn-h2" id="refundTitle">Ask for a refund</h2>
+          </div>
+          <button class="lsn-round" id="refundClose" type="button" aria-label="Close">
+            <svg><use href="#li-x" /></svg>
+          </button>
+        </div>
+        <p class="lsn-sub" id="refundIntro">
+          An admin reads this, asks the tutor, and decides within 3 days. Nothing is deducted from you for asking.
+        </p>
+        <dl class="lsn-lines" id="refundLines"></dl>
+        <label class="lsn-field">
+          <span>What went wrong</span>
+          <textarea
+            class="lsn-textarea"
+            id="refundWhy"
+            rows="3"
+            maxlength="400"
+            placeholder="e.g. the tutor joined 25 minutes late and left early"
+          ></textarea>
+        </label>
+        <p class="lsn-fine" id="refundErr" hidden></p>
+        <div class="lsn-sheet-acts">
+          <button class="lsn-btn is-ghost is-sm" id="refundCancel" type="button">Cancel</button>
+          <button class="lsn-btn is-sm is-danger" id="refundGo" type="button">Send the request</button>
+        </div>
       </div>
     </div>
 

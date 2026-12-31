@@ -248,6 +248,18 @@ function tutorAvatar(t, size = 46) {
   )}" width="${px}" height="${px}" class="av-img" style="${round}" loading="lazy" decoding="async"></span>`;
 }
 
+/* A face for somebody who is not the signed-in person and whose picture came
+   from the database (Ask 10): a learner on a session row, a message's sender,
+   the other side of a conversation. A photo is drawn when the row carries one
+   and it looks like an image; otherwise the initials the caller was already
+   showing are kept — a broken <img> with alt text is worse than a monogram. */
+function pfFaceHTML(name, url, px) {
+  const size = Number(px) || 38;
+  const ok = /^(data:image\/(png|jpeg|jpg|webp);base64,|https:\/\/)/i.test(String(url || ""));
+  if (!ok) return esc(initials(name || "?"));
+  return `<img src="${esc(url)}" alt="${esc(name || "")}" width="${size}" height="${size}" class="av-img" style="width:${size}px;height:${size}px;border-radius:50%;object-fit:cover;display:block" loading="lazy" decoding="async">`;
+}
+
 /* ---------- the picker ---------- */
 function avatarPickerHTML() {
   const pref = avatarPref();
@@ -415,6 +427,12 @@ function openAvatarPicker() {
   });
   $("#avReset").addEventListener("click", () => {
     pfSaveProfile({ avatar: { kind: "initials" } });
+    /* the account's picture goes with it, or the next sign-in brings it back */
+    if (typeof pfAvatarPush === "function") {
+      try {
+        Promise.resolve(pfAvatarPush({ kind: "initials" })).catch(() => {});
+      } catch (e) {}
+    }
     closeModal();
     if (typeof renderShell === "function") renderShell();
     if (typeof renderProfile === "function") renderProfile();
@@ -453,6 +471,15 @@ function openAvatarPicker() {
     if (typeof renderShell === "function") renderShell();
     if (typeof renderProfile === "function") renderProfile();
     if (typeof pfCardRefresh === "function") pfCardRefresh();
+    /* Ask 10: the picture also goes on the account, not only this device, so
+       signing in on another phone shows the same face. Nothing waits on it and
+       nothing claims it worked: a database without the column keeps the
+       on-device copy, which is where it was before. */
+    if (kept && typeof pfAvatarPush === "function") {
+      try {
+        Promise.resolve(pfAvatarPush(next)).catch(() => {});
+      } catch (e) {}
+    }
     if (kept) toast("Picture saved", "i-check");
     else if (res.reason === "picture" || res.reason === "verify")
       toast("This browser will not store a picture that size — your initials were kept", "i-info", true);
