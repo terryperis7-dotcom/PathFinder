@@ -1109,7 +1109,15 @@ const fire = (w, el) => el && el.dispatchEvent(new w.MouseEvent("click", { bubbl
     ["Tue", "Thu"].forEach((d) => bands.forEach((b) => week.push(d + "|" + b)));
     const { w } = await load("student/tutors.html", STUDENT, { bookings: [], msgs: {}, tutTab: "find", tutorSlots: { t1: week } });
     click(w, $("[data-req]", w));
-    const cells = $$("#reqCal .cal-cell.has", w);
+    /* The calendar opens on the current month. On the last day of a month whose
+       only open weekday is today, one month is not enough to show "the other
+       open day" this block goes on to pick — so turn the page first. That is
+       the calendar working as designed, not a failure. */
+    let cells = $$("#reqCal .cal-cell.has", w);
+    for (let i = 0; i < 3 && cells.length < 2; i++) {
+      click(w, $("#reqCal [data-cal-move='1']", w));
+      cells = $$("#reqCal .cal-cell.has", w);
+    }
     check("calendar: a published week lights the days it covers", cells.length >= 2, String(cells.length));
     check("calendar: days with nothing on them cannot be picked", $$("#reqCal .cal-cell:not(.has):not(.pad)", w).every((c) => c.disabled));
     const firstLabel = $$("#reqSlots [data-slot]", w).map(txt).join("|");

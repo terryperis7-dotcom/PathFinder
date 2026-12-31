@@ -491,7 +491,14 @@ function pfCalWire(root) {
       const n = Number(step.dataset.calStep) || 1;
       const d = new Date(PF_CAL.cursor || Date.now());
       if (PF_CAL.view === "week") d.setDate(d.getDate() + 7 * n);
-      else d.setMonth(d.getMonth() + n);
+      else {
+        /* step from the first of the month: setMonth on the 31st rolls a short
+           month over (Dec 31 → "Nov 31" → Dec 1), so the back arrow did
+           nothing on the last day of any month longer than the one before it */
+        const first = pfCalMonthStart(d);
+        first.setMonth(first.getMonth() + n);
+        d.setTime(first.getTime());
+      }
       PF_CAL.cursor = PF_CAL.view === "week" ? d : pfCalMonthStart(d);
       pfCalendarRender(root);
       return;

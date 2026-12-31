@@ -13,3 +13,4 @@ c5e9e5401f5b713811f6bf61e176f3aac423b7ae 84b5cf9422b374c64b9030829e94a87e05c879b
 1e130da3476e94573cc59e7d14d975e56e2079e4 1e130da3476e94573cc59e7d14d975e56e2079e4 git stash <git@stash> 1798718378 +0000	reset: moving to HEAD
 1e130da3476e94573cc59e7d14d975e56e2079e4 c4e3301e8c2b91b140e9d8c7ffcff568987b9a92 PathFinder <dev@pathfinder.ke> 1798718508 +0000	commit: ui section 4: the public header fits a 360 px phone, and the signed-in bar breathes
 c4e3301e8c2b91b140e9d8c7ffcff568987b9a92 2cdae408aa5b34d99cf72e1e07693b8e60f7c276 PathFinder <dev@pathfinder.ke> 1798718688 +0000	commit: H3: one canonical host, and every reference to it absolute
+2cdae408aa5b34d99cf72e1e07693b8e60f7c276 c3ddbb375ccc7719b6e32c6fc645e15a86801fe4 PathFinder <dev@pathfinder.ke> 1798724949 +0000	commit: tests: the four red checks were three stale assertions and one real bug

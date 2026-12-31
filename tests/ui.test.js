@@ -593,19 +593,38 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     const body = w.document.body.textContent;
     check("checkout: it renders", /Safeguarded checkout/.test(body));
     check("checkout: a tutor is picked for you", Boolean($("#coTutor", w).value), $("#coTutor", w).value);
+    /* v46 turned the flat slot list into a day-then-time calendar: the days are
+       in #coCal and #coSlots holds the times on the picked day, so a count of 2
+       in #coSlots is no longer what "the tutor's own grid" looks like. What it
+       looks like: the grid's weekdays are open in the calendar, and the picked
+       day offers a band that is one of the tutor's own. */
     check(
-      "checkout: slots come from the tutor's own grid",
-      $$("#coSlots [data-slot]", w).length >= 2,
-      String($$("#coSlots [data-slot]", w).length)
+      "checkout: the calendar opens the tutor's own weekdays",
+      $$("#coCal [data-cal-day]:not([disabled])", w).length >= 2,
+      String($$("#coCal [data-cal-day]:not([disabled])", w).length)
+    );
+    check(
+      "checkout: the picked day offers one of the tutor's own bands",
+      $$("#coSlots [data-slot]", w).length >= 1 && /(4:00–6:00 PM|9:00–11:00 AM)/.test($("#coSlots", w).textContent),
+      $("#coSlots", w).textContent.replace(/\s+/g, " ").trim().slice(0, 80)
     );
     check(
       "checkout: the total is the published rate",
       /KES 500/.test($("#coSum", w).textContent),
       $("#coSum", w).textContent.slice(0, 80)
     );
+    /* Section 1 (All-25) retired the "No payment taken" chip: it read as "no
+       money ever moves", when the fee is paid by M-Pesa once the tutor
+       confirms. The promise kept is the narrower, true one — nothing is charged
+       on this page — stated next to the payment that does happen. */
     check(
-      "checkout: it says plainly that nothing is charged",
-      /Quoted, not charged/.test($("#coSum", w).textContent) && /No payment taken/.test(body)
+      "checkout: it says plainly that nothing is charged on this page",
+      /Quoted, not charged/.test($("#coSum", w).textContent) && /nothing is charged here/.test(body),
+      $("#coSum", w).textContent.replace(/\s+/g, " ").trim().slice(0, 100)
+    );
+    check(
+      "checkout: and says when the fee is paid",
+      /Fee by M-Pesa after the tutor confirms/.test(body) && !/No payment taken/.test(body)
     );
     check("checkout: send is locked until the guardian box is ticked", $("#coSend", w).disabled === true);
     click(w, $("#coGuardian", w));
