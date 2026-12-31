@@ -86,10 +86,7 @@ function uiLobby(brief) {
     [b.slot_label, b.mode_label, who ? (isTutor ? "Learner: " + who : "Tutor: " + who) : ""].filter(Boolean).join(" · ")
   );
   uiAgenda(b.subject);
-  const room = Number(b.in_room || 0);
-  const total = Number(b.people_total || 2);
-  setText("#roomCountText", (room || 0) + " of " + total + " in the room");
-  setText("#lobbyRoomCount", (room || 0) + " of " + total + " in the room");
+  uiLobbyCount(UI.lobbyPeople || Number(b.in_room || 0));
   setText("#lobbyRole", isTutor ? "You are the tutor" : "You are the learner");
   if (b.group) setText("#lobbyEyebrow", "Group lesson" + (isTutor ? "" : " with " + (b.tutor_name || "a tutor")));
   const nameInput = document.getElementById("joinName");
@@ -101,9 +98,26 @@ function uiLobby(brief) {
       : "Joining turns your camera and microphone on. You can switch either off at any time."
   );
   setLeaveLabel(isTutor);
-  toggle("#clearBoard", isTutor);
-  if (!isTutor)
-    document.getElementById("clearBoard") && document.getElementById("clearBoard").setAttribute("hidden", "hidden");
+}
+
+/* "0 of 2 in the room". It used to be painted once, from a field the database
+   never sends, so it said 0 with the other person sitting there waiting. It is
+   now whatever presence says at this second: a list of people, or a number before
+   the channel has answered. */
+function uiLobbyCount(who) {
+  const people = Array.isArray(who) ? who : null;
+  if (people) UI.lobbyPeople = people;
+  const b = (typeof LSN !== "undefined" && LSN.brief) || {};
+  const seats = Number(b.people_total || b.seats_total || 2) || 2;
+  const n = people ? people.length : Number(who) || 0;
+  const line = n + " of " + Math.max(seats, n) + " in the room";
+  setText("#roomCountText", line);
+  setText("#lobbyRoomCount", line);
+  const pill = document.getElementById("lobbyRoomCount");
+  if (pill) {
+    pill.dataset.count = String(n);
+    pill.title = people && n ? people.map((p) => p.name).join(", ") + (n === 1 ? " is" : " are") + " in the room" : "";
+  }
 }
 
 function uiChecks(result) {
@@ -154,7 +168,7 @@ function uiLobbyCamOff(off) {
 /* The leave button says what it does, and says it shorter on a phone. */
 function setLeaveLabel(isTutor) {
   setText("#leaveLabel", isTutor ? "End lesson" : "Leave");
-  setText("#leaveLabelShort", isTutor ? "End" : "Leave");
+  setText("#leaveLabelShort", "End");
 }
 
 /* ---------- the room ---------- */
@@ -173,56 +187,77 @@ function uiLive(brief) {
   );
   setText("#mainVideoName", isTutor ? b.learner_name || "Learner" : b.tutor_name || "Tutor");
   setLeaveLabel(isTutor);
-  toggle("#clearBoard", isTutor);
-  toggle("#litePill", Boolean(LSN.lite));
 }
 
-/* Remote cameras: the first one is the big video, the rest are tiles, and your
-   own camera is a small tile so you can see what everyone else sees. */
+/* Remote cameras: the first one is the big picture, the rest are tiles, and your
+   own camera is the small one in the corner so you can see what they see.
+
+   A picture is always one of three things: a camera, a still (the sample lesson),
+   or the person's initials. "Camera off" is something said under a name, not a
+   name — the big box used to be titled with it. */
+function uiStill(which) {
+  const st = typeof LSN !== "undefined" && LSN.brief && LSN.brief.stills;
+  return (st && st[which]) || "";
+}
+function uiPicture(box, opt) {
+  const video = box.querySelector("video");
+  const img = box.querySelector("img");
+  const off = box.querySelector(".fc-off, .fc-tile-off");
+  let live = false;
+  if (opt.track && video) {
+    try {
+      opt.track.play(video);
+      live = true;
+    } catch (e) {}
+  }
+  if (video) video.style.visibility = live ? "visible" : "hidden";
+  const still = !live && opt.still ? opt.still : "";
+  if (img) {
+    if (still && img.getAttribute("src") !== still) img.setAttribute("src", still);
+    img.hidden = !still;
+  }
+  if (off) {
+    off.hidden = live || Boolean(still);
+    const text = off.querySelector("span") || off;
+    setText(text, initials(opt.name));
+  }
+  box.classList.toggle("is-camoff", !live && !still);
+  return live || Boolean(still);
+}
+
 function uiVideo(list) {
   const remotes = Array.isArray(list) ? list : [];
-  const mainBox = document.getElementById("mainVideo");
+  const mainEl = document.getElementById("mainVideoBox");
   const tileBox = document.getElementById("tileBox");
-  if (!mainBox || !tileBox) return;
+  if (!mainEl || !tileBox) return;
 
+  const me = (LSN.brief && LSN.brief.my_name) || "You";
+  const myCam = Media.cam && LSN.camOn ? Media.cam : null;
   const main = remotes[0] || null;
-  if (main && main.user && main.user.videoTrack) {
-    try {
-      main.user.videoTrack.play(mainBox);
-    } catch (e) {}
-    setText("#mainVideoName", mediaRemoteName(main.uid) || callOtherName());
-    mainBox.style.visibility = "visible";
+  /* somebody else is here: with a camera, in the sample, or simply present */
+  const others = (LSN.people || []).filter((p) => String(p.id) !== String((LSN.brief && LSN.brief.my_id) || ""));
+  const together = Boolean(main || uiStill("main") || others.length);
+  UI.alone = !together;
+  if (together) {
+    const name = (main && mediaRemoteName(main.uid)) || (others[0] && others[0].name) || callOtherName();
+    uiPicture(mainEl, { track: main && main.user && main.user.videoTrack, still: uiStill("main"), name: name });
+    setText("#mainVideoName", name);
   } else {
-    /* nobody else has a camera on: show your own, so the space is not blank */
-    if (Media.cam && LSN.camOn) {
-      try {
-        Media.cam.play(mainBox);
-      } catch (e) {}
-      setText("#mainVideoName", callSelfLabel());
-      mainBox.style.visibility = "visible";
-    } else {
-      mainBox.style.visibility = "hidden";
-      setText("#mainVideoName", "Camera off");
-    }
+    /* nobody else yet: the big picture is you, so the space is not blank */
+    uiPicture(mainEl, { track: myCam, still: LSN.camOn ? uiStill("self") : "", name: me });
+    setText("#mainVideoName", callSelfLabel());
   }
 
-  /* Nobody else has joined yet *and* your own camera is off: then the stage
-     would be an empty card, and the waiting card is the honest thing to put in
-     it. With your camera on you are looking at yourself, and that is enough. */
+  /* Nobody else has joined yet *and* your own camera is off: the waiting card is
+     the honest thing to put there. With your camera on you are looking at
+     yourself, and that is enough. */
   const waiting = document.getElementById("waiting");
-  if (waiting) {
-    const alone = remotes.length === 0;
-    const dark = !(typeof LSN !== "undefined" && LSN.camOn && Media.cam);
-    waiting.hidden = !(alone && dark && typeof LSN !== "undefined" && LSN.joined);
-  }
+  if (waiting) waiting.hidden = !(!together && !myCam && LSN.joined);
 
   const wanted = [];
   remotes.slice(1).forEach((r) => wanted.push({ key: "u" + r.uid, user: r.user, name: mediaRemoteName(r.uid) }));
-  /* nobody else on screen: the big video is you, and a second view of you would
-     be noise. Somebody else on screen: you get the small corner view. */
-  if (remotes.length) {
-    wanted.push({ key: "self", user: null, name: (LSN.brief && LSN.brief.my_name) || "You", self: true });
-  }
+  /* alone, the big picture is already you and a second one would be noise */
+  if (together) wanted.push({ key: "self", user: null, name: me, self: true });
 
   const keep = {};
   wanted.forEach((item) => {
@@ -230,33 +265,17 @@ function uiVideo(list) {
     if (!el) {
       el = document.createElement("div");
       el.className = "lsn-tile";
-      const video = document.createElement("video");
-      video.autoplay = true;
-      video.playsInline = true;
-      video.muted = Boolean(item.self);
-      const label = document.createElement("span");
-      label.className = "lsn-video-name";
-      el.appendChild(video);
-      el.appendChild(label);
+      el.innerHTML =
+        '<video autoplay playsinline></video><img alt="" hidden /><div class="fc-tile-off" hidden></div><span class="lsn-video-name"></span>';
     }
     el.querySelector("video").muted = Boolean(item.self);
-    setText(el.querySelector(".lsn-video-name"), item.name || "");
+    setText(el.querySelector(".lsn-video-name"), item.self && item.name !== "You" ? item.name.split(" ")[0] + " (You)" : item.name || "");
     keep[item.key] = el;
-    if (item.self) {
-      if (Media.cam && LSN.camOn) {
-        try {
-          Media.cam.play(el.querySelector("video"));
-        } catch (e) {}
-        el.style.display = "";
-      } else {
-        el.style.display = "none";
-      }
-    } else if (item.user && item.user.videoTrack) {
-      try {
-        item.user.videoTrack.play(el.querySelector("video"));
-      } catch (e) {}
-      el.style.display = "";
-    }
+    uiPicture(el, {
+      track: item.self ? myCam : item.user && item.user.videoTrack,
+      still: item.self && LSN.camOn ? uiStill("self") : "",
+      name: item.name
+    });
     el.dataset.key = item.key;
     el.classList.toggle("is-draggable", Boolean(item.self));
     if (!el.parentNode) tileBox.appendChild(el);
@@ -316,18 +335,34 @@ function uiChatAdd(message) {
   const row = document.createElement("div");
   row.className = "lsn-msg" + (mine ? " is-mine" : "");
   row.dataset.id = String(message.id);
+  /* "Mr. David Ochieng · 14:18" — the name, the minute, then the words */
+  const said = message.at || message.created_at || Date.now();
+  const when = new Date(typeof said === "number" ? said : Date.parse(said) || Date.now());
+  const clock = message.clock || String(when.getHours()).padStart(2, "0") + ":" + String(when.getMinutes()).padStart(2, "0");
+  const name = String(message.name || "Someone");
   row.innerHTML =
-    '<div class="lsn-avatar">' +
-    esc(initials(message.name)) +
-    '</div><div class="lsn-msg-main"><b>' +
-    esc(message.name || "Someone") +
+    '<div class="lsn-msg-main"><b>' +
+    esc(mine && name !== "You" ? name.split(" ")[0] + " (You)" : name) +
+    " · " +
+    esc(clock) +
     "</b><p>" +
     esc(message.body || "") +
     "</p></div>";
   list.appendChild(row);
-  const pane = document.getElementById("paneChat");
-  if (pane) pane.scrollTop = pane.scrollHeight;
+  list.scrollTop = list.scrollHeight;
+  uiUnread(!mine);
   return true;
+}
+
+/* the amber dot on the chat button: something was said while the panel was shut */
+function uiUnread(arrived) {
+  const dot = document.getElementById("chatUnread");
+  const live = document.getElementById("liveScreen");
+  if (!dot || !live) return;
+  const pane = document.getElementById("paneChat");
+  const reading = live.classList.contains("is-panel") && pane && pane.classList.contains("is-on");
+  if (reading) dot.hidden = true;
+  else if (arrived) dot.hidden = false;
 }
 
 function uiChatLoad(messages) {
@@ -338,8 +373,7 @@ function uiChatLoad(messages) {
   if (!(messages || []).length && list) {
     list.innerHTML = '<p class="lsn-sub" style="padding: 6px 2px">No messages yet. Say hello.</p>';
   }
-  const pane = document.getElementById("paneChat");
-  if (pane) pane.scrollTop = pane.scrollHeight;
+  if (list) list.scrollTop = list.scrollHeight;
 }
 
 /* ---------- people ---------- */
@@ -351,10 +385,9 @@ function uiPeople(people) {
   const seats = Number((LSN.brief && (LSN.brief.people_total || LSN.brief.seats_total)) || 2) || 2;
   /* Call-8: the people stream lists the *others*; count yourself once joined. */
   const count = Math.max(rows.length, typeof LSN !== "undefined" && LSN.joined ? 1 : 0);
-  setText("#roomCountText", count + " of " + Math.max(seats, count) + " in the room");
+  uiLobbyCount(count);
   /* the header pill and the phone People tab say the same thing in fewer words */
   setText("#peoplePillText", count + " of " + Math.max(seats, count));
-  setText("#mPeopleCount", count + " of " + Math.max(seats, count));
   if (!list) return;
   if (!rows.length) {
     list.innerHTML = '<li><span class="lsn-sub">Nobody else is here yet.</span></li>';
@@ -443,7 +476,8 @@ function uiMic(on) {
     if (label) label.textContent = on ? "Mute" : "Unmute";
     const short = mic.querySelector(".lbl-s");
     if (short) short.textContent = on ? "Mute" : "Unmute";
-    if (icon) icon.setAttribute("href", on ? "#li-mic" : "#li-mic-off");
+    if (icon) icon.setAttribute("href", on ? "#ms-mic" : "#ms-micoff");
+    mic.setAttribute("aria-label", on ? "Mute" : "Unmute");
   }
   const self = document.getElementById("selfMicBtn");
   if (self) {
@@ -464,7 +498,7 @@ function uiCam(on) {
     cam.classList.toggle("is-off", !on);
     cam.setAttribute("aria-pressed", String(Boolean(on)));
     const icon = cam.querySelector("use");
-    if (icon) icon.setAttribute("href", on ? "#li-cam" : "#li-cam-off");
+    if (icon) icon.setAttribute("href", on ? "#ms-cam" : "#ms-camoff");
   }
   const self = document.getElementById("selfCamBtn");
   if (self) {
@@ -489,7 +523,10 @@ function uiHand(on) {
     if (label) label.textContent = on ? "Lower hand" : "Raise hand";
     const short = btn.querySelector(".lbl-s");
     if (short) short.textContent = on ? "Lower" : "Hand";
+    btn.setAttribute("aria-label", on ? "Lower hand" : "Raise hand");
   }
+  const more = document.querySelector("#moreHand b");
+  if (more) more.textContent = on ? "Lower your hand" : "Raise your hand";
   toggle("#handNote", Boolean(on));
 }
 
@@ -534,12 +571,12 @@ function uiNet(state) {
   /* Two facts in one glance: what the phone says the link is, and what the room
      is doing with it. Either half can be missing and the pill still reads. */
   const map = {
-    CONNECTED: ["Clear", ""],
+    CONNECTED: ["HD", ""],
     CONNECTING: ["Connecting", ""],
     RECONNECTING: ["Weak signal", "warn"],
     DISCONNECTED: ["Offline", "bad"],
     DISCONNECTING: ["Leaving", "warn"],
-    SUBSCRIBED: ["Clear", ""],
+    SUBSCRIBED: ["HD", ""],
     CHANNEL_ERROR: ["Weak signal", "warn"],
     TIMED_OUT: ["Weak signal", "warn"],
     CLOSED: ["Offline", "bad"]
@@ -547,33 +584,33 @@ function uiNet(state) {
   const hit = map[String(state || "").toUpperCase()] || ["Connecting", ""];
   const conn = uiConnection();
   const tone = hit[1] === "bad" || conn.tone === "bad" ? "bad" : hit[1] === "warn" || conn.tone === "warn" ? "warn" : "";
-  const words = conn.offline
-    ? "Offline"
-    : (conn.label ? conn.label + " · " : "") + hit[0];
+  const lite = typeof LSN !== "undefined" && LSN.lite;
+  /* "4G · HD", or "3G Lite" once the data switch is on — a phone has room for
+     the first word only */
+  const words = conn.offline ? "Offline" : lite && hit[0] === "HD" ? "3G Lite" : (conn.label ? conn.label + " · " : "") + hit[0];
   if (text) text.textContent = words;
+  setText("#netPillShort", conn.offline ? "Offline" : lite ? "3G Lite" : tone && hit[0] !== "HD" ? "Weak" : conn.label || "Online");
   if (pill) {
     pill.classList.toggle("is-warn", tone === "warn");
     pill.classList.toggle("is-bad", tone === "bad");
     pill.dataset.net = conn.type || "unknown";
-    const lite = typeof LSN !== "undefined" && LSN.lite;
     pill.title = conn.slow
       ? conn.label + " connection — 3G Lite is " + (lite ? "on (240p)" : "off; turn it on to use about a third of the data")
-      : "Connection detail";
+      : "Connection and room options";
   }
   /* the suggestion, not a decision: on a slow link, say so once and offer it */
   if (conn.slow && typeof lessonSetLite === "function" && typeof LSN !== "undefined" && !LSN.lite && !UI.liteNudged) {
     UI.liteNudged = true;
     if (typeof say === "function") say("This looks like a " + (conn.label || "slow") + " connection — 3G Lite is on the right if the video stutters");
   }
-  /* the same words, small, on the video itself */
-  const q = document.getElementById("ovQuality");
-  if (q) {
-    q.dataset.q = tone || "ok";
-    const label = q.querySelector("i");
-    q.textContent = "";
-    if (label) q.appendChild(label);
-    q.appendChild(document.createTextNode(" " + words));
-  }
+  const line = document.getElementById("roomMoreLine");
+  if (line)
+    line.textContent =
+      (/CONNECTED|SUBSCRIBED/.test(String(state || "").toUpperCase())
+        ? "The room is connected"
+        : "The room is not fully connected yet") +
+      (conn.label ? " on " + conn.label : "") +
+      ". Sound goes first: if the picture stutters, your voice still gets through.";
 }
 
 /* Watch the phone's own report: a link that drops from 4G to 3G changes the
@@ -614,48 +651,71 @@ function uiNet(state) {
 
 /* ---------- tabs ---------- */
 function uiPane(which) {
-  const panes = { chat: "paneChat", notes: "paneNotes", people: "panePeople" };
-  Object.keys(panes).forEach((key) => {
-    const el = document.getElementById(panes[key]);
-    if (el) el.classList.toggle("is-on", key === which);
+  const panes = { agenda: "paneAgenda", notes: "paneNotes", chat: "paneChat" };
+  const tabs = { agenda: "tabAgenda", notes: "tabNotes", chat: "tabChat" };
+  /* "people" is who is in the room, and that list sits under the agenda */
+  const key = which === "people" ? "agenda" : panes[which] ? which : "chat";
+  Object.keys(panes).forEach((k) => {
+    const el = document.getElementById(panes[k]);
+    if (el) el.classList.toggle("is-on", k === key);
+    const btn = document.getElementById(tabs[k]);
+    if (btn) {
+      btn.classList.toggle("is-on", k === key);
+      btn.setAttribute("aria-selected", String(k === key));
+    }
   });
-  const compose = document.getElementById("chatCompose");
-  if (compose) compose.style.display = which === "chat" ? "" : "none";
-  /* Call-15: the notes pane is where you write, so the box is there when the
-     pane opens — no hunting for an Edit button first. */
-  if (which === "notes") {
-    const notes = document.getElementById("paneNotes");
-    if (notes) notes.classList.add("is-editing");
-  }
-  [
-    ["#tabChat", "chat"],
-    ["#tabNotes", "notes"],
-    ["#tabPeople", "people"]
-  ].forEach(([sel, key]) => {
-    const btn = document.querySelector(sel);
-    if (!btn) return;
-    btn.classList.toggle("is-on", key === which);
-    btn.setAttribute("aria-selected", String(key === which));
-  });
+  uiUnread(false);
 }
 
-function uiMobileView(which) {
-  const live = document.getElementById("liveScreen");
-  if (!live) return;
-  ["board", "chat", "notes", "people"].forEach((key) => live.classList.toggle("is-" + key, key === which));
-  [
-    ["#mTabBoard", "board"],
-    ["#mTabChat", "chat"],
-    ["#mTabNotes", "notes"],
-    ["#mTabPeople", "people"]
-  ].forEach(([sel, key]) => {
-    const btn = document.querySelector(sel);
-    if (btn) btn.classList.toggle("is-on", key === which);
+/* ---------- the agenda in the room ----------
+   Four things to get through, ticked off together. The ticks belong to the
+   lesson, so they are kept with it and said to the other side. */
+const ROOM_AGENDA = [
+  "Review mistakes from last mock",
+  "Solve 2 past-paper questions together",
+  "Check exam technique & common traps",
+  "Set homework target for next week"
+];
+function uiAgendaKey() {
+  return "pf-lesson-agenda-" + ((typeof LSN !== "undefined" && LSN.bookingId) || "0");
+}
+function uiAgendaDone() {
+  const v = readJSON(uiAgendaKey());
+  return Array.isArray(v) ? v : [];
+}
+function uiRoomAgenda() {
+  const list = document.getElementById("liveAgenda");
+  if (!list) return;
+  const done = uiAgendaDone();
+  list.innerHTML = ROOM_AGENDA.map(
+    (t, i) =>
+      '<li><button type="button" data-agenda="' +
+      i +
+      '" aria-pressed="' +
+      String(done.indexOf(i) >= 0) +
+      '"><svg><use href="#ms-check" /></svg><span>' +
+      esc(t) +
+      "</span></button></li>"
+  ).join("");
+  if (list.dataset.wired === "1") return;
+  list.dataset.wired = "1";
+  list.addEventListener("click", (ev) => {
+    const btn = ev.target.closest && ev.target.closest("[data-agenda]");
+    if (!btn) return;
+    const i = Number(btn.dataset.agenda);
+    const on = btn.getAttribute("aria-pressed") !== "true";
+    uiAgendaTick(i, on);
+    roomSend({ t: "agenda", i: i, done: on });
   });
-  if (which === "chat") uiPane("chat");
-  if (which === "notes") uiPane("notes");
-  if (which === "people") uiPane("people");
-  if (which === "board") setTimeout(boardResize, 30);
+}
+function uiAgendaTick(i, on) {
+  const next = uiAgendaDone().filter((x) => x !== i);
+  if (on) next.push(i);
+  try {
+    localStorage.setItem(uiAgendaKey(), JSON.stringify(next));
+  } catch (e) {}
+  const btn = document.querySelector('#liveAgenda [data-agenda="' + i + '"]');
+  if (btn) btn.setAttribute("aria-pressed", String(on));
 }
 
 /* ---------- clock ---------- */

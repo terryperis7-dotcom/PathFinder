@@ -542,10 +542,12 @@ function sessCardHTML(b) {
     ? `<a class="btn btn-ghost btn-sm" href="${thread}">${ic("i-chat", "sm")} Conversation</a>`
     : st === "ended"
       ? pfIsPaid(b)
-        ? `<button class="btn btn-ghost btn-sm" type="button" data-receipt="${b.id}">${ic(
-            "i-file",
-            "sm"
-          )} Open the receipt</button>`
+        ? typeof pfHasReceipt === "function" && !pfHasReceipt(b)
+          ? ""
+          : `<button class="btn btn-ghost btn-sm" type="button" data-receipt="${b.id}">${ic(
+              "i-file",
+              "sm"
+            )} Open the receipt</button>`
         : `<a class="btn btn-lime btn-sm" href="${call}">${ic("i-coins", "sm")} Agree the fee</a>`
       : st === "running" || st === "overtime"
         ? `<a class="btn btn-dark btn-sm" href="${call}">${ic("i-video", "sm")} Return to the call</a>`

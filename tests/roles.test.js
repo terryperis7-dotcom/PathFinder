@@ -321,7 +321,29 @@ const fire = (w, el) => el && el.dispatchEvent(new w.MouseEvent("click", { bubbl
   /* ================= TUTOR ================= */
   {
     const { w } = await load("tutor/sessions.html", TUTOR, SEED);
-    check("tutor: session log has its own page", !!$("#tsBox", w));
+    check("tutor: the session log is gone; the page is Sessions & calls", !$("#tsBox", w) && /Sessions & calls/.test(txt($("#sessionsBox", w))));
+    check("tutor: nothing in the app still points at a session log", !/Session log/i.test(txt($("#appShell", w))));
+    check(
+      "tutor: there is no way to edit a fee, on the page or behind it",
+      !$("[data-feefor]", w) && w.eval("typeof openSessionFee") === "undefined"
+    );
+    /* the other way to change a fee: raise the published rate after somebody booked */
+    w.eval("window.__booked = { id: 9, tutorId: 't1', status: 'Confirmed', minutes: 60, rateKes: 500 }; pfSetRate('t1', 2000);");
+    check("tutor: raising the published rate leaves an agreed session at its price", w.eval("pfSessFee(window.__booked)") === 500, String(w.eval("pfSessFee(window.__booked)")));
+    check("tutor: and prices the next one", w.eval("pfSessFee({ id: 10, tutorId: 't1', status: 'Confirmed', minutes: 60 })") === 2000);
+    w.eval("pfSetRate('t1', 500)");
+    check(
+      "tutor: the price is stamped when the learner asks",
+      /rateKes: Number\(t\.rate\)/.test(fs.readFileSync(path.join(ROOT, "assets/js/shell.js"), "utf8"))
+    );
+    check(
+      "tutor: a fee typed in by an older build is dropped, and the rate decides again",
+      (() => {
+        const rate = w.eval("pfSessFee({ id: 1, tutorId: 't1', status: 'Confirmed', minutes: 30, sessionFee: 9000 })");
+        return rate === 250;
+      })(),
+      String(w.eval("pfSessFee({ id: 1, tutorId: 't1', status: 'Confirmed', minutes: 30, sessionFee: 9000 })"))
+    );
     /* a session is a video call: the ledger says where to go, it never ends one */
     check(
       "tutor: the ledger cannot end a session",
@@ -329,20 +351,27 @@ const fire = (w, el) => el && el.dispatchEvent(new w.MouseEvent("click", { bubbl
       String($$("[data-complete]", w).length)
     );
     check("tutor: no list page starts a clock", !$("[data-sess-start]", w) && !$("[data-sess-finish]", w));
-    const door = $('[href*="lesson/index.html"]', w);
-    check("tutor: the confirmed row opens the call", !!door, door ? door.getAttribute("href") : "no link");
+    /* agreed but unpaid: the room opens when the learner has paid, and says so */
+    check(
+      "tutor: an unpaid session says what opens the room",
+      /the room opens when the learner has paid/.test(txt($("#sessionsBox", w))),
+      txt($("#sessionsBox", w)).slice(0, 160)
+    );
+    const paidSeed = Object.assign({}, SEED, { bookings: SEED.bookings.map((b) => (b.id === 102 ? Object.assign({}, b, { prepaid: true, paidAt: Date.now() }) : b)) });
+    const paidPage = await load("tutor/sessions.html", TUTOR, paidSeed);
+    const door = $('[href*="lesson/index.html"]', paidPage.w);
+    check("tutor: once it is paid the card opens the call", !!door, door ? door.getAttribute("href") : "no link");
     check(
       "tutor: the door is the same word the learner reads",
-      /Join the call|Return to the call|Agree the fee/.test(txt($("#tsBox", w))),
-      txt($("#tsBox", w)).slice(0, 120)
+      /Join the call|Return to the call|Agree the fee/.test(txt($("#sessionsBox", paidPage.w))),
+      txt($("#sessionsBox", paidPage.w)).slice(0, 120)
     );
-    check("tutor: ledger export offered", !!$("#tsExport", w));
     const bk = st(w).bookings.find((b) => b.id === 102);
     check("tutor: a confirmed session is still confirmed until the call runs", bk.status === "Confirmed", bk.status);
     check(
-      "tutor: earnings total reflects the ledger, not a guess",
-      /KES 500/.test(txt($("#tsBox", w))),
-      txt($("#tsBox", w)).slice(0, 80)
+      "tutor: the price on a session is the published rate",
+      /KES 500\/hr/.test(txt($("#sessionsBox", w))),
+      txt($("#sessionsBox", w)).slice(0, 80)
     );
   }
 
@@ -700,7 +729,7 @@ const fire = (w, el) => el && el.dispatchEvent(new w.MouseEvent("click", { bubbl
 
   {
     /* ---- a live tutor with a row: their real numbers, nothing else ---- */
-    const { w } = await load("tutor/dashboard.html", LIVE_TUT, ONB, (win) => {
+    const { w } = await load("tutor/details.html", LIVE_TUT, ONB, (win) => {
       win.fetch = (u) =>
         Promise.resolve({
           ok: true,
@@ -709,7 +738,7 @@ const fire = (w, el) => el && el.dispatchEvent(new w.MouseEvent("click", { bubbl
         });
     });
     const box = txt($("#tsBox", w));
-    check("live tutor: the dashboard shows the rate from the database", /800/.test(box), box.slice(0, 160));
+    check("live tutor: My details shows the rate from the database", ($("#meRate", w) || {}).value === "800", ($("#meRate", w) || {}).value);
     check("live tutor: it does not show the old invented 450", !/KES 450/.test(box), box.slice(0, 200));
     check("live tutor: the record in memory is the row", w.eval("PF_LIVE_SELF_TUTOR && PF_LIVE_SELF_TUTOR.id") === TROW.id);
     check(
@@ -931,14 +960,17 @@ const fire = (w, el) => el && el.dispatchEvent(new w.MouseEvent("click", { bubbl
   /* ---------- v42: the tutor card, and texting a tutor ---------- */
   {
     const { w } = await load("student/tutors.html", STUDENT, Object.assign({}, SEED, { tutTab: "find" }));
-    const av = $(".card .avatar", w);
-    const img = av && av.querySelector("img");
-    check(
-      "card: a tutor card carries a picture, not a grey monogram",
-      !!img && /assets\/avatars\/a\d+\.jpg/.test(img.getAttribute("src")),
-      av ? av.innerHTML.slice(0, 90) : "no avatar"
-    );
-    check("card: the picture is described for a screen reader", !!img && img.getAttribute("alt") === "Brian Otieno");
+    const first = $(".px-tutor", w);
+    const tile = first && first.querySelector(".px-tile");
+    check("card: finished checks and the best rating come first", /Brian Otieno/.test(txt(first)), txt(first).slice(0, 40));
+    check("card: the tile carries the tutor's initials in their own colours", /BO/.test(txt(tile)) && /linear-gradient/.test(tile.getAttribute("style")));
+    check("card: and says how many of the four checks are recorded", /Verified 4\/4/.test(txt(first)) && /3\/4 checks/.test(txt($("#tutorList", w))));
+    check("card: a tutor who uploaded a photo is shown with it", /<img src="data:image/.test(w.eval("pfTutorTile({name:'A B',avatarUrl:'data:image/png;base64,AAAA'})")));
+    click(w, $("#tutReport", w));
+    check("card: any tutor on the page can be reported", Boolean($("#repWho", w)) && $("#repWho", w).options.length === 8);
+    click(w, $("#repNext", w));
+    check("card: and it opens the ordinary report form", /Report Brian Otieno/.test(txt($("#modalBox", w))), txt($("#modalBox", w)).slice(0, 80));
+    check("card: it never promises to be paid after the lesson", !/Pay after lesson/i.test(txt($("#tutorList", w))));
 
     /* a learner who already has a session with this tutor taps Message: the
        conversation opens, not a form */

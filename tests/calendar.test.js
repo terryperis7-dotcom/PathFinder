@@ -239,7 +239,7 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     const paid = booking({ status: "Confirmed", slot: "Wed · 4:00–6:00 PM" });
     const { w, errs } = await load("student/sessions.html", STUDENT, {
       bookings: [paid],
-      payments: [{ id: "pay-1", bookingId: paid.id, amount: 500, status: "success", mode: "demo", receipt: "DEMO42", ts: NOW }]
+      payments: [{ id: "pay-1", bookingId: paid.id, amount: 500, status: "success", mode: "mpesa", receipt: "QKB4XY12ZT", ts: NOW }]
     });
     PF_CAL_RESET(w);
     check("the fee opens at 15%", w.eval("pfRefundFeePct()") === 15, String(w.eval("pfRefundFeePct()")));
@@ -319,7 +319,7 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     });
     const { w, errs } = await load("admin/payments.html", ADMIN, {
       bookings: [cancelled, other],
-      payments: [{ id: "p1", bookingId: cancelled.id, amount: 500, status: "success", mode: "demo", receipt: "DEMO1", ts: NOW, learner: "Wanjiku Muthoni", subject: "Chemistry", tutor: "Brian Otieno" }]
+      payments: [{ id: "p1", bookingId: cancelled.id, amount: 500, status: "success", mode: "mpesa", receipt: "QKB4XY12ZT", ts: NOW, learner: "Wanjiku Muthoni", subject: "Chemistry", tutor: "Brian Otieno" }]
     });
     const panel = w.document.getElementById("adRefunds");
     check("the console has a refunds panel", !!panel, "missing");

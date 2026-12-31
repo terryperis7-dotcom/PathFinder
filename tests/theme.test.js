@@ -150,9 +150,10 @@ const sw = read(path.join(ROOT, "sw.js"));
   const shared = [...lessonTokens].filter((t) => !t.startsWith("--lsn-"));
   check("room: no lesson token shares a name with the site palette", shared.length === 0, shared.join(", "));
   check("room: so a dark site cannot repaint the video", !/--ink:/.test(lesson));
+  const call = read(path.join(ROOT, "assets/css/call.css"));
   check(
     "room: the whiteboard stays paper at night",
-    /:root\[data-theme="dark"\]\s*\.lsn-board-wrap[\s\S]{0,200}background:\s*#fff/.test(lesson)
+    /:root\[data-theme="dark"\] \.fc \{[\s\S]{0,900}--fc-paper: #f8fafc/.test(call) && /\.fc-board \{[^}]*background: var\(--fc-paper\)/.test(call)
   );
   check(
     "room: the room has its own night values",
@@ -382,30 +383,17 @@ const sw = read(path.join(ROOT, "sw.js"));
     const lessonCss = fs.readFileSync(path.join(ROOT, "assets/css/lesson.css"), "utf8");
     const liveui = fs.readFileSync(path.join(ROOT, "assets/js/lesson/liveui.js"), "utf8");
 
-    /* the self view is a child of the canvas, so the canvas is what it must be
-       positioned against: the panel column used to be relative instead, and the
-       tile landed on top of the chat tabs */
+    const callCss = fs.readFileSync(path.join(ROOT, "assets/css/call.css"), "utf8");
+    const roomHtml = fs.readFileSync(path.join(ROOT, "lesson/index.html"), "utf8");
+    const phoneCss = callCss.slice(callCss.indexOf("@media (max-width: 767px)"));
+    check("room: none of the old room is left behind in the lobby's stylesheet", !/\.lsn-live|\.lsn-dock|#mainVideoBox/.test(lessonCss));
     check(
-      "room: the self view is anchored to the canvas, not the chat panel",
-      /\.lsn-live\[data-view="split"\] \.lsn-rail,[\s\S]{0,120}position: static;/.test(lessonCss) &&
-        !/\.lsn-live\[data-view="split"\] \.lsn-rail,[\s\S]{0,200}position: relative;/.test(lessonCss)
+      "room: the self view sits in the picture's own cell, never on the chat",
+      /\.fc-tiles \{[^}]*grid-area: 1 \/ 1/.test(callCss) && /\.fc-video \{[^}]*grid-area: 1 \/ 1/.test(callCss)
     );
-
-    /* on a phone the three tabs are the only layout control, so they have to win */
-    check(
-      "room: the phone's Board tab shows the board",
-      /\.lsn-live\.is-board\[data-view="gallery"\] \.lsn-canvas > \.lsn-board-wrap \{[^}]*display: flex/.test(lessonCss),
-      "is-board had no rule, so the gallery hid the board"
-    );
-    check(
-      "room: and it keeps the picture as a strip instead of a second face",
-      /\.lsn-live\.is-board[^{]*#mainVideoBox \{[^}]*grid-row: 1/.test(lessonCss && lessonCss.slice(-9000))
-    );
-    check(
-      "room: the phone's Chat and Notes tabs take the stage",
-      /\.lsn-live\.is-chat \.lsn-canvas,\s*\n\s*\.lsn-live\.is-notes \.lsn-canvas \{\s*\n\s*display: none;/.test(lessonCss) &&
-        /\.lsn-live\.is-chat \.lsn-rail,[\s\S]{0,160}grid-row: 1 \/ -1/.test(lessonCss)
-    );
+    check("room: on a phone the board takes the glass", /\.fc\[data-view="board"\] \.fc-boardbox \{[^}]*position: absolute/.test(phoneCss));
+    check("room: on a phone the picture is edge to edge", /\.fc-video \{[^}]*inset: 0;[^}]*border-radius: 0/.test(phoneCss));
+    check("room: on a phone chat, notes and agenda are a sheet", /\.fc-side \{[^}]*position: fixed/.test(phoneCss));
 
     /* the room can ask the browser to drop its own bars, on the one screen where
        they cost a third of the height */
@@ -413,15 +401,15 @@ const sw = read(path.join(ROOT, "sw.js"));
       "room: full screen asks the browser, and degrades when it says no",
       /function roomFullscreen\(want\)/.test(liveui) && /requestFullscreen/.test(liveui) && /catch/.test(liveui)
     );
-    check("room: the full screen state keeps the room at the window's height", /\.lsn-live:fullscreen/.test(lessonCss));
+    check("room: the full screen state keeps the room at the window's height", /\.fc:fullscreen/.test(callCss));
 
     /* messages, then the faces, then the composer — in that order, because the
        pane is a column now and not a block box that ignored margin-top: auto */
     check(
       "room: the chat pane orders messages, faces, composer",
-      /#paneChat\.is-on \{[^}]*flex-direction: column/.test(lessonCss) &&
-        /#chatList \{[^}]*flex: 1 1 auto/.test(lessonCss) &&
-        /\.lsn-live \.lsn-railvideo \{[^}]*position: static/.test(lessonCss)
+      ["liveNoteFormula", "chatList", "railVideo", "chatCompose", "liveFeeStrip"]
+        .map((id) => roomHtml.indexOf('id="' + id + '"'))
+        .every((n, i, all) => n > 0 && (i === 0 || n > all[i - 1]))
     );
 
     /* the app shell */

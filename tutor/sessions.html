@@ -11,15 +11,15 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <title>Session log &amp; earnings — PathFinder Kenya</title>
+    <title>Sessions &amp; calls — PathFinder Kenya</title>
     <meta
       name="description"
-      content="Every confirmed session, what it is worth at your published rate, and a CSV ledger you can keep."
+      content="Every session you teach: who it is with, how long was agreed, what it is worth at your published rate, and the one door into the call."
     />
-    <meta property="og:title" content="Session log &amp; earnings — PathFinder Kenya" />
+    <meta property="og:title" content="Sessions &amp; calls — PathFinder Kenya" />
     <meta
       property="og:description"
-      content="Every confirmed session, what it is worth at your published rate, and a CSV ledger you can keep."
+      content="Every session you teach: who it is with, how long was agreed, what it is worth at your published rate, and the one door into the call."
     />
     <meta property="og:type" content="website" />
     <link rel="canonical" href="https://pathfinder-blond-iota.vercel.app/tutor/sessions" />
@@ -35,11 +35,12 @@
     />
     <link rel="stylesheet" href="../assets/css/style.css" />
     <link rel="stylesheet" href="../assets/css/app.css" />
+    <link rel="stylesheet" href="../assets/css/pages.css" />
     <link rel="stylesheet" href="../assets/css/theme.css" />
     <!-- light or dark, decided before the first paint — see the theme script -->
     <script src="../assets/js/theme.js"></script>
   </head>
-  <body data-page="tutor-sessions" data-root="../" data-tstab="sessions">
+  <body data-page="tutor-sessions" data-root="../">
     <div class="app" id="appShell">
       <div class="side-overlay" id="sideOverlay"></div>
       <aside class="sidebar" id="sidebar">
@@ -80,15 +81,7 @@
           <button class="userchip" id="userChip" aria-label="Your account"></button>
         </header>
         <main class="view active" id="viewBody">
-          <div class="page-head">
-            <div>
-              <span class="eyebrow">Tutor workspace</span>
-              <h2 class="page-title" id="tsTitle">Session log &amp; earnings</h2>
-              <p class="page-sub" id="tsSub"></p>
-            </div>
-          </div>
-          <div class="ts-tabs" id="tsTabs"></div>
-          <div id="tsBox" style="margin-top: 10px"></div>
+          <div id="sessionsBox"></div>
         </main>
         <nav class="bottom-nav" id="bottomNav"></nav>
       </div>
@@ -134,6 +127,6 @@
     <script src="../assets/js/auth.js"></script>
     <script src="../assets/js/profcard.js"></script>
     <script src="../assets/js/mpesa.js"></script>
-    <script src="../assets/js/pages/tutor-workspace.js"></script>
+    <script src="../assets/js/pages/sessions.js"></script>
   </body>
 </html>

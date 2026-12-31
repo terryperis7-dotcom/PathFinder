@@ -375,10 +375,21 @@ async function start(
   /* The price follows the clock: rate × minutes used / agreed minutes. A session
      that never ran is one whole slot, and the browser cannot shorten the clock
      because both timestamps are database columns. */
+  /* the rate the session was booked at, not the one the tutor publishes today. A
+     database that has not run 20261231100000 has no such column: that answers
+     with an error, not an exception, and the published rate stands in. */
+  const { data: locked } = await db
+    .from("bookings")
+    .select("rate_kes")
+    .eq("id", bookingId)
+    .maybeSingle();
+  const bookedAt = Number((locked as { rate_kes?: number | null } | null)?.rate_kes);
+  const rate = bookedAt > 0 ? bookedAt : tutor.rate_kes;
+
   const agreed = agreedMinutes(booking!.minutes);
   const used = usedMinutes(booking);
   const amount = amountForSession(
-    tutor.rate_kes,
+    rate,
     agreed,
     booking!.extra_minutes,
     used,

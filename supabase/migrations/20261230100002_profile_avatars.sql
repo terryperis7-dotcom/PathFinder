@@ -98,6 +98,7 @@ revoke all on public.tutor_directory from public, anon, authenticated;
 grant select on public.tutor_directory to authenticated;
 
 /* ---------- 4. a session row carries both faces ---------- */
+drop view if exists public.session_board;
 create or replace view public.session_board
 with (security_invoker = false) as
 select

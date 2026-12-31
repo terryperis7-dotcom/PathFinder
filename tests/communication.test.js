@@ -269,15 +269,19 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     }
     check("lists: no page outside the call can start or end a session", offenders.length === 0, offenders.join(", "));
 
-    const ledger = await load("tutor/sessions.html", TUTOR, STATE);
-    const box = $(ledger.w, "#tsBox");
+    /* the room opens on payment, so the door is on a session that has been paid */
+    const paidState = Object.assign({}, STATE, { bookings: STATE.bookings.map((b) => Object.assign({}, b, { prepaid: true, paidAt: NOW })) });
+    const ledger = await load("tutor/sessions.html", TUTOR, paidState);
+    const box = $(ledger.w, "#sessionsBox");
+    check("sessions: the tutor reads the same page as the learner", /Sessions & calls/.test(txt(box)), txt(box).slice(0, 80));
+    check("sessions: with no fee to type into", !$(ledger.w, "[data-feefor]") && !$(ledger.w, "#sessFee"));
     check("ledger: the tutor's ledger offers a way into the call", Boolean($(ledger.w, '[href*="lesson/index.html"]')));
     check(
       "ledger: and uses the same words as everywhere else",
       /Join the call|Return to the call|Agree the fee/.test(txt(box)),
       txt(box).slice(0, 140)
     );
-    check("ledger: it says the minutes come from the call, not a button", /clock in the call/.test(txt(box)));
+    check("ledger: it says the minutes come from the call, not a button", /clock starts when the first of you joins/.test(txt(box)));
   }
 
   /* ---------- 7. one vocabulary ---------- */

@@ -17,7 +17,7 @@
    one phone cannot inherit each other's signature.
    ============================================================ */
 
-const SAFETY_VERSION = "2026-11";
+const SAFETY_VERSION = "2026-12";
 const ONB_PAGES = ["welcome", "tutor-welcome"];
 /* Guardianship is a legal fact, not a preference: 18 is the line, and the
    Kenyan age of majority has no exceptions we can implement here. */
@@ -27,42 +27,38 @@ const SAFETY_MIN_AGE = 13;
 /* The documents are short on purpose. A wall of text is not informed consent. */
 const SAFETY_DOCS = [
   {
-    id: "community",
-    title: "Community & safety rules",
-    blurb: "How learners and tutors talk to each other here.",
-    points: [
-      "Keep every conversation on PathFinder. Phone numbers, social handles and email addresses are blocked in messages.",
-      "No money, airtime, gifts or deposits. A session is paid for by M-Pesa before it opens, through the platform only.",
-      "One adult and one learner per session. No private meet-ups, no lifts home, no sessions behind a closed door without a guardian nearby.",
-      "Report anything that feels wrong — a report goes to a human reviewer, and the other person is never told who filed it."
-    ]
-  },
-  {
     id: "privacy",
-    title: "What we do with your data",
-    blurb: "Kenya Data Protection Act 2019, in plain language.",
+    title: "Privacy promise (Kenya Data Protection Act, 2019)",
     points: [
-      "Marks, mock scores and interests stay yours. An admin can see that a safety report exists; they cannot read your grades.",
-      "In demo mode everything is stored on this device only. Nothing is sent anywhere until a school or project connects Supabase.",
-      "You can export everything we hold, or delete your account, from My profile at any time.",
-      "We never sell data and we do not share it with advertisers."
+      "Your marks, quiz answers and shortlist are stored in this browser by default — they do not leave your phone in demo/local mode.",
+      "We never sell your data and we never run advertising trackers on PathFinder.",
+      "You can export all your data or wipe it from this device at any time in Profile → My data.",
+      "Under 18? Keep your parent or guardian in the loop about who you chat with and book with."
     ]
   },
   {
-    id: "consent",
-    title: "Guardians, and what they are agreeing to",
-    blurb: "What a parent or guardian is told when a learner is under 18.",
+    id: "community",
+    title: "Chat & tutor safety rules",
     points: [
-      "A learner under 18 names a guardian at sign-up. Nothing is sent to that guardian: there is no message and no guardian login yet.",
-      "A guardian who wants a session stopped asks the learner to end it, or reports the tutor — the report reaches a person.",
-      "Learners under 13 cannot use tutoring here at all; the tools for exploring pathways still work.",
-      "If a tutor contacts a learner outside the platform, that is a reportable safety breach, not a favour."
+      "Keep conversations inside PathFinder — our filter blocks phone numbers, @handles, social apps and abusive words for your protection.",
+      "Tutors only display a Verified badge after a reviewer records all four checks: ID, TSC, Good Conduct and Safeguarding.",
+      "Never meet a tutor privately in an unpublicised place — in-person sessions should be in school or an agreed public learning space with guardian knowledge.",
+      "See something uncomfortable? Use 'Report' on any message thread — reports go straight to the admin safety queue."
+    ]
+  },
+  {
+    id: "fees",
+    title: "Fees, M-Pesa & official portals",
+    points: [
+      "The career check, cluster calculator, institutions and funding guide are free. Only a tutoring session has a fee.",
+      "A session is paid by M-Pesa through PathFinder before the room opens. Never send money, airtime or a deposit to a tutor.",
+      "The fee is the tutor's published hourly rate for the minutes used. You see the figure and agree to it before a lesson is closed.",
+      "KUCCPS, HELB and HEF applications happen only on their official portals. PathFinder links to them and never applies or pays for you."
     ]
   },
   {
     id: "conduct",
     title: "Tutor conduct",
-    blurb: "The standard a tutor is signing up to.",
     skipFor: "student",
     points: [
       "Never ask a learner for money, a phone number, a photo or an off-platform meeting.",

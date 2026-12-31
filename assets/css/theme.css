@@ -26,12 +26,13 @@
    A rethink, not a tint. The first night theme kept the daylight violet in the
    paper itself, so every surface was a shade of the accent: cards, page and
    chrome all pulled toward the same purple, and the accent had nothing left to
-   stand out against. Night is now graphite — a neutral ground with a single
-   cool step between the page, the cards and the raised plates — and violet is
-   only ever the accent. Four rules hold it together:
+   stand out against. Night is the green-black of the lesson panel — one ground with a single
+   cool step between the page, the cards and the raised plates — and the lime
+   of its active tab is only ever the thing to press. Four rules hold it together:
 
-     1. Three surfaces, three steps: page #0f1013, card #191a20, raised #212228.
-        Each step is visible on a dim screen at half brightness.
+     1. Three surfaces, three steps: page #071b14, card #0a251b, raised #163027.
+        They are the lesson panel's own (reference 121337): a green so deep it
+        reads as black, with a visible hairline where two of them meet.
      2. Borders are white, not violet. A hairline of --line everywhere, with
         --line-2 for the edge of something focused or selected.
      3. Text is off-white (#eceef2), never pure white, and --muted is lifted to
@@ -44,16 +45,16 @@
   color-scheme: dark;
 
   /* paper: three steps, each one clearly above the last */
-  --cream: #0f1013;
-  --cream2: #14151a;
-  --surface-2: #212228;
-  --card: #191a20;
+  --cream: #071b14;
+  --cream2: #0c241b;
+  --surface-2: #1a352b;
+  --card: #0a251b;
 
   /* ink: off-white for reading, lifted muted for the second line */
-  --ink: #eceef2;
-  --muted: #a3a8b6;
-  --line: rgba(236, 238, 242, 0.1);
-  --line-2: rgba(236, 238, 242, 0.2);
+  --ink: #f3faf6;
+  --muted: #a0b4ab;
+  --line: rgba(236, 246, 241, 0.12);
+  --line-2: rgba(236, 246, 241, 0.24);
 
   /* brand — the green is lifted so white on it still reads against graphite,
      and the deep green becomes a pale one, because it is used as text. Violet
@@ -62,7 +63,7 @@
   --pine2: #0f8d6b;
   --pine3: #e7f4ef;
   --pine-soft: #6fbfa5;
-  --violet-mid: #ab92ff;
+  --violet-mid: #8ee6c2;
   --accent: #12a37c;
   --accent-soft: rgba(18, 163, 124, 0.2);
   --accent-deep: #7fe0c0;
@@ -86,12 +87,12 @@
   --ring: 0 0 0 3px rgba(127, 224, 192, 0.3);
 
   /* the second palette in app.css (the console's reference styling) */
-  --rf-bg: #0f1013;
-  --rf-line: #2a2c34;
-  --rf-line-soft: #202127;
-  --rf-ink: #eceef2;
-  --rf-ink2: #cdd1da;
-  --rf-mut: #a3a8b6;
+  --rf-bg: #071b14;
+  --rf-line: #223b32;
+  --rf-line-soft: #1a3228;
+  --rf-ink: #f3faf6;
+  --rf-ink2: #d3e2da;
+  --rf-mut: #a0b4ab;
   --rf-p: #12a37c;
   --rf-p2: #0f8d6b;
   --rf-soft: rgba(18, 163, 124, 0.18);
@@ -104,15 +105,15 @@
   /* the named shades from style.css, answered with the night value each of
      them already had when it was still an unnamed colour: the dark pages are
      unchanged, and daylight simply got its own names for the same washes */
-  --wash-1: #14151a;
-  --wash-2: #14151a;
-  --wash-3: #14151a;
-  --wash-4: #14151a;
-  --wash-5: #14151a;
-  --wash-6: #14151a;
-  --wash-7: #14151a;
-  --wash-8: rgba(124, 92, 255, 0.2);
-  --wash-9: #14151a;
+  --wash-1: #163027;
+  --wash-2: #163027;
+  --wash-3: #163027;
+  --wash-4: #163027;
+  --wash-5: #163027;
+  --wash-6: #163027;
+  --wash-7: #163027;
+  --wash-8: #1d3b30;
+  --wash-9: #163027;
   --green-wash: rgba(64, 211, 154, 0.13);
   --green-wash-2: rgba(64, 211, 154, 0.13);
   --green-wash-3: rgba(64, 211, 154, 0.13);
@@ -121,19 +122,19 @@
   --amber-wash-3: rgba(240, 191, 82, 0.13);
   --red-wash: rgba(251, 125, 148, 0.13);
   --red-wash-2: rgba(251, 125, 148, 0.13);
-  --ink-deep: #eceef2;
-  --ink-soft: #eceef2;
-  --accent-ink: #bda9ff;
-  --muted-2: #a3a8b6;
-  --muted-3: #a3a8b6;
-  --muted-4: #a3a8b6;
-  --muted-5: #a3a8b6;
-  --muted-6: #a3a8b6;
-  --muted-7: #a3a8b6;
+  --ink-deep: #f3faf6;
+  --ink-soft: #d3e2da;
+  --accent-ink: #8ee6c2;
+  --muted-2: #a0b4ab;
+  --muted-3: #a0b4ab;
+  --muted-4: #a0b4ab;
+  --muted-5: #a0b4ab;
+  --muted-6: #a0b4ab;
+  --muted-7: #a0b4ab;
   --rose-wash: rgba(248, 150, 116, 0.13);
   --mint-wash: rgba(64, 211, 154, 0.13);
   --track-wash: rgba(236, 238, 242, 0.14);
-  --wash-10: #14151a;
+  --wash-10: #163027;
   --green-wash-4: rgba(64, 211, 154, 0.13);
   --amber-wash-4: rgba(240, 191, 82, 0.13);
   --peach-wash: rgba(248, 150, 116, 0.13);
@@ -150,19 +151,19 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme]) {
     color-scheme: dark;
-    --cream: #0f1013;
-    --cream2: #14151a;
-    --surface-2: #212228;
-    --card: #191a20;
-    --ink: #eceef2;
-    --muted: #a3a8b6;
-    --line: rgba(236, 238, 242, 0.1);
-    --line-2: rgba(236, 238, 242, 0.2);
+    --cream: #071b14;
+    --cream2: #0c241b;
+    --surface-2: #1a352b;
+    --card: #0a251b;
+    --ink: #f3faf6;
+    --muted: #a0b4ab;
+    --line: rgba(236, 246, 241, 0.12);
+    --line-2: rgba(236, 246, 241, 0.24);
     --pine: #12a37c;
     --pine2: #0f8d6b;
     --pine3: #e7f4ef;
     --pine-soft: #6fbfa5;
-    --violet-mid: #ab92ff;
+    --violet-mid: #8ee6c2;
     --accent: #12a37c;
     --accent-soft: rgba(18, 163, 124, 0.2);
     --accent-deep: #7fe0c0;
@@ -181,12 +182,12 @@
     --shadow2: 0 12px 28px -12px rgba(0, 0, 0, 0.7), 0 28px 56px -20px rgba(0, 0, 0, 0.55);
     --ring: 0 0 0 3px rgba(127, 224, 192, 0.3);
     /* the second palette in app.css (the console's reference styling) */
-    --rf-bg: #0f1013;
-    --rf-line: #2a2c34;
-    --rf-line-soft: #202127;
-    --rf-ink: #eceef2;
-    --rf-ink2: #cdd1da;
-    --rf-mut: #a3a8b6;
+    --rf-bg: #071b14;
+    --rf-line: #223b32;
+    --rf-line-soft: #1a3228;
+    --rf-ink: #f3faf6;
+    --rf-ink2: #d3e2da;
+    --rf-mut: #a0b4ab;
     --rf-p: #12a37c;
     --rf-p2: #0f8d6b;
     --rf-soft: rgba(18, 163, 124, 0.18);
@@ -198,15 +199,15 @@
     /* the named shades from style.css, answered with the night value each of
        them already had when it was still an unnamed colour: the dark pages are
        unchanged, and daylight simply got its own names for the same washes */
-    --wash-1: #151026;
-    --wash-2: #151026;
-    --wash-3: #151026;
-    --wash-4: #151026;
-    --wash-5: #151026;
-    --wash-6: #151026;
-    --wash-7: #151026;
-    --wash-8: rgba(124, 92, 255, 0.22);
-    --wash-9: #151026;
+    --wash-1: #163027;
+    --wash-2: #163027;
+    --wash-3: #163027;
+    --wash-4: #163027;
+    --wash-5: #163027;
+    --wash-6: #163027;
+    --wash-7: #163027;
+    --wash-8: #1d3b30;
+    --wash-9: #163027;
     --green-wash: rgba(52, 211, 153, 0.15);
     --green-wash-2: rgba(52, 211, 153, 0.15);
     --green-wash-3: rgba(52, 211, 153, 0.15);
@@ -215,19 +216,19 @@
     --amber-wash-3: rgba(255, 195, 82, 0.15);
     --red-wash: rgba(255, 122, 148, 0.15);
     --red-wash-2: rgba(255, 122, 148, 0.15);
-    --ink-deep: #f2eeff;
-    --ink-soft: #f2eeff;
-    --accent-ink: #c3aeff;
-    --muted-2: #a89ecb;
-    --muted-3: #a89ecb;
-    --muted-4: #a89ecb;
-    --muted-5: #a89ecb;
-    --muted-6: #a89ecb;
-    --muted-7: #a89ecb;
+    --ink-deep: #f3faf6;
+    --ink-soft: #d3e2da;
+    --accent-ink: #8ee6c2;
+    --muted-2: #a0b4ab;
+    --muted-3: #a0b4ab;
+    --muted-4: #a0b4ab;
+    --muted-5: #a0b4ab;
+    --muted-6: #a0b4ab;
+    --muted-7: #a0b4ab;
     --rose-wash: rgba(255, 140, 110, 0.15);
     --mint-wash: rgba(52, 211, 153, 0.15);
     --track-wash: rgba(236, 238, 242, 0.12);
-    --wash-10: #151026;
+    --wash-10: #163027;
     --green-wash-4: rgba(52, 211, 153, 0.15);
     --amber-wash-4: rgba(255, 195, 82, 0.15);
     --peach-wash: rgba(255, 160, 120, 0.16);
@@ -246,7 +247,7 @@
 
 /* brand-accent text on ink: the button violet is too dim to read as a word */
 :root[data-theme="dark"] a:not(.btn):not(.chip):not(.tab):not(.lsn-btn) {
-  color: #bda9ff;
+  color: #8ee6c2;
 }
 :root[data-theme="dark"] a.btn {
   color: #fff;
@@ -254,7 +255,7 @@
 :root[data-theme="dark"] .side-logo small,
 :root[data-theme="dark"] .eyebrow,
 :root[data-theme="dark"] .kicker {
-  color: #bda9ff;
+  color: #8ee6c2;
 }
 
 /* native controls follow color-scheme, but Safari needs a nudge */
@@ -364,8 +365,8 @@
    A band card carries its own tone in four variables, and one of them is a
    near-white wash. On ink that wash becomes a glow of the same hue. */
 :root[data-theme="dark"] .band-card {
-  --bsoft: rgba(124, 92, 255, 0.16);
-  --bink: #c3aeff;
+  --bsoft: rgba(142, 230, 194, 0.16);
+  --bink: #a9ecce;
 }
 :root[data-theme="dark"] .band-card.tone-rose {
   --bsoft: rgba(225, 29, 99, 0.18);
@@ -394,7 +395,7 @@
 :root[data-theme="dark"] .pnav,
 :root[data-theme="dark"] .topbar,
 :root[data-theme="dark"] .lsn-top {
-  background: rgba(15, 16, 19, 0.92);
+  background: rgba(7, 27, 20, 0.94);
   border-bottom-color: var(--line);
 }
 :root[data-theme="dark"] .pnav a,
@@ -446,13 +447,13 @@
 :root[data-theme="dark"] .chip.lime,
 :root[data-theme="dark"] .chip.pine,
 :root[data-theme="dark"] .alert-violet {
-  background: rgba(124, 92, 255, 0.18);
-  border-color: rgba(124, 92, 255, 0.34);
-  color: #cfbcff;
+  background: rgba(142, 230, 194, 0.18);
+  border-color: rgba(142, 230, 194, 0.34);
+  color: #a9ecce;
 }
 :root[data-theme="dark"] .chip.demo {
   background: rgba(236, 238, 242, 0.12);
-  color: #cfc6ea;
+  color: #d3e2da;
 }
 
 /* ---------- fields and plates ---------- */
@@ -488,7 +489,12 @@
 }
 :root[data-theme="dark"] .btn-lime,
 :root[data-theme="dark"] .btn-dark {
-  box-shadow: 0 8px 22px -12px rgba(124, 92, 255, 0.8);
+  /* the thing to press is the lime of the lesson panel's active tab, with its
+     own dark ink: the one bright colour on a night page */
+  background: #c6f368;
+  border-color: transparent;
+  color: #07291f !important;
+  box-shadow: 0 8px 22px -14px rgba(198, 243, 104, 0.45);
 }
 
 /* ---------- the icon tiles ----------
@@ -516,8 +522,8 @@
 }
 :root[data-theme="dark"] .tile.lav,
 :root[data-theme="dark"] .tile.vio {
-  background: rgba(124, 92, 255, 0.2);
-  color: #c3aeff;
+  background: rgba(142, 230, 194, 0.2);
+  color: #a9ecce;
 }
 /* the empty part of a progress bar */
 :root[data-theme="dark"] .bar,
@@ -533,11 +539,11 @@
 /* a green button keeps white lettering at night: the mint used for ink on
    paper would be the same green as the button itself */
 :root[data-theme="dark"] .lsn-btn:not(.is-ghost):not(.is-quiet):not(.is-danger) {
-  background: #1a8261;
-  color: #fff;
+  background: #c6f368;
+  color: #07291f;
 }
 :root[data-theme="dark"] .lsn-btn:not(.is-ghost):not(.is-quiet):not(.is-danger):hover:not(:disabled) {
-  background: #1f9a73;
+  background: #d4f98a;
 }
 
 /* three surfaces the reference design repainted in daylight — the role chip in
@@ -743,7 +749,7 @@
   color: #b9bfcc;
 }
 :root[data-theme="dark"] .ac-today {
-  background: #191a20;
+  background: #0a251b;
   border-color: rgba(236, 238, 242, 0.12);
 }
 :root[data-theme="dark"] .ac-today-l b {
@@ -827,6 +833,37 @@
   color: #12131a;
 }
 
+/* the sidebar at night: the page you are on is lit, the rest are plain words */
+:root[data-theme="dark"] .snav a:not(.on) {
+  color: #bfd2c9 !important;
+}
+:root[data-theme="dark"] .snav a.on {
+  background: #163027;
+  box-shadow: inset 3px 0 0 #c6f368;
+  color: #f3faf6 !important;
+}
+:root[data-theme="dark"] .snav a .snav-badge {
+  background: #223b32;
+  color: #d3e2da;
+}
+
+/* the timetable's three tones: a wash and a dot, not a white lozenge */
+:root[data-theme="dark"] .cal-pill.t-green {
+  background: rgba(64, 211, 154, 0.18);
+  color: #a9ecce;
+}
+:root[data-theme="dark"] .cal-pill.t-amber {
+  background: rgba(240, 191, 82, 0.18);
+  color: #fbdc93;
+}
+:root[data-theme="dark"] .cal-pill.t-red {
+  background: rgba(251, 125, 148, 0.18);
+  color: #ffc0cb;
+}
+:root[data-theme="dark"] .onb-prog {
+  background: #223b32;
+}
+
 /* ===== system-dark mirror (generated) =====
    A phone that is dark and has saved no choice keeps no data-theme attribute,
    so every rule written for dark mode above is written again for it here.
@@ -838,12 +875,13 @@
    A rethink, not a tint. The first night theme kept the daylight violet in the
    paper itself, so every surface was a shade of the accent: cards, page and
    chrome all pulled toward the same purple, and the accent had nothing left to
-   stand out against. Night is now graphite — a neutral ground with a single
-   cool step between the page, the cards and the raised plates — and violet is
-   only ever the accent. Four rules hold it together:
+   stand out against. Night is the green-black of the lesson panel — one ground with a single
+   cool step between the page, the cards and the raised plates — and the lime
+   of its active tab is only ever the thing to press. Four rules hold it together:
 
-     1. Three surfaces, three steps: page #0f1013, card #191a20, raised #212228.
-        Each step is visible on a dim screen at half brightness.
+     1. Three surfaces, three steps: page #071b14, card #0a251b, raised #163027.
+        They are the lesson panel's own (reference 121337): a green so deep it
+        reads as black, with a visible hairline where two of them meet.
      2. Borders are white, not violet. A hairline of --line everywhere, with
         --line-2 for the edge of something focused or selected.
      3. Text is off-white (#eceef2), never pure white, and --muted is lifted to
@@ -856,16 +894,16 @@
     color-scheme: dark;
   
     /* paper: three steps, each one clearly above the last */
-    --cream: #0f1013;
-    --cream2: #14151a;
-    --surface-2: #212228;
-    --card: #191a20;
+    --cream: #071b14;
+    --cream2: #0c241b;
+    --surface-2: #1a352b;
+    --card: #0a251b;
   
     /* ink: off-white for reading, lifted muted for the second line */
-    --ink: #eceef2;
-    --muted: #a3a8b6;
-    --line: rgba(236, 238, 242, 0.1);
-    --line-2: rgba(236, 238, 242, 0.2);
+    --ink: #f3faf6;
+    --muted: #a0b4ab;
+    --line: rgba(236, 246, 241, 0.12);
+    --line-2: rgba(236, 246, 241, 0.24);
   
     /* brand — the green is lifted so white on it still reads against graphite,
        and the deep green becomes a pale one, because it is used as text. Violet
@@ -874,7 +912,7 @@
     --pine2: #0f8d6b;
     --pine3: #e7f4ef;
     --pine-soft: #6fbfa5;
-    --violet-mid: #ab92ff;
+    --violet-mid: #8ee6c2;
     --accent: #12a37c;
     --accent-soft: rgba(18, 163, 124, 0.2);
     --accent-deep: #7fe0c0;
@@ -898,12 +936,12 @@
     --ring: 0 0 0 3px rgba(127, 224, 192, 0.3);
   
     /* the second palette in app.css (the console's reference styling) */
-    --rf-bg: #0f1013;
-    --rf-line: #2a2c34;
-    --rf-line-soft: #202127;
-    --rf-ink: #eceef2;
-    --rf-ink2: #cdd1da;
-    --rf-mut: #a3a8b6;
+    --rf-bg: #071b14;
+    --rf-line: #223b32;
+    --rf-line-soft: #1a3228;
+    --rf-ink: #f3faf6;
+    --rf-ink2: #d3e2da;
+    --rf-mut: #a0b4ab;
     --rf-p: #12a37c;
     --rf-p2: #0f8d6b;
     --rf-soft: rgba(18, 163, 124, 0.18);
@@ -916,15 +954,15 @@
     /* the named shades from style.css, answered with the night value each of
        them already had when it was still an unnamed colour: the dark pages are
        unchanged, and daylight simply got its own names for the same washes */
-    --wash-1: #14151a;
-    --wash-2: #14151a;
-    --wash-3: #14151a;
-    --wash-4: #14151a;
-    --wash-5: #14151a;
-    --wash-6: #14151a;
-    --wash-7: #14151a;
-    --wash-8: rgba(124, 92, 255, 0.2);
-    --wash-9: #14151a;
+    --wash-1: #163027;
+    --wash-2: #163027;
+    --wash-3: #163027;
+    --wash-4: #163027;
+    --wash-5: #163027;
+    --wash-6: #163027;
+    --wash-7: #163027;
+    --wash-8: #1d3b30;
+    --wash-9: #163027;
     --green-wash: rgba(64, 211, 154, 0.13);
     --green-wash-2: rgba(64, 211, 154, 0.13);
     --green-wash-3: rgba(64, 211, 154, 0.13);
@@ -933,19 +971,19 @@
     --amber-wash-3: rgba(240, 191, 82, 0.13);
     --red-wash: rgba(251, 125, 148, 0.13);
     --red-wash-2: rgba(251, 125, 148, 0.13);
-    --ink-deep: #eceef2;
-    --ink-soft: #eceef2;
-    --accent-ink: #bda9ff;
-    --muted-2: #a3a8b6;
-    --muted-3: #a3a8b6;
-    --muted-4: #a3a8b6;
-    --muted-5: #a3a8b6;
-    --muted-6: #a3a8b6;
-    --muted-7: #a3a8b6;
+    --ink-deep: #f3faf6;
+    --ink-soft: #d3e2da;
+    --accent-ink: #8ee6c2;
+    --muted-2: #a0b4ab;
+    --muted-3: #a0b4ab;
+    --muted-4: #a0b4ab;
+    --muted-5: #a0b4ab;
+    --muted-6: #a0b4ab;
+    --muted-7: #a0b4ab;
     --rose-wash: rgba(248, 150, 116, 0.13);
     --mint-wash: rgba(64, 211, 154, 0.13);
     --track-wash: rgba(236, 238, 242, 0.14);
-    --wash-10: #14151a;
+    --wash-10: #163027;
     --green-wash-4: rgba(64, 211, 154, 0.13);
     --amber-wash-4: rgba(240, 191, 82, 0.13);
     --peach-wash: rgba(248, 150, 116, 0.13);
@@ -962,7 +1000,7 @@
 
 /* brand-accent text on ink: the button violet is too dim to read as a word */
 :root:not([data-theme]) a:not(.btn):not(.chip):not(.tab):not(.lsn-btn) {
-    color: #bda9ff;
+    color: #8ee6c2;
   }
   :root:not([data-theme]) a.btn {
     color: #fff;
@@ -970,7 +1008,7 @@
   :root:not([data-theme]) .side-logo small,
 :root:not([data-theme]) .eyebrow,
 :root:not([data-theme]) .kicker {
-    color: #bda9ff;
+    color: #8ee6c2;
   }
   /* native controls follow color-scheme, but Safari needs a nudge */
 :root:not([data-theme]) input,
@@ -1018,8 +1056,8 @@
    A band card carries its own tone in four variables, and one of them is a
    near-white wash. On ink that wash becomes a glow of the same hue. */
 :root:not([data-theme]) .band-card {
-    --bsoft: rgba(124, 92, 255, 0.16);
-    --bink: #c3aeff;
+    --bsoft: rgba(142, 230, 194, 0.16);
+    --bink: #a9ecce;
   }
   :root:not([data-theme]) .band-card.tone-rose {
     --bsoft: rgba(225, 29, 99, 0.18);
@@ -1047,7 +1085,7 @@
 :root:not([data-theme]) .pnav,
 :root:not([data-theme]) .topbar,
 :root:not([data-theme]) .lsn-top {
-    background: rgba(15, 16, 19, 0.92);
+    background: rgba(7, 27, 20, 0.94);
     border-bottom-color: var(--line);
   }
   :root:not([data-theme]) .pnav a,
@@ -1098,13 +1136,13 @@
   :root:not([data-theme]) .chip.lime,
 :root:not([data-theme]) .chip.pine,
 :root:not([data-theme]) .alert-violet {
-    background: rgba(124, 92, 255, 0.18);
-    border-color: rgba(124, 92, 255, 0.34);
-    color: #cfbcff;
+    background: rgba(142, 230, 194, 0.18);
+    border-color: rgba(142, 230, 194, 0.34);
+    color: #a9ecce;
   }
   :root:not([data-theme]) .chip.demo {
     background: rgba(236, 238, 242, 0.12);
-    color: #cfc6ea;
+    color: #d3e2da;
   }
   /* ---------- fields and plates ---------- */
 :root:not([data-theme]) #topSearch,
@@ -1139,7 +1177,12 @@
   }
   :root:not([data-theme]) .btn-lime,
 :root:not([data-theme]) .btn-dark {
-    box-shadow: 0 8px 22px -12px rgba(124, 92, 255, 0.8);
+    /* the thing to press is the lime of the lesson panel's active tab, with its
+       own dark ink: the one bright colour on a night page */
+    background: #c6f368;
+    border-color: transparent;
+    color: #07291f !important;
+    box-shadow: 0 8px 22px -14px rgba(198, 243, 104, 0.45);
   }
   /* ---------- the icon tiles ----------
    A 44-pixel pastel square behind a glyph. At night it is the same hue as a
@@ -1166,8 +1209,8 @@
   }
   :root:not([data-theme]) .tile.lav,
 :root:not([data-theme]) .tile.vio {
-    background: rgba(124, 92, 255, 0.2);
-    color: #c3aeff;
+    background: rgba(142, 230, 194, 0.2);
+    color: #a9ecce;
   }
   /* the empty part of a progress bar */
 :root:not([data-theme]) .bar,
@@ -1183,11 +1226,11 @@
   /* a green button keeps white lettering at night: the mint used for ink on
    paper would be the same green as the button itself */
 :root:not([data-theme]) .lsn-btn:not(.is-ghost):not(.is-quiet):not(.is-danger) {
-    background: #1a8261;
-    color: #fff;
+    background: #c6f368;
+    color: #07291f;
   }
   :root:not([data-theme]) .lsn-btn:not(.is-ghost):not(.is-quiet):not(.is-danger):hover:not(:disabled) {
-    background: #1f9a73;
+    background: #d4f98a;
   }
   /* three surfaces the reference design repainted in daylight — the role chip in
    the rail, the rail's footer and an empty-state panel — keep the night ground
@@ -1332,7 +1375,7 @@
     color: #b9bfcc;
   }
   :root:not([data-theme]) .ac-today {
-    background: #191a20;
+    background: #0a251b;
     border-color: rgba(236, 238, 242, 0.12);
   }
   :root:not([data-theme]) .ac-today-l b {
@@ -1425,6 +1468,35 @@
   }
   :root:not([data-theme]) .step-tile .stepnum {
     color: #12131a;
+  }
+  /* the sidebar at night: the page you are on is lit, the rest are plain words */
+:root:not([data-theme]) .snav a:not(.on) {
+    color: #bfd2c9 !important;
+  }
+  :root:not([data-theme]) .snav a.on {
+    background: #163027;
+    box-shadow: inset 3px 0 0 #c6f368;
+    color: #f3faf6 !important;
+  }
+  :root:not([data-theme]) .snav a .snav-badge {
+    background: #223b32;
+    color: #d3e2da;
+  }
+  /* the timetable's three tones: a wash and a dot, not a white lozenge */
+:root:not([data-theme]) .cal-pill.t-green {
+    background: rgba(64, 211, 154, 0.18);
+    color: #a9ecce;
+  }
+  :root:not([data-theme]) .cal-pill.t-amber {
+    background: rgba(240, 191, 82, 0.18);
+    color: #fbdc93;
+  }
+  :root:not([data-theme]) .cal-pill.t-red {
+    background: rgba(251, 125, 148, 0.18);
+    color: #ffc0cb;
+  }
+  :root:not([data-theme]) .onb-prog {
+    background: #223b32;
   }
 }
 /* ===== end system-dark mirror ===== */

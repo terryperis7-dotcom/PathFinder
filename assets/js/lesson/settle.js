@@ -80,6 +80,14 @@ function stKes(n) {
   return "KSh " + value.toLocaleString("en-KE");
 }
 
+/* "Waiting for Mr. to sign" — a title is not a first name */
+function stFirst(name) {
+  const parts = String(name || "").trim().split(/\s+/);
+  return /^(mr|mrs|ms|miss|dr|mwalimu)\.?$/i.test(parts[0]) && parts.length > 1
+    ? parts[0] + " " + parts[parts.length - 1]
+    : parts[0] || "the other person";
+}
+
 function stClock(ms) {
   const total = Math.max(0, Math.round(ms / 1000));
   const m = Math.floor(total / 60);
@@ -131,7 +139,7 @@ function settleBegin(brief, state) {
   if (state && state.timer) settleApplyTimer(state.timer);
 
   stWire("extendBtn", () => settleExtend());
-  stWire("settleBtn", () => settleFinish());
+  stWire("settleBtn", () => lessonLeave());
   stWire("settleClose", () => settleClose());
   const modal = document.getElementById("settleModal");
   if (modal) {
@@ -363,18 +371,129 @@ async function settleExtend() {
   }
 }
 
-/* ---------- finishing ---------- */
+/* ---------- "Finish and settle?" ----------
+   The three lines a person needs before they agree to anything: how long, at what
+   rate, how much. They are read off the running clock while the card is open, so
+   a minute spent deciding is a minute on the card. Resolves true only for the
+   button, and only with the box ticked. */
+function stUsedMinutes() {
+  return Settle.startedAt ? Math.max(1, Math.round((settleNow() - Settle.startedAt) / 60000)) : 0;
+}
+function settleAskPaint() {
+  const tutor = LSN.role === "tutor";
+  /* a live lesson opens on payment, so by now the money is in */
+  const paid = !LSN.demo && Boolean(LSN.brief && LSN.brief.paid);
+  const used = stUsedMinutes();
+  stText("finTime", used + " min");
+  stText("finRateLabel", tutor ? "Your rate" : "Tutor rate");
+  stText("finRate", Settle.rate ? "KES " + Settle.rate.toLocaleString("en-KE") + "/hr" : "—");
+  stText("finFee", "KES " + settleDemoFee().fee.toLocaleString("en-KE"));
+  stText(
+    "finText",
+    "This stops the lesson clock. The fee is worked out from the lesson's own timestamps at " +
+      (tutor ? "your" : "your tutor's") +
+      " published rate."
+  );
+  stText(
+    "finAgreeText",
+    tutor
+      ? "I agree to this fee for the time used." +
+          (paid ? " It comes out of what the learner has already paid." : " The learner pays afterwards on their Sessions page.")
+      : "I agree to this fee for the time used." +
+          (paid ? " It comes out of what I have already paid for this slot." : " Payment itself happens afterwards on my Sessions page.")
+  );
+}
+function settleAsk() {
+  const modal = document.getElementById("finishModal");
+  if (!modal) return lessonConfirm("Finish the lesson now?", "Finish lesson");
+  if (!modal.hidden) return Promise.resolve(false);
+  const box = document.getElementById("finAgree");
+  const go = document.getElementById("finGo");
+  const stay = document.getElementById("finStay");
+  const row = document.getElementById("finTickRow");
+  const before = document.activeElement;
+  if (box) box.checked = false;
+  settleAskPaint();
+  modal.hidden = false;
+  const beat = setInterval(settleAskPaint, 1000);
+  const card = modal.querySelector(".fin-card");
+  if (card) card.focus({ preventScroll: true });
+  return new Promise((resolve) => {
+    const done = (answer) => {
+      clearInterval(beat);
+      modal.hidden = true;
+      modal.onclick = null;
+      document.removeEventListener("keydown", onKey, true);
+      if (!answer && before && before.focus) before.focus({ preventScroll: true });
+      resolve(answer);
+    };
+    const onKey = (ev) => {
+      if (ev.key === "Escape") {
+        ev.stopPropagation();
+        done(false);
+      }
+      /* the card is modal: Tab stays inside it */
+      if (ev.key === "Tab") {
+        const stops = [box, stay, go].filter(Boolean);
+        const i = stops.indexOf(document.activeElement);
+        ev.preventDefault();
+        stops[(i + (ev.shiftKey ? stops.length - 1 : 1)) % stops.length].focus();
+      }
+    };
+    document.addEventListener("keydown", onKey, true);
+    modal.onclick = (ev) => {
+      const t = ev.target;
+      if (t === modal || t === stay) done(false);
+      else if (t === go) {
+        if (box && box.checked) return done(true);
+        /* the agreement is the box, not the button: say which one is missing */
+        if (row) {
+          row.classList.remove("is-asked");
+          void row.offsetWidth;
+          row.classList.add("is-asked");
+        }
+        if (box) box.focus();
+      }
+    };
+  });
+}
+
+/* Finish, then sign this side of the same figure. A tick carries no ink, so the
+   record says the fee was agreed by ticking — the same shape the pad's own
+   "I cannot sign" box has always sent. */
+async function settleFinishSigned() {
+  const signature = { v: 1, box: "0 0 600 200", d: "", ticked: true, at: new Date().toISOString() };
+  const name =
+    (LSN.role === "tutor" ? LSN.brief.tutor_name : LSN.brief.learner_name) || (LSN.brief && LSN.brief.my_name) || "";
+  if (Settle.demo) {
+    if (!Settle.settlement) settleFinishLocal(true);
+    settleSignLocal(name, signature, true);
+    return true;
+  }
+  if (!Settle.settlement) {
+    const settlement = await apiFinish(LSN.bookingId, Settle.startedAt || null);
+    settleStop();
+    settleRead(settlement);
+    settleWriteLocalEnd();
+  }
+  try {
+    settleRead(await apiSign(LSN.bookingId, signature, name));
+    settleWriteLocalFee(settleBothSigned());
+    return true;
+  } catch (e) {
+    /* finished but not signed: the ended screen offers the signature again */
+    toast(apiErrorText(e), "warn");
+    return false;
+  }
+}
+
+/* ---------- finishing on its own ----------
+   Ten minutes past the hour with nobody choosing. The lesson is priced and the
+   settlement opens for both people to sign. */
 async function settleFinish(auto) {
   if (Settle.state === "settling" || Settle.state === "agreed") {
     settleShow();
     return;
-  }
-  if (!auto) {
-    const msg =
-      LSN.role === "tutor"
-        ? "Finish the lesson now? The clock stops for both of you and the fee is worked out from the time used."
-        : "Finish the lesson now? The clock stops for both of you, and your tutor agrees the fee with you.";
-    if (!(await lessonConfirm(msg, "Finish lesson"))) return;
   }
   const btn = document.getElementById("settleBtn");
   if (btn && !auto) {
@@ -456,7 +575,7 @@ function settleExtendLocal() {
   });
 }
 
-function settleFinishLocal() {
+function settleFinishLocal(quiet) {
   const { fee, billed } = settleDemoFee();
   settleStop();
   settleRead({
@@ -471,10 +590,10 @@ function settleFinishLocal() {
     demo: true
   });
   settleWriteLocalEnd();
-  settleShow();
+  if (!quiet) settleShow();
 }
 
-function settleSignLocal(name, sig) {
+function settleSignLocal(name, sig, quiet) {
   const signature = typeof sig === "string" ? { v: 1, d: sig } : sig || { v: 1, d: "" };
   Settle.demoSigned = Settle.demoSigned || {};
   Settle.demoSigned[LSN.role === "tutor" ? "tutor" : "learner"] = Object.assign({ name: name, demo: true }, signature);
@@ -487,7 +606,7 @@ function settleSignLocal(name, sig) {
   signed.agreed_at = signed.tutor_signed_at && signed.learner_signed_at ? new Date().toISOString() : null;
   signed.demo = true;
   settleRead(signed);
-  toast(
+  if (!quiet) toast(
     signed.agreed_at
       ? "Demo settlement signed at " + stKes(Settle.amount) + "."
       : "Signed as the " + (LSN.role === "tutor" ? "tutor" : "learner") + " — a demo settlement, signed once."
@@ -629,7 +748,7 @@ function settlePaint() {
         '<div class="lsn-sign-wait">' +
         '<span class="lsn-dots" aria-hidden="true"><i></i><i></i><i></i></span>' +
         "Waiting for " +
-        esc(name.split(" ")[0]) +
+        esc(stFirst(name)) +
         " to sign" +
         "</div>";
     }
@@ -670,7 +789,7 @@ function settlePaint() {
   } else if ((mine === "tutor" && Settle.tutorSignedAt) || (mine === "learner" && Settle.learnerSignedAt)) {
     acts =
       '<span class="lsn-sub">You have signed. Waiting for ' +
-      esc(otherName.split(" ")[0]) +
+      esc(stFirst(otherName)) +
       ".</span>" +
       '<button class="lsn-btn is-ghost" id="settleClose2" type="button">Back to the room</button>';
   } else {
@@ -1022,6 +1141,17 @@ function settleEndedOffer() {
       (LSN.role === "learner"
         ? '<a class="lsn-btn is-sm" href="../student/sessions.html#pay">Pay ' + esc(fee) + "</a>"
         : '<a class="lsn-btn is-sm is-ghost" href="../tutor/sessions.html">My sessions</a>') +
+      refundBtn;
+  } else if (LSN.role === "tutor" ? Settle.tutorSignedAt : Settle.learnerSignedAt) {
+    /* this side has signed: asking for the same signature again reads as a loss */
+    const other = LSN.role === "tutor" ? LSN.brief.learner_name || "the learner" : LSN.brief.tutor_name || "the tutor";
+    host.innerHTML =
+      '<span class="lsn-ended-agreed"><svg><use href="#li-check" /></svg> You signed ' +
+      esc(fee) +
+      "</span>" +
+      '<span class="lsn-sub">Waiting for ' +
+      esc(stFirst(other)) +
+      " to sign the same figure.</span>" +
       refundBtn;
   } else {
     host.innerHTML =

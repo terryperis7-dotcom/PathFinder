@@ -235,7 +235,7 @@ function demoRate() {
 function demoBrief(bookingId, role) {
   const b = demoBooking(bookingId) || {};
   const minutes = Math.max(15, Math.round(Number(b.minutes) || 60));
-  const rate = demoRate();
+  const rate = Math.round(Number(b.rateKes)) || demoRate();
   const fee = Math.max(10, Math.round((rate * minutes) / 60 / 10) * 10);
   const side = role === "tutor" ? "tutor" : "learner";
   /* a group lesson is the same room with more people in it: the tutor's

@@ -363,15 +363,12 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     const after = txt(w.document.body);
     check("demo: it says the payment was successful", /Payment successful/.test(after));
     check("demo: with the amount", /KES 500/.test(after));
-    check("demo: and a DEMO receipt", /receipt DEMO/.test(after));
+    check("demo: and it says there is no receipt", /no receipt/i.test(after) && !/receipt DEMO/.test(after));
     check("demo: the session moves to Paid", w.eval("(S.bookings[0]||{}).status") === "Paid");
-    check("demo: the receipt is kept on the session", /^DEMO/.test(w.eval("(S.bookings[0]||{}).receipt || ''")));
-    check("demo: the ledger has the row", w.eval("(S.payments||[]).length") === 1);
-    check(
-      "demo: the ledger row is a success with the same receipt",
-      w.eval("(S.payments[0]||{}).status") === "success" &&
-        w.eval("(S.payments[0]||{}).receipt") === w.eval("(S.bookings[0]||{}).receipt")
-    );
+    check("demo: no receipt is made up for it", !w.eval("(S.bookings[0]||{}).receipt"), String(w.eval("(S.bookings[0]||{}).receipt")));
+    check("demo: and nothing is written to the ledger", w.eval("(S.payments||[]).length") === 0);
+    check("demo: the session still knows what was paid, for a refund quote", w.eval("pfSessPaidAmount(S.bookings[0])") === 500);
+    check("demo: and offers no receipt button", !$(w, "[data-receipt]"));
     check("demo: the tutor is told", /A session was paid for/.test(JSON.stringify(w.eval("S.notes||[]") || [])));
     check("demo: the card now shows Paid", /Paid/.test(txt($(w, "#sessionsBox"))));
   }
@@ -421,6 +418,15 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
         }
       ]
     };
+    {
+      /* receipts an older build made up are cleared from the device on sight */
+      const old = state({ status: "Paid", receipt: "DEMO260101ABCD", paidAt: Date.now() });
+      old.payments = [{ id: "p", bookingId: 42, amount: 560, status: "success", mode: "demo", receipt: "DEMO260101ABCD", ts: 1 }];
+      const { w: wo } = await load("student/sessions.html", STU, old, {});
+      check("old demo receipts: gone from the ledger", wo.eval("(S.payments||[]).length") === 0);
+      check("old demo receipts: gone from the session", !wo.eval("(S.bookings[0]||{}).receipt"));
+      check("old demo receipts: the session is still paid", wo.eval("(S.bookings[0]||{}).status") === "Paid");
+    }
     const { w } = await load("tutor/sessions.html", TUT, tutState, {
       "pay:health": { configured: true, mode: "sandbox" }
     });
@@ -459,7 +465,7 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
 
   /* ---------- the receipt is a document, not the lesson room ---------- */
   {
-    const st = state({ status: "Paid", receipt: "DEMO260101ABCD", paidAt: Date.now() });
+    const st = state({ status: "Paid", receipt: "QKB4XY12ZT", paidAt: Date.now() });
     st.payments = [
       {
         id: "pay-1",
@@ -470,8 +476,8 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
         amount: 450,
         masked: "2547•••678",
         status: "success",
-        mode: "demo",
-        receipt: "DEMO260101ABCD",
+        mode: "mpesa",
+        receipt: "QKB4XY12ZT",
         minutes: 60,
         ts: Date.now()
       }
@@ -485,12 +491,12 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     );
     check("receipt: and it says receipt", /receipt/i.test(strip), strip.slice(0, 90));
     const html = w.eval("pfReceiptHTML(S.bookings[0])");
-    check("receipt: the sheet carries the code", /DEMO260101ABCD/.test(html));
+    check("receipt: the sheet carries the code", /QKB4XY12ZT/.test(html));
     check("receipt: the amount in shillings", /KES 450/.test(html));
     check("receipt: the minutes billed", /60/.test(html));
     check("receipt: who was paid", /Brian O\./.test(html));
     check("receipt: and it is stamped paid", /PAID/.test(html));
-    check("receipt: a demo payment says so", /Demo receipt/i.test(html), html.slice(0, 80));
+    check("receipt: it is a real one, so it never says demo", !/demo/i.test(html), html.slice(0, 80));
     /* opening it from the app puts the same sheet on screen */
     w.eval("pfReceiptModal(S.bookings[0])");
     check("receipt: opening it fills the modal", /rcpt/.test(w.document.getElementById("modalBox").innerHTML));

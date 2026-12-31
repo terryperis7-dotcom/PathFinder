@@ -45,7 +45,7 @@ reason.
 | See every learner and their next session                                                                                       | My students                       | `bookings`                         |
 | Open / close the 35 weekly slots learners can request                                                                          | Availability                      | `availability`                     |
 | **Take the session call** — the clock starts on the first join, nowhere else                                                   | The call (`lesson/?b=`)           | `bookings.started_at`              |
-| **Earnings ledger**: value at the published rate, the minutes the call used, last 7 days, CSV — and one door into each session | Session log                       | `bookings`, `session_log`          |
+| **Sessions & calls**: every session, its agreed length and its rate, and one door into each. No field on it edits a fee       | Sessions & calls                  | `bookings`                         |
 | **Submit verification evidence** for a missing check                                                                           | Verification                      | `verify_submissions`               |
 | Read the four-check state learners see                                                                                         | Verification                      | `verify_checks`                    |
 | Rate estimator (rate × hours × 4)                                                                                              | Overview                          | `S.tutorRate`                      |

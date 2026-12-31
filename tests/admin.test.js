@@ -149,6 +149,11 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     const { w, d, errs } = await load(page, ADMIN, SEED);
     allErrors = allErrors.concat(errs);
     check(`${label}: page boots without errors`, errs.length === 0, errs.join(" | "));
+    /* App health is drawn from its own reference: one heading, no console hero */
+    if (tab === "data") {
+      check(`${label}: it opens on its own heading`, /App health & data sources/.test($(w, "#adBox h1")?.textContent || ""));
+      continue;
+    }
     check(
       `${label}: console head renders`,
       d.querySelector(".ac-head h1")?.textContent.includes("Run the platform honestly")
@@ -181,7 +186,7 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
       "User control",
       "Learning requests",
       "Safety reports",
-      "Reference audit",
+      "App health & data",
       "Deployment centre",
       "Data protection"
     ].every((l) => labels.some((x) => x.startsWith(l)));
@@ -617,9 +622,22 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
   /* ---------- data audit ---------- */
   {
     const { w } = await load("admin/data.html", ADMIN, SEED);
-    const rows = $$(w, "#adBox .audit-row");
-    check("data: audit rows rendered", rows.length >= 12, String(rows.length));
-    check("data: no failing checks", !$("#adBox", w).textContent.includes(">error<"));
+    const rows = $$(w, "#adBox .px-check");
+    check("data: twenty-five checks are run", rows.length === 25, String(rows.length));
+    check(
+      "data: and the heading counts what passed, it does not state it",
+      $(w, "#adBox h2").textContent.trim() === $$(w, "#adBox .px-check:not(.is-bad)").length + " of 25 automated checks passing",
+      $(w, "#adBox h2").textContent.trim()
+    );
+    check("data: all of them hold on this build", $$(w, "#adBox .px-check.is-bad").length === 0, $$(w, "#adBox .px-check.is-bad").map((x) => x.textContent).join(" | "));
+    /* break something and it has to say so */
+    w.eval("PF_FUNDS.pop()");
+    $(w, "[data-adact='rerun-audit']").click();
+    check(
+      "data: a check that stops holding is shown failing",
+      $$(w, "#adBox .px-check.is-bad").length === 1 && /24 of 25/.test($(w, "#adBox h2").textContent),
+      $(w, "#adBox h2").textContent
+    );
     const links = $$(w, "#adBox a[href^='https://']");
     check(
       "data: official sources are HTTPS",
@@ -630,7 +648,7 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
       "data: KUCCPS linked",
       links.some((a) => /kuccps/.test(a.href))
     );
-    check("data: re-verify list present", $("#adBox", w).textContent.includes("Re-verify each intake"));
+    check("data: the way back is offered", Boolean($(w, "#adBox [data-demo='student']")));
   }
 
   /* ---------- deployment ---------- */
@@ -694,10 +712,24 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
           amount: 500,
           masked: "2547•••678",
           status: "success",
+          mode: "mpesa",
+          receipt: "QKB4XY12ZT",
+          minutes: 60,
+          ts: 1700000600000
+        },
+        /* what an older build left behind: a receipt for money that never moved */
+        {
+          id: "pay-old",
+          bookingId: 1700000000001,
+          subject: "Chemistry",
+          learner: "Amina W.",
+          tutor: "Brian Otieno",
+          amount: 560,
+          status: "success",
           mode: "demo",
           receipt: "DEMO2601ABCD",
           minutes: 60,
-          ts: 1700000600000
+          ts: 1700000500000
         },
         {
           id: "pay-2",
@@ -734,17 +766,18 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     check("payments: its own console tab", Boolean($(w, ".ac-tab.on[data-adtab='payments']")));
     check("payments: the section head renders", /Money in from learners/.test(body()));
     check("payments: one row per attempt", $$(w, "[data-payrow]").length === 3, String($$(w, "[data-payrow]").length));
-    check("payments: the demo receipt is labelled", /DEMO2601ABCD/.test(body()));
+    check("payments: a demo receipt is not listed", !/DEMO/.test(body()), (body().match(/.{0,30}DEMO.{0,30}/) || [""])[0]);
+    check("payments: nor counted anywhere", !/560/.test(body()) && !/no money moved/i.test(body()));
+    check("payments: and it is off the device for good", w.eval("(S.payments||[]).every((r) => r.mode !== 'demo')"));
     check("payments: a real receipt is shown as it is", /NLJ7RT61SV/.test(body()));
     check("payments: the phone is masked, never whole", /2547•••678/.test(body()) && !/0771234678/.test(body()));
-    check("payments: the demo total is separate from real money", /KES 250/.test(body()) && /KES 500/.test(body()));
-    check("payments: the demo row says DEMO", /DEMO/.test(body()));
+    check("payments: the amounts are the ones paid", /KES 250/.test(body()) && /KES 500/.test(body()));
     check("payments: no page errors", errs.length === 0, errs.join(" | "));
 
     /* the totals are the rows, added up */
     check(
-      "payments: collected and demo totals are shown apart",
-      /collected by M-Pesa/.test(body()) && /demo receipts/.test(body())
+      "payments: collected is the settled rows added up, with no demo figure beside it",
+      /KES 750/.test(body()) && /collected by M-Pesa/.test(body()) && !/demo receipts/i.test(body())
     );
 
     /* ---------- money out: what each tutor is owed ---------- */
@@ -773,6 +806,7 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
       "payments: Pay opens a payout sheet with the net figure",
       Boolean(saveBtn) && /Send by M-Pesa/.test($(w, "#modalBox").textContent)
     );
+    $(w, "#payoutCode").value = "SFJ7K2LQ9M";
     saveBtn.click();
     check(
       "payments: the payout is recorded",
@@ -789,7 +823,7 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
       $$(w, "[data-payoutrec]").length === 1,
       String($$(w, "[data-payoutrec]").length)
     );
-    check("payments: the record carries a code", /DEMO-PO-/.test(body()));
+    check("payments: the record carries a code", /SFJ7K2LQ9M/.test(body()));
 
     /* the statement explains the number the tutor will be sent */
     $(w, "[data-adact^='payout-statement']").click();
@@ -813,8 +847,8 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
             amount: 500,
             masked: "2547•••678",
             status: "success",
-            mode: "demo",
-            receipt: "DEMO1",
+            mode: "mpesa",
+            receipt: "QKB4XY12ZT",
             minutes: 60,
             ts: 1700000600000
           },
@@ -1009,8 +1043,12 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     const { w } = await load("admin/payments.html", ADMIN, SEED);
     check("payments: an empty ledger explains itself", /No payments yet/.test($(w, "#adBox").textContent));
     check(
-      "payments: there is no refund or waive control",
-      !$(w, "[data-adact*='refund']") && !$(w, "[data-adact*='waive']") && !$(w, "[data-adact*='edit']")
+      "payments: with nothing paid there is nobody to refund and nothing to waive",
+      !$(w, "[data-adact^='refund-sent']") && !$(w, "[data-adact*='waive']")
+    );
+    check(
+      "payments: but the two settings are still reachable",
+      Boolean($(w, "[data-adact='commission-edit']")) && Boolean($(w, "[data-adact='refund-fee']"))
     );
   }
 

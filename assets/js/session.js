@@ -628,6 +628,7 @@ function pfBoardRow(r) {
     endedAt: r.ended_at ? Date.parse(r.ended_at) : null,
     extraMinutes: Number(r.extra_minutes) || 0,
     feeDue: r.fee_kes == null ? undefined : Number(r.fee_kes),
+    rateKes: Number(r.rate_kes) || undefined,
     paidAt: r.paid_at ? Date.parse(r.paid_at) : null,
     live: true
   };
@@ -653,7 +654,7 @@ function pfApplyBoard(rows) {
       return;
     }
     const b = S.bookings[at];
-    ["status", "minutes", "startedAt", "endedAt", "extraMinutes", "feeDue", "paidAt", "learner", "tutorName", "slot", "note", "mode", "subject", "learnerAvatar", "tutorAvatar"].forEach(
+    ["status", "minutes", "startedAt", "endedAt", "extraMinutes", "feeDue", "paidAt", "learner", "tutorName", "slot", "note", "mode", "subject", "learnerAvatar", "tutorAvatar", "rateKes"].forEach(
       (k) => {
         if (row[k] !== undefined && b[k] !== row[k]) {
           b[k] = row[k];
@@ -868,6 +869,10 @@ function pfSessCanStart(b) {
   return Boolean(b && pfCanMove(b, "Running"));
 }
 function pfSessRate(b) {
+  /* the rate this session was booked at. It is stamped when the request is made
+     and does not move when the tutor changes what they publish. */
+  const booked = Math.round(Number(b && b.rateKes));
+  if (Number.isFinite(booked) && booked > 0) return booked;
   /* the tutor's published rate — the one they set, or the one they joined with */
   if (typeof pfRateOf === "function") {
     const published = pfRateOf(b && b.tutorId);
@@ -884,17 +889,11 @@ function pfSessRate(b) {
    Kept in step with amountForSession() in supabase/functions/_shared/rules.ts,
    which is the copy that decides. tests/session.test.js runs both over the
    same table of cases. */
-const PF_SESSION_FEE_MIN = 100;
 const PF_SESSION_FEE_MAX = 20000;
+/* There is no way to type this number. It is the published rate over the minutes
+   used, and once both people have signed, the figure they signed. A tutor changes
+   what they earn by changing their published rate, which every learner can see. */
 function pfSessFee(b) {
-  /* A tutor may agree a different fee for one particular session — a longer
-     slot, a block of two papers, a learner who cannot meet the rate. It is not a
-     hidden edit: the learner sees the figure on the session before paying, and
-     it is cleared if anybody tries to make it absurd. */
-  const agreedOne = Math.round(Number(b && b.sessionFee));
-  if (Number.isFinite(agreedOne) && agreedOne > 0 && pfPhase(b) !== "Requested") {
-    return Math.min(PF_SESSION_FEE_MAX, Math.max(PF_SESSION_FEE_MIN, agreedOne));
-  }
   /* a settled lesson has a figure both people signed; it wins over the clock */
   const pinned = Math.round(Number(b && b.agreedFee));
   if (Number.isFinite(pinned) && pinned > 0 && pfPhase(b) !== "Requested") {
@@ -1121,10 +1120,13 @@ function pfSessStripHTML(b, opts) {
         }</span></span>
       ${
         pfIsPaid(b)
-          ? `<button class="btn btn-ghost btn-sm" type="button" data-receipt="${b.id}">${ic(
-              "i-file",
-              "sm"
-            )} Open the receipt</button>`
+          ? !showDoor || (typeof pfHasReceipt === "function" && !pfHasReceipt(b))
+            ? /* the card under this strip already has the button */
+              ""
+            : `<button class="btn btn-ghost btn-sm" type="button" data-receipt="${b.id}">${ic(
+                "i-file",
+                "sm"
+              )} Open the receipt</button>`
           : showDoor
             ? `<a class="btn btn-lime btn-sm" href="${call}">${ic("i-coins", "sm")} Agree the fee</a>`
             : ""
@@ -1201,7 +1203,7 @@ function pfSessWire(root) {
 function acceptRequestModal(bk) {
   const lengths = typeof PF_SESS_CHOICES !== "undefined" ? PF_SESS_CHOICES : [30, 45, 60, 90];
   let pick = Number(bk.minutes) || 60;
-  const rate = Number(S.tutorRate) || 450;
+  const rate = pfSessRate(bk) || Number(S.tutorRate) || 450;
   const who = String(bk.learner || "the learner").split(" ")[0];
   const money = (m) => Math.min(PF_SESSION_FEE_MAX, Math.max(10, Math.round((rate * m) / 60 / 10) * 10));
   openModal(`<div style="display:flex;gap:12px;align-items:center;margin-bottom:8px">

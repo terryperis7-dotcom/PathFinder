@@ -183,7 +183,9 @@ const st = (w) => JSON.parse(w.localStorage.getItem("pf-state-v1") || "{}");
     w.__calls.length = 0;
     w.eval('S.bookings[0].status = "Confirmed"; push("booking", S.bookings[0])');
     await wait(80);
-    const calls = w.__calls || [];
+    /* writes only: the page also re-reads the board on a timer, and a read that
+       lands in this window is not a second booking */
+    const calls = (w.__calls || []).filter((c) => c.method !== "GET");
     check(
       "write: the next move patches the row instead of inserting a copy",
       calls.length === 1 && calls[0].method === "PATCH" && /bookings\?id=eq\.41/.test(calls[0].url),

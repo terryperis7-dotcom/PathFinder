@@ -361,6 +361,20 @@ with checks as (
     'same migration'
   union all
   select
+    'bookings · the rate is locked when a session is requested',
+    exists (select 1 from information_schema.columns
+             where table_schema = 'public' and table_name = 'bookings' and column_name = 'rate_kes')
+    and to_regprocedure('public.pf_booking_rate(integer, uuid)') is not null,
+    'run supabase/migrations/20261231100000_rate_locked_at_booking.sql'
+  union all
+  select
+    'payments · the ledger refuses demo receipts',
+    exists (select 1 from pg_constraint
+             where conname = 'payments_mode_check'
+               and pg_get_constraintdef(oid) not ilike '%demo%'),
+    'run supabase/migrations/20261231090000_no_demo_receipts.sql'
+  union all
+  select
     'profiles · a picture belongs to the account, not the browser',
     exists (select 1 from information_schema.columns
              where table_schema = 'public' and table_name = 'profiles' and column_name = 'avatar_url')

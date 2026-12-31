@@ -147,6 +147,7 @@ alter table public.bookings add column if not exists completed_at  timestamptz;
 alter table public.bookings add column if not exists cancelled_at  timestamptz;
 alter table public.bookings add column if not exists cancel_reason text;
 alter table public.bookings add column if not exists fee_kes       integer;
+alter table public.bookings add column if not exists rate_kes      integer;
 /* the safety onboarding is a fact about the account, not about the browser: a
    tutor signing in on a second device is not asked to sign the documents again */
 alter table public.profiles add column if not exists onboarded_at timestamptz;
@@ -547,7 +548,8 @@ select
   lp.name                            as learner_name,
   tp.name                            as tutor_name,
   lp.avatar_url                      as learner_avatar,
-  tp.avatar_url                      as tutor_avatar
+  tp.avatar_url                      as tutor_avatar,
+  b.rate_kes
 from public.bookings b
 join public.profiles lp       on lp.id = b.learner_id
 join public.tutor_profiles t  on t.id  = b.tutor_id
@@ -1049,6 +1051,15 @@ grant execute on function public.pf_onboarded() to authenticated;
 revoke all on function public.pf_set_role(uuid, text) from public, anon;
 grant execute on function public.pf_set_role(uuid, text) to authenticated;
 
+/* the price a session was booked at. The learner agreed to the rate on the tutor's
+   card that day; a rate published later belongs to the next booking. */
+create or replace function public.pf_booking_rate(p_rate integer, p_tutor uuid) returns integer
+language sql stable security definer set search_path = public as $$
+  select coalesce(nullif(p_rate, 0), (select t.rate_kes from public.tutor_profiles t where t.id = p_tutor), 0)
+$$;
+revoke all on function public.pf_booking_rate(integer, uuid) from public;
+grant execute on function public.pf_booking_rate(integer, uuid) to authenticated;
+
 -- A learner can edit the note on a request but cannot approve it or re-route it.
 -- The lifecycle trigger owns status; this guard only freezes what a browser
 -- must never rewrite: who is on the session, when it began, what it costs.
@@ -1060,6 +1071,7 @@ begin
     new.tutor_id      := old.tutor_id;
     new.created_at    := old.created_at;
     new.fee_kes       := old.fee_kes;
+    new.rate_kes      := old.rate_kes;
     new.paid_at       := old.paid_at;
     new.completed_at  := old.completed_at;
     new.cancelled_at  := old.cancelled_at;
@@ -1129,6 +1141,10 @@ begin
       new.status        := coalesce(new.status, 'Requested');
       new.extra_minutes := coalesce(new.extra_minutes, 0);
     end if;
+    /* the rate is taken from the tutor's card now, whatever the page sent, and it
+       stays: raising it tomorrow prices the next booking, never this one */
+    if auth.uid() is not null and not public.is_admin() then new.rate_kes := null; end if;
+    new.rate_kes := public.pf_booking_rate(new.rate_kes, new.tutor_id);
     return new;
   end if;
   if new.status is not distinct from old.status then return new; end if;
@@ -1150,9 +1166,9 @@ begin
   if new.status = 'Completed' then new.completed_at := coalesce(new.completed_at, now()); end if;
   if new.status = 'Cancelled' then new.cancelled_at := coalesce(new.cancelled_at, now()); end if;
 
-  /* the price is worked out here, from the tutor's published rate */
+  /* the price is worked out here, from the rate the session was booked at */
   if new.status = 'Ended' then
-    select coalesce(t.rate_kes, 0) into rate from public.tutor_profiles t where t.id = new.tutor_id;
+    rate := public.pf_booking_rate(new.rate_kes, new.tutor_id);
     new.fee_kes := public.pf_session_fee(rate, new.minutes, new.extra_minutes, new.started_at, new.ended_at);
   end if;
 
@@ -1372,12 +1388,10 @@ create policy "payment read own" on public.payments for select
   );
 alter table public.payments add column if not exists mode text not null default 'mpesa';
 alter table public.payments add column if not exists fee_kes integer;
-do $$
-begin
-  if not exists (select 1 from pg_constraint where conname = 'payments_mode_check') then
-    alter table public.payments add constraint payments_mode_check check (mode in ('mpesa', 'demo'));
-  end if;
-end $$;
+-- the ledger holds money and nothing else: a rehearsal in the simulator is not a row
+delete from public.payments where mode <> 'mpesa';
+alter table public.payments drop constraint if exists payments_mode_check;
+alter table public.payments add constraint payments_mode_check check (mode = 'mpesa');
 
 /** A successful payment settles its session: Ended → Paid, once. */
 create or replace function public.payments_settle()
@@ -1602,6 +1616,7 @@ begin
     from public.tutor_profiles t
     join public.profiles p on p.id = t.profile_id
    where t.id = b.tutor_id;
+  rate := public.pf_booking_rate(b.rate_kes, b.tutor_id);
   select p.name into lname from public.profiles p where p.id = b.learner_id;
 
   r := public.lesson_role(p_booking);
@@ -1955,6 +1970,7 @@ begin
   select t.rate_kes, t.profile_id, p.name into rate, tid, tname
     from public.tutor_profiles t join public.profiles p on p.id = t.profile_id
    where t.id = b.tutor_id;
+  rate := public.pf_booking_rate(b.rate_kes, b.tutor_id);
   select p.name into lname from public.profiles p where p.id = b.learner_id;
   lid := b.learner_id;
 
@@ -2138,7 +2154,7 @@ begin
     return public.lesson_settle_open(p_booking);
   end if;
 
-  select coalesce(t.rate_kes, 0) into rate from public.tutor_profiles t where t.id = b.tutor_id;
+  rate := public.pf_booking_rate(b.rate_kes, b.tutor_id);
   fee := public.pf_session_fee(rate, b.minutes, b.extra_minutes,
                                coalesce(b.started_at, p_started_at, now()), now());
 

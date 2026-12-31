@@ -51,54 +51,47 @@
     return [mode, topic].filter(Boolean).join(" · ");
   }
 
-  /* ---------- the header ---------- */
+  /* ---------- the header ----------
+     "Physics Paper 2 · Optics & Waves", the verified chip, and under it who it is
+     with and the rule the room is held to. Nothing else. */
   function paintHeader() {
     const b = brief();
-    setText("#liveTitle", b.subject || "Lesson");
-    /* app.js appends "demo call · only you" to #liveMeta; keep its words and put
-       the breadcrumb in front rather than replacing them */
-    const meta = $("#liveMeta");
-    if (meta) {
-      const tail = meta.dataset.lsnTail || (meta.textContent || "").includes("demo call") ? "demo call · only you" : "";
-      if ((meta.textContent || "").includes("demo call")) meta.dataset.lsnTail = "demo call · only you";
-      const line = [crumb(), tail].filter(Boolean).join(" · ");
-      if (line && meta.textContent !== line) meta.textContent = line;
-    }
+    const subject = b.subject || "Lesson";
+    setText("#liveTitle", subject);
+    /* a phone has room for the first half */
+    setText("#stageTitle", subject.split(" · ")[0]);
+    setText("#boardTitle", "Whiteboard");
+    const who = isTutor() ? b.learner_name : b.tutor_name;
+    const alone = Boolean(b.demo && !b.sample);
+    setText(
+      "#liveMeta",
+      [alone ? "Demo call · only you" : who, "Protected under Kenya Children Act 2022"].filter(Boolean).join(" · ")
+    );
 
     /* the verified chip is only shown when this tutor's registration has really
-       been recorded — never as decoration. In a demo it stays hidden too: a demo
-       is not a verified tutor. */
+       been recorded — never as decoration. A plain demo has nobody to verify. */
     const chip = $("#liveVerified");
+    const verified = Boolean(b.tutor_verified) && !alone;
     if (chip) {
-      const verified = Boolean(b.tutor_verified) && !b.demo;
       chip.hidden = !verified;
       if (verified) chip.title = "TSC registration on file and checked: " + (b.tutor_tsc || "on record");
     }
-
-    /* who is on the other side of this call, with their own number under their
-       name rather than a generic "Tutor". In the demo call there is nobody on
-       the other side, so the name stays whatever the video really is. */
-    const who = isTutor() ? b.learner_name : b.tutor_name;
-    const nameEl = $("#mainVideoNameText");
-    if (who && !b.demo) setText(nameEl || "#mainVideoName", who);
-    const check = $(".lsn-name-check");
-    if (check) check.style.display = b.tutor_tsc && !b.demo && !isTutor() ? "" : "none";
+    const check = $(".fc-check");
+    if (check) check.style.display = (verified || (b.tutor_tsc && !alone)) && !isTutor() ? "" : "none";
     const tsc = $("#ovTsc");
     if (tsc) {
-      const num = isTutor() ? "" : b.tutor_tsc;
-      tsc.textContent = num ? "TSC #" + num : b.demo ? "Demo call" : isTutor() ? "Learner" : "Tutor";
+      const num = isTutor() || alone ? "" : b.tutor_tsc;
+      const label = num ? "TSC #" + num : UI.alone ? (alone ? "Demo call" : "Waiting for them to join") : isTutor() ? "Learner" : "Tutor";
+      setText(tsc, label);
     }
-    setText(
-      "#ovSubject",
-      b.demo ? "Demo call" : [b.subject, isTutor() ? "your lesson" : "1-on-1"].filter(Boolean).join(" · ")
-    );
-
-    /* New-1: there is no guardian block here any more.
-       It read "Guardian summary shared with the guardian on record" (or named a
-       `b.guardian_name` that no endpoint has ever returned). No server code sends
-       a guardian anything, so the sentence was a promise the room could not keep.
-       Removed rather than reworded: the strip keeps the Act, the safety sheet and
-       the downloadable summary, which are all things that exist. */
+    const input = $("#chatInput");
+    if (input && who && !alone) {
+      /* "Message Mr. Ochieng..." — the title and the surname when there is one */
+      const parts = who.split(/\s+/);
+      const short = /^(mr|mrs|ms|miss|dr|mwalimu)\.?$/i.test(parts[0]) && parts.length > 2 ? parts[0] + " " + parts[parts.length - 1] : parts[0];
+      input.placeholder = "Message " + short + "...";
+      input.setAttribute("aria-label", "Message " + short);
+    }
   }
 
   /* ---------- who is talking ----------
@@ -113,10 +106,15 @@
   function paintSpeaking() {
     const pill = $("#speakingNow");
     if (!pill) return;
-    const level = Math.max(speak.local, speak.remote);
+    /* the name on the picture is the other person's, so it is their voice that
+       lights it — yours only when the picture is you */
+    const level = typeof UI !== "undefined" && UI.alone ? speak.local : speak.remote;
     if (level > SPEAK_ON) speaking = true;
     else if (level < SPEAK_OFF) speaking = false;
-    pill.hidden = !speaking;
+    const on = speaking || Boolean(brief().sample && !isTutor());
+    pill.hidden = !on;
+    const plate = $("#mainOverlay");
+    if (plate) plate.classList.toggle("is-speaking", on);
   }
 
   function hookVolume() {
@@ -226,6 +224,23 @@
     }
   });
 
+  /* ---------- behind the "4G" pill ----------
+     The header has one button for the line. It opens a small card with the line
+     in words and the things a lesson needs now and then: the data switch, light
+     and dark, who is here, the invite, the screen share, and the rules. */
+  function roomMore(want) {
+    const card = $("#roomMore");
+    const pill = $("#netPill");
+    if (!card) return;
+    const on = typeof want === "boolean" ? want : card.hidden;
+    card.hidden = !on;
+    if (pill) pill.setAttribute("aria-expanded", String(on));
+    if (on) {
+      const x = $("#roomMoreClose");
+      if (x) x.focus({ preventScroll: true });
+    }
+  }
+
   function connectionSheet() {
     const net = (typeof UI !== "undefined" && UI.net) || "connecting";
     const state = String(net).toUpperCase();
@@ -325,37 +340,44 @@
      about, so a learner who looks away for a minute can catch up. */
   const FORMULA = {
     Mathematics: {
+      name: "Cosine rule",
       line: "a² = b² + c² − 2bc·cos A",
       worked: "b = 7, c = 9, A = 60° → a ≈ 8.2",
       tip: "Write the formula on the board first, substitute second. Marks come from the substitution."
     },
     Physics: {
-      line: "v = f λ   ·   V = IR   ·   P = IV",
+      name: "Wave equation",
+      line: "v = f λ",
       worked: "f = 50 Hz, λ = 6.8 m → v ≈ 340 m/s",
       tip: "Always carry the unit into the answer. A number without a unit loses the last mark."
     },
     Chemistry: {
+      name: "Moles",
       line: "moles = mass ÷ molar mass",
       worked: "8 g of NaOH (M = 40) → 0.2 mol",
       tip: "Balance the equation before you touch the mole ratio."
     },
     Biology: {
+      name: "Rate of reaction",
       line: "Rate = change ÷ time",
       worked: "12 cm³ of O₂ in 4 min → 3 cm³/min",
       tip: "Label the axes and the units first — examiners give the mark for the label."
     },
     English: {
+      name: "Paragraph plan",
       line: "Point · Evidence · Explanation",
       worked: "Claim → quote → why it proves the claim",
       tip: "One idea per paragraph. Two half-ideas score less than one made properly."
     },
     Kiswahili: {
+      name: "Muundo wa insha",
       line: "Kichwa · Utangulizi · Kiini · Hitimisho",
       worked: "Insha ya hoja: hoja tatu, kila moja na mfano",
       tip: "Tumia msamiati wa fasihi; usirudie neno moja mara tatu."
     }
   };
   function formulaFor() {
+    if (brief().law) return brief().law;
     const subject = String(brief().subject || "");
     const hit = Object.keys(FORMULA).find((k) => subject.toLowerCase().includes(k.toLowerCase()));
     return hit ? FORMULA[hit] : null;
@@ -391,14 +413,15 @@
     if (wrap) {
       wrap.hidden = !f;
       if (f) {
+        setText("#liveNoteFormulaName", f.name || "Key formula");
         setText("#liveNoteFormulaText", f.line);
-        setText("#liveNoteWorked", "Worked: " + f.worked);
+        setText("#liveNoteWorked", f.worked);
       }
     }
     const tip = $("#liveNoteTip");
     if (tip) {
-      tip.hidden = !f;
-      if (f) tip.textContent = "Examiner tip — " + f.tip;
+      tip.hidden = !(f && f.tip);
+      if (f && f.tip) tip.textContent = "Examiner tip — " + f.tip;
     }
   }
 
@@ -512,7 +535,24 @@
   /* ---------- wiring ---------- */
   function wire() {
     const netPill = $("#netPill");
-    if (netPill) netPill.addEventListener("click", connectionSheet);
+    if (netPill) netPill.addEventListener("click", () => roomMore());
+    const moreClose = $("#roomMoreClose");
+    if (moreClose) moreClose.addEventListener("click", () => roomMore(false));
+    const moreHand = $("#moreHand");
+    if (moreHand)
+      moreHand.addEventListener("click", () => {
+        const real = $("#ctlHand");
+        if (real) real.click();
+        roomMore(false);
+      });
+    document.addEventListener("pointerdown", (e) => {
+      const card = $("#roomMore");
+      if (!card || card.hidden || !e.target.closest) return;
+      if (!e.target.closest("#roomMore, #netPill, .lsn-card-sheet")) roomMore(false);
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") roomMore(false);
+    });
     const guardMore = $("#guardMore");
     if (guardMore) guardMore.addEventListener("click", safetySheet);
 
@@ -520,9 +560,9 @@
     const peoplePill = $("#peoplePill");
     if (peoplePill)
       peoplePill.addEventListener("click", () => {
-        const tab = $("#tabPeople");
-        if (tab) tab.click();
+        if (typeof uiPane === "function") uiPane("people");
         if (typeof lessonTogglePanel === "function") lessonTogglePanel(true);
+        roomMore(false);
       });
 
     /* the waiting card offers the same thing the header does */
@@ -559,12 +599,6 @@
     const saveBtn = $("#saveRevisionBtn");
     if (saveBtn) saveBtn.addEventListener("click", saveRevision);
 
-    const chatList = $("#chatList");
-    if (chatList) {
-      const mo = new MutationObserver(paintChatCount);
-      mo.observe(chatList, { childList: true });
-    }
-
     const box = $("#notesBox");
     if (box) {
       box.addEventListener("input", paintNotes);
@@ -572,34 +606,19 @@
       box.addEventListener("blur", paintNotes);
     }
 
-    /* full whiteboard from the bar, mirrored from the header segment */
+    /* Board, from the dock: the whole stage and back. On a wide screen "back" is
+       the picture and the board together, on a phone it is the person. */
     const ctlBoard = $("#ctlBoard");
     if (ctlBoard)
       ctlBoard.addEventListener("click", () => {
         const live = document.getElementById("liveScreen");
         const on = live && live.getAttribute("data-view") === "board";
-        /* on → back to the call; the board is not a second layout you get stuck in */
-        const target = document.querySelector(`#viewSwitch [data-view="${on ? "gallery" : "board"}"]`);
-        if (target) target.click();
-        setTimeout(paintBoardButton, 30);
+        const wide = typeof lessonWide === "function" ? lessonWide() : true;
+        if (typeof lessonSetView === "function") lessonSetView(on ? (wide ? "split" : "gallery") : "board");
+        paintBoardButton();
+        placeVideos();
       });
     $$("#viewSwitch [data-view]").forEach((b) => b.addEventListener("click", () => setTimeout(paintBoardButton, 30)));
-
-    /* "full screen" on the video: the gallery layout is the honest version of
-       it on a two-person call, and the board comes back with one press */
-    const ovBoard = $("#ovBoard");
-    if (ovBoard)
-      ovBoard.addEventListener("click", () => {
-        const target = document.querySelector('#viewSwitch [data-view="board"]');
-        if (target) {
-          /* pressing it while already on the board comes back to the call */
-          const live = document.getElementById("liveScreen");
-          if (live && live.getAttribute("data-view") === "board") {
-            const back = document.querySelector('#viewSwitch [data-view="split"]');
-            if (back) back.click();
-          } else target.click();
-        }
-      });
 
     /* Full screen, honestly: on a phone the browser's own bars are a third of
        the height of the room, and a lesson is the one screen in this site where
@@ -628,48 +647,20 @@
       }
     }
 
-    const ovFull = $("#ovFull");
-    if (ovFull)
-      ovFull.addEventListener("click", () => {
-        if (window.matchMedia && window.matchMedia("(max-width: 1023px)").matches) roomFullscreen(true);
-        const live = document.getElementById("liveScreen");
-        const on = live && live.getAttribute("data-view") === "gallery";
-        const target = document.querySelector(`#viewSwitch [data-view="${on ? "split" : "gallery"}"]`);
-        if (target) target.click();
-      });
-
-    /* the board's own Full button keeps the bar button honest too */
-    const boardFull = $("#boardFull");
-    if (boardFull)
-      boardFull.addEventListener("click", () => {
-        roomFullscreen(true);
-        setTimeout(paintBoardButton, 30);
-      });
-
-    /* the leave button says "End call", as the design asks, and still warns a
-       tutor that ending closes the room for both of them */
-    const leave = $("#ctlLeave");
-    if (leave)
-      leave.addEventListener(
-        "click",
-        () => {
-          if (isTutor() && leave.dataset.warned !== "1") {
-            leave.dataset.warned = "1";
-            say("Ending now closes the room for your learner too.", "warn");
-          }
-        },
-        true
-      );
+    /* a phone on its side has the least height of any screen the room meets */
+    window.addEventListener("orientationchange", () => {
+      const live = document.getElementById("liveScreen");
+      if (live && live.classList.contains("is-on") && document.fullscreenElement) roomFullscreen(true);
+    });
   }
 
-  /* the chat tab says how many messages are in it */
-  function paintChatCount() {
-    const badge = $("#chatCount");
-    const list = $("#chatList");
-    if (!badge || !list) return;
-    const n = list.querySelectorAll(".lsn-msg").length;
-    badge.textContent = String(n);
-    badge.hidden = n === 0;
+  /* the three lines under the agenda, from the same clock as the header */
+  function paintFacts() {
+    const b = brief();
+    const st = typeof Settle !== "undefined" ? Settle : {};
+    setText("#agLength", Math.round(Number(st.minutes) || Number(b.minutes) || 60) + " min (+" + (Number(st.extra) || 0) + " extended)");
+    setText("#agUsed", (st.startedAt ? Math.floor((Date.now() - st.startedAt) / 60000) : 0) + " min");
+    setText("#agRate", Number(b.rate_kes) ? "KES " + Number(b.rate_kes).toLocaleString() + "/hr" : "—");
   }
 
   /* ---------- when the room opens ---------- */
@@ -677,8 +668,9 @@
   function paintAll() {
     paintHeader();
     paintNotes();
-    paintChatCount();
+    paintFacts();
     paintBoardButton();
+    paintSpeaking();
     paintFee();
     watchLocalMic();
     hookVolume();
@@ -826,6 +818,13 @@
     wire();
     watchRoom();
     paintAll();
+    /* the fee strip and the agenda's clock move with the lesson */
+    setInterval(() => {
+      const live = document.getElementById("liveScreen");
+      if (!live || !live.classList.contains("is-on")) return;
+      paintFee();
+      paintFacts();
+    }, 5000);
   }
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
@@ -835,7 +834,9 @@
   window.LiveUI = {
     paintAll,
     paintNotes,
-    paintChatCount,
+    paintFacts,
+    paintFee,
+    roomMore,
     addNote,
     openEditor,
     saveRevision,

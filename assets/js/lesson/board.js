@@ -18,10 +18,13 @@ const Board = {
   draft: null,
   byId: {},
   tool: "pen",
-  color: "#0c1b14",
-  size: 4,
+  /* the two inks of the room: green for the pen, amber for the second hand */
+  color: "#059669",
+  size: 5,
   canClear: false,
+  mine: new Set(),
   onStroke: null,
+  onUndraw: null,
   onClear: null,
   wired: false,
   ratio: 1
@@ -34,6 +37,7 @@ function boardInit(options) {
   Board.ctx = Board.canvas.getContext("2d");
   Board.canClear = Boolean(o.canClear);
   Board.onStroke = o.onStroke || null;
+  Board.onUndraw = o.onUndraw || null;
   Board.onClear = o.onClear || null;
   boardResize();
   if (!Board.wired) {
@@ -156,6 +160,25 @@ function boardClear(local) {
   if (local && typeof Board.onClear === "function") Board.onClear();
 }
 
+/* Lines taken back by the person who drew them. The tutor clears the board; a
+   learner clears their own working and nobody else's. */
+function boardUndraw(ids) {
+  const gone = new Set((Array.isArray(ids) ? ids : []).map(String));
+  if (!gone.size) return 0;
+  const before = Board.strokes.length;
+  Board.strokes = Board.strokes.filter((s) => !gone.has(s.id));
+  gone.forEach((id) => delete Board.byId[id]);
+  boardRepaint();
+  return before - Board.strokes.length;
+}
+function boardClearMine() {
+  const ids = Array.from(Board.mine);
+  Board.mine = new Set();
+  const n = boardUndraw(ids);
+  if (n && typeof Board.onUndraw === "function") Board.onUndraw(ids);
+  return n;
+}
+
 /* ---------- pointer input ---------- */
 function boardWirePointer() {
   const c = Board.canvas;
@@ -215,6 +238,7 @@ function boardWirePointer() {
     if (!stroke) return;
     if (stroke.pts.length === 1 && moved === 0) stroke.pts.push([stroke.pts[0][0] + 0.001, stroke.pts[0][1]]);
     boardUpsert(stroke, false);
+    Board.mine.add(stroke.id);
     if (typeof Board.onStroke === "function") Board.onStroke(stroke);
     if (ev && ev.pointerId !== undefined) {
       try {
@@ -232,25 +256,21 @@ function boardWirePointer() {
   });
 }
 
-/* ---------- the toolbar ---------- */
+/* ---------- the toolbar ----------
+   Pen, Amber, Clear — and an eraser once the board has the whole stage. */
 function boardToolbar() {
-  on("#toolPen", "click", () => boardPickTool("pen"));
-  on("#toolEraser", "click", () => boardPickTool("eraser"));
   $$(".lsn-swatch").forEach((btn) =>
     btn.addEventListener("click", () => {
-      Board.color = btn.dataset.color || "#0c1b14";
+      Board.color = btn.dataset.color || "#059669";
       boardPickTool("pen");
-      $$(".lsn-swatch").forEach((b) => b.classList.toggle("is-on", b === btn));
     })
   );
-  $$(".lsn-size").forEach((btn) =>
-    btn.addEventListener("click", () => {
-      Board.size = Number(btn.dataset.size) || 4;
-      $$(".lsn-size").forEach((b) => b.classList.toggle("is-on", b === btn));
-    })
-  );
+  on("#toolEraser", "click", () => boardPickTool("eraser"));
   on("#clearBoard", "click", () => {
-    if (!Board.canClear) return;
+    if (!Board.canClear) {
+      toast(boardClearMine() ? "Your lines are off the board" : "You have not drawn anything yet");
+      return;
+    }
     boardClear(true);
     toast("Board cleared");
   });
@@ -258,12 +278,12 @@ function boardToolbar() {
 
 function boardPickTool(tool) {
   Board.tool = tool;
-  const pen = document.getElementById("toolPen");
+  $$(".lsn-swatch").forEach((btn) => {
+    const on = tool === "pen" && btn.dataset.color === Board.color;
+    btn.classList.toggle("is-on", on);
+    btn.setAttribute("aria-pressed", String(on));
+  });
   const er = document.getElementById("toolEraser");
-  if (pen) {
-    pen.classList.toggle("is-on", tool === "pen");
-    pen.setAttribute("aria-pressed", String(tool === "pen"));
-  }
   if (er) {
     er.classList.toggle("is-on", tool === "eraser");
     er.setAttribute("aria-pressed", String(tool === "eraser"));

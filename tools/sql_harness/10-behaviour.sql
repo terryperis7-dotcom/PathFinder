@@ -908,9 +908,17 @@ begin
     update public.bookings set status = 'Ended' where id = p1_bid;
 
     perform set_config('request.jwt.claim.sub', '', true);
-    insert into public.payments (booking_id, learner_id, tutor_id, amount_kes,
-                                 msisdn_masked, status, mode, mpesa_receipt)
-    values (p1_bid, learner, p1_tut, 500, '2547•••678', 'success', 'demo', 'DEMO999');
+    /* 20261231: the table itself refuses the row now, whoever is asking */
+    begin
+      insert into public.payments (booking_id, learner_id, tutor_id, amount_kes,
+                                   msisdn_masked, status, mode, mpesa_receipt)
+      values (p1_bid, learner, p1_tut, 500, '2547•••678', 'success', 'demo', 'DEMO999');
+      insert into results (step, want, got, ok)
+        values ('S2 · the ledger refuses a demo receipt', 'refused', 'allowed', false);
+    exception when check_violation then
+      insert into results (step, want, got, ok)
+        values ('S2 · the ledger refuses a demo receipt', 'refused', 'refused', true);
+    end;
 
     insert into results (step, want, got, ok) values
       ('S2 · a demo row does not settle the session', 'Ended',
@@ -932,6 +940,40 @@ begin
        (select count(*) from jsonb_array_elements(public.pf_admin_payouts(current_date - 7, current_date + 7)->'tutors') t,
                jsonb_array_elements(t->'lines') l
          where (l->>'mode') = 'demo') = 0);
+
+    /* ---- the rate is the one the learner booked at ---- */
+    declare
+      asked integer;
+      kept  integer;
+      cost  integer;
+    begin
+      perform set_config('request.jwt.claim.sub', '', true);
+      update public.tutor_profiles set rate_kes = 450 where id = p1_tut;
+      perform set_config('request.jwt.claim.sub', learner::text, true);
+      insert into public.bookings (learner_id, tutor_id, subject, slot_day, slot_time, mode, minutes, rate_kes)
+      values (learner, p1_tut, 'Rate check', 'Sun', '9:00 AM', 'Online', 60, 1)
+      returning id, rate_kes into p1_bid, asked;
+      insert into results (step, want, got, ok) values
+        ('rate · a request takes the published rate, not the page''s', '450', asked::text, asked = 450);
+      perform set_config('request.jwt.claim.sub', tutor::text, true);
+      update public.bookings set status = 'Confirmed', rate_kes = 2500 where id = p1_bid returning rate_kes into kept;
+      insert into results (step, want, got, ok) values
+        ('rate · the tutor cannot rewrite it on the booking', '450', kept::text, kept = 450);
+      perform set_config('request.jwt.claim.sub', '', true);
+      update public.tutor_profiles set rate_kes = 2500 where id = p1_tut;
+      perform set_config('request.jwt.claim.sub', learner::text, true);
+      update public.bookings set status = 'Running' where id = p1_bid;
+      perform set_config('request.jwt.claim.sub', '', true);
+      perform set_config('pf.system', '1', true);
+      update public.bookings set started_at = now() - interval '60 minutes' where id = p1_bid;
+      perform set_config('pf.system', '', true);
+      perform set_config('request.jwt.claim.sub', learner::text, true);
+      update public.bookings set status = 'Ended' where id = p1_bid returning fee_kes into cost;
+      insert into results (step, want, got, ok) values
+        ('rate · raising the published rate mid-session does not change the fee', '450', cost::text, cost = 450);
+      perform set_config('request.jwt.claim.sub', '', true);
+      update public.tutor_profiles set rate_kes = 450 where id = p1_tut;
+    end;
 
     /* ---- S3 · a booking cannot be created already paid ----
        A learner posts a row that is already Paid, already timed and priced. */

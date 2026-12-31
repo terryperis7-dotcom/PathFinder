@@ -134,12 +134,12 @@ async function attachAndSend(env, key) {
   );
   check(
     "tutor: the actions say what they do",
-    /upload|attach/i.test(text(t.w, '[data-vsub="tsc:TSC registration"]')),
-    text(t.w, '[data-vsub="tsc:TSC registration"]')
+    /upload|attach/i.test(text(t.w, '[data-vsub^="tsc:"]')),
+    text(t.w, '[data-vsub^="tsc:"]')
   );
   check(
     "tutor: nothing claims to be verified before a review",
-    /no document yet/i.test(text(t.w, "#tsBox")),
+    /0\/4 recorded/.test(text(t.w, "#tsBox")) && /not sent yet/i.test(text(t.w, "#tsBox")) && !/Recorded ✓/.test(text(t.w, "#tsBox")),
     text(t.w, "#tsBox").slice(0, 80)
   );
 
@@ -249,7 +249,7 @@ async function attachAndSend(env, key) {
   const demo = await load("tutor/profile.html", DEMO_TUTOR);
   check(
     "demo tutor: all four checks are on the record",
-    (text(demo.w, "#tsBox").match(/Verified/g) || []).length >= 4,
+    (text(demo.w, "#tsBox").match(/Recorded ✓/g) || []).length === 4 && /4\/4 recorded/.test(text(demo.w, "#tsBox")),
     text(demo.w, "#tsBox").slice(0, 60)
   );
   check(
@@ -258,9 +258,9 @@ async function attachAndSend(env, key) {
     demo.d.querySelectorAll("[data-vsub]").length
   );
   check(
-    "demo tutor: the button offers to attach, not to upload again",
-    /attach/i.test(text(demo.w, '[data-vsub="tsc:TSC registration"]')),
-    text(demo.w, '[data-vsub="tsc:TSC registration"]')
+    "demo tutor: the button still offers an upload",
+    /upload/i.test(text(demo.w, '[data-vsub^="tsc:"]')),
+    text(demo.w, '[data-vsub^="tsc:"]')
   );
 
   /* ---------- the paper follows the account, not the key it was filed under ----------

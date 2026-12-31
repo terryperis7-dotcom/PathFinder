@@ -935,51 +935,138 @@ function adAudit() {
   }
   return rows.filter((r) => !r.demoOnly);
 }
+/* ---------- App health & data sources (reference 121904) ----------
+   Twenty-five things that have to be true for this build to tell a learner the
+   truth, each one worked out here, now, from the data and the functions the
+   pages use. No line is written as passing: `ok` is an expression. */
+function adHealth() {
+  const out = [];
+  const add = (cat, text, ok, why) => {
+    let good = false;
+    try {
+      good = Boolean(typeof ok === "function" ? ok() : ok);
+    } catch (e) {
+      why = String((e && e.message) || e);
+    }
+    out.push({ cat, text, ok: good, why: good ? "" : why || "This did not hold when it was run." });
+  };
+  const count = (t) => PF_INST.filter((i) => i.type === t).length;
+  const https = (u) => /^https:\/\//.test(u || "");
+  const unique = (list) => new Set(list).size === list.length;
+  const all = (grade) => SUBJECTS.reduce((g, s) => Object.assign(g, { [s]: grade }), {});
+  const bill = (rate, minutes) => {
+    /* the same arithmetic a lesson is priced with, on a lesson nobody booked */
+    const id = "health-check";
+    const had = PF_TUTORS.find((t) => t.id === id);
+    const probe = had || { id, rate };
+    probe.rate = rate;
+    if (!had) PF_TUTORS.push(probe);
+    const now = Date.now();
+    try {
+      return pfSessFee({ tutorId: id, status: "Ended", minutes, startedAt: now - minutes * 60000, endedAt: now });
+    } finally {
+      if (!had) PF_TUTORS.splice(PF_TUTORS.indexOf(probe), 1);
+    }
+  };
+
+  add("Datasets", PF_INST.length + " institutions in directory", PF_INST.length >= 80);
+  add("Datasets", count("Public University") + " public chartered universities", count("Public University") >= 35);
+  add("Datasets", count("Private University") + " private universities", count("Private University") >= 25);
+  add("Datasets", "Unique institution IDs & codes", unique(PF_INST.map((i) => i.id)) && unique(PF_INST.map((i) => i.code)));
+  add("Datasets", COUNTIES.length + " counties, no duplicates", COUNTIES.length === 47 && unique(COUNTIES));
+  add(
+    "Datasets",
+    PF_CLUSTERS.length + " KUCCPS cluster groups with 4 slots each",
+    PF_CLUSTERS.length === 14 && PF_CLUSTERS.every((c) => Array.isArray(c.slots) && c.slots.length === 4)
+  );
+  add("Datasets", PF_SCH.length + " scholarships all linking to https", PF_SCH.length >= 12 && PF_SCH.every((s) => https(s.url)));
+  add("Datasets", "Institution websites all https (where listed)", PF_INST.every((i) => !i.site || https(i.site)));
+  add("Datasets", PF_FUNDS.length + " HEF funding bands", PF_FUNDS.length === 5);
+  if (adIsLive()) {
+    const live = adLiveTutorRows();
+    add("Datasets", live.length + " tutor record" + (live.length === 1 ? "" : "s") + " in the database", Array.isArray(live));
+  } else add("Datasets", PF_TUTORS.length + " pilot tutor profiles present", PF_TUTORS.length === 8);
+  add(
+    "Datasets",
+    PF_QUESTIONS.length + " quiz questions, each with 4 options",
+    PF_QUESTIONS.length === 6 && PF_QUESTIONS.every((q) => (q.options || q.o || []).length === 4)
+  );
+  add("Cluster maths", "All-B best-7 aggregate is " + computeCluster(all("B")).t + " / 84", computeCluster(all("B")).t === 63);
+  add("Cluster maths", "Straight A reaches 48.000 points", () => slotCluster(PF_CLUSTERS[0].slots, all("A")).weighted.toFixed(3) === "48.000");
+  add("Cluster maths", "Every cluster group finds its four subjects", PF_CLUSTERS.every((c) => slotCluster(c.slots, all("B")).chosen.length === 4));
+  add("Cluster maths", "No grades entered gives zero, not a guess", slotCluster(PF_CLUSTERS[0].slots, {}).weighted === 0);
+  add("Career check", "All six RIASEC letters can be reached", ["R", "I", "A", "S", "E", "C"].every((l) => (LETTER_APP[l] || 0) >= 2));
+  add("Fees", "1 minute at KES 400/hr is KES " + bill(400, 1), bill(400, 1) === 10);
+  add("Fees", "30 minutes at KES 460/hr is KES " + bill(460, 30), bill(460, 30) === 230);
+  add("Fees", "Commission and tutor share add up to the fee", pfTutorNet(1000) + 1000 * pfCommission() === 1000);
+  add("Fees", "No demo receipts in the ledger", !(S.payments || []).some((r) => r && (r.mode === "demo" || /^DEMO/i.test(r.receipt || ""))));
+  add("Safety", "Chat filter stops 0712 345 678", safetyCheck("call me on 0712 345 678").length > 0);
+  add("Safety", "Chat filter stops @handles and social apps", safetyCheck("find me @brian_k").length > 0 && safetyCheck("message me on WhatsApp").length > 0);
+  add("Safety", "Chat filter lets a normal question through", safetyCheck("Can we go over question 4 of paper 2 on Saturday?").length === 0);
+  add("Safety", "This build ships the public key only", () => {
+    const key = String((typeof SUPABASE !== "undefined" && SUPABASE.anonKey) || "");
+    return !key || /^sb_publishable_/.test(key) || /"role":"anon"/.test(atob((key.split(".")[1] || "").replace(/-/g, "+").replace(/_/g, "/")));
+  });
+  add("Storage", "This browser saves and reads back", () => {
+    localStorage.setItem("pf-health", "1");
+    const v = localStorage.getItem("pf-health");
+    localStorage.removeItem("pf-health");
+    return v === "1";
+  }, "Private browsing or a full device: nothing typed here will be kept.");
+  return out;
+}
+const AD_SOURCES = [
+  ["KUCCPS", "https://students.kuccps.ac.ke/", "Placement, cluster weights, programme catalogue"],
+  ["HEF", "https://hef.co.ke/", "Scholarship, loan and bursary application"],
+  ["HELB", "https://www.helb.co.ke/", "Loan tracking, upkeep"],
+  ["Universities Fund", "https://www.universitiesfund.go.ke/", "Differentiated scholarship"],
+  ["CUE", "https://www.cue.or.ke/", "Accredited universities and programmes"],
+  ["TVETA", "https://www.tveta.go.ke/", "TVET accreditation"],
+  ["KMTC", "https://kmtc.ac.ke/", "KMTC campuses and courses"],
+  ["KNEC", "https://www.knec.ac.ke/", "KCSE results and examination circulars"]
+];
 function adData() {
-  const rows = adAudit();
-  const pass = rows.filter((r) => r.s === "pass").length;
-  const adv = rows.filter((r) => r.s === "adv").length;
-  const fail = rows.filter((r) => r.s === "fail").length;
-  const sources = [
-    ["KUCCPS", "https://students.kuccps.ac.ke/", "Placement, cluster weights, programme catalogue"],
-    ["HEF", "https://hef.co.ke/", "Scholarship, loan and bursary application"],
-    ["HELB", "https://www.helb.co.ke/", "Loan tracking, upkeep"],
-    ["Universities Fund", "https://www.universitiesfund.go.ke/", "Differentiated scholarship"],
-    ["CUE", "https://www.cue.or.ke/", "Accredited universities and programmes"],
-    ["TVETA", "https://www.tveta.go.ke/", "TVET accreditation"],
-    ["KMTC", "https://kmtc.ac.ke/", "KMTC campuses and courses"]
-  ];
-  return `${adSection("data")}
-  <div class="ac-kpis">
-    ${adKpi(PF_INST.length, "Institutions")}
-    ${adKpi(PF_SCH.length, "Scholarships")}
-    ${adKpi(PF_CLUSTERS.length, "Cluster groups")}
-    ${adKpi(pass + "/" + rows.length, "Checks passed", fail ? fail + " failing" : adv + " advisory", fail ? "warn" : "good")}
-  </div>
-  <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
-    <span class="chip green">${ic("i-check", "sm")} ${pass} passed</span>
-    <span class="chip amber">${adv} advisory</span>
-    ${fail ? `<span class="chip red">${fail} error</span>` : '<span class="chip">0 errors</span>'}
-    <button class="btn btn-ghost btn-sm" style="margin-left:auto" data-adact="rerun-audit">${ic("i-refresh", "sm")} Re-run</button>
-    <button class="btn btn-ghost btn-sm" data-adact="export-audit">${ic("i-download", "sm")} Export</button>
-  </div>
-  <div class="ac-grid two">
-    <div class="ac-panel"><h3>Reference data</h3>
-      ${rows.map((r) => `<div class="audit-row"><span class="ck ${r.s === "pass" ? "done" : "wait"}"${r.s === "fail" ? ' style="background:var(--red);border-color:var(--red);color:#fff"' : ""}>${r.s === "pass" ? "✓" : r.s === "adv" ? "!" : "✕"}</span><div class="txt"><b>${esc(r.t)}</b><p>${esc(r.d)}</p></div><span class="chip ${r.s === "pass" ? "green" : r.s === "adv" ? "amber" : "red"}">${r.s === "pass" ? "pass" : r.s === "adv" ? "advisory" : "error"}</span></div>`).join("")}
-    </div>
-    <div>
-      <div class="ac-panel" style="margin-bottom:10px"><h3>Official sources</h3><p class="tiny muted" style="margin-bottom:4px">Every link opens the authority's own site over HTTPS.</p>
-        ${sources.map(([n, u, d]) => `<div class="ac-src"><span class="ac-dot green" style="width:26px;height:26px;flex-basis:26px">${ic("i-ext", "sm")}</span><a href="${u}" target="_blank" rel="noopener">${esc(n)}</a><span class="tiny muted" style="max-width:44%;text-align:right">${esc(d)}</span></div>`).join("")}
+  const rows = adHealth();
+  const pass = rows.filter((r) => r.ok).length;
+  const live = adIsLive();
+  const tick = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>';
+  const cross = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>';
+  return `<div class="px">
+    <header class="px-head">
+      <div><h1>App health &amp; data sources</h1>
+        <p>Role-gated reviewer console · ${
+          live
+            ? "Every check below reads what this build is serving right now, so you can audit it before a learner does."
+            : "In demo mode anyone can preview it so you can audit every workflow safely."
+        }</p></div>
+      <div class="px-head-acts">${
+        live
+          ? `<a class="px-btn" href="${urlFor("institutions")}">Open the public directory</a>`
+          : `<button class="px-btn" type="button" data-demo="student">Back to student view</button>`
+      }</div>
+    </header>
+    <section class="px-card px-health" aria-live="polite">
+      <div class="px-health-top">
+        <div><h2 class="px-h2"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m8.5 12.2 2.4 2.4 4.6-4.9"/></svg> ${pass} of ${rows.length} automated checks passing</h2>
+          <p>Executed live in JavaScript inside this browser right now — not hard-coded text.</p></div>
+        <button class="px-btn is-go" type="button" data-adact="rerun-audit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg> Re-run all checks</button>
       </div>
-      <div class="ac-panel"><h3>Re-verify each intake</h3>
-        <div class="ac-list">
-          <div class="ac-li"><span class="ac-dot amber">${ic("i-target")}</span><div class="ac-mid"><b>Programme cut-offs</b><span>Per-course, per-year. Never present a past cut-off as a promise.</span></div></div>
-          <div class="ac-li"><span class="ac-dot amber">${ic("i-calc")}</span><div class="ac-mid"><b>Cluster subject lists</b><span>A changed mandatory subject changes a learner's whole result.</span></div></div>
-          <div class="ac-li"><span class="ac-dot amber">${ic("i-coins")}</span><div class="ac-mid"><b>HEF and HELB bands</b><span>Funding rules follow the budget statement, not last year's page.</span></div></div>
-          <div class="ac-li"><span class="ac-dot sky">${ic("i-cal")}</span><div class="ac-mid"><b>Scholarship deadlines</b><span>Twelve funds, each with its own window. Mark the ones that close.</span></div></div>
-        </div>
-      </div>
-    </div>
+      <div class="px-checks">${rows
+        .map(
+          (r) =>
+            `<div class="px-check${r.ok ? "" : " is-bad"}">${r.ok ? tick : cross}<div><span>[${esc(r.cat)}]</span>${esc(r.text)}${
+              r.ok ? "" : `<small>${esc(r.why)}</small>`
+            }</div></div>`
+        )
+        .join("")}</div>
+    </section>
+    <section class="px-card px-sources">
+      <h2 class="px-h2">Data sources</h2>
+      <ul>${AD_SOURCES.map(
+        ([n, u, d]) => `<li><a href="${u}" target="_blank" rel="noopener">${esc(n)} ↗</a><span>${esc(d)}</span></li>`
+      ).join("")}</ul>
+      <div style="margin-top:16px"><button class="px-btn" type="button" data-adact="export-audit">${ic("i-download")} Export the audit</button></div>
+    </section>
   </div>`;
 }
 
@@ -1324,10 +1411,10 @@ function adSignals() {
              already sent. A payout is RECORDED here; moving the money is done
              by hand (or, later, by a B2C edge function), so the button never
              claims to have sent anything.
-   Rows come from this device (S.payments, written by the simulator) and from
-   public.payments when the console is signed in. Every row carries its mode, so
-   a DEMO receipt can never be read as real money. */
-const AD_PAY_FILTER = { mode: "all", status: "all", range: "all", q: "" };
+   Rows come from this device and from public.payments when the console is signed
+   in. Only money is listed: a rehearsal in the simulator is not a payment, so it
+   is never written, never read and never added up here. */
+const AD_PAY_FILTER = { status: "all", range: "all", q: "" };
 /* the platform's cut is a setting, not a constant: see pfCommission() in core.js */
 const AD_PAY_FEE = 20; /* one B2C send per tutor per payout run */
 
@@ -1364,7 +1451,7 @@ async function adPaymentsLoad() {
   }
   try {
     const rows = await sb.select(
-      "payments?select=id,booking_id,amount_kes,fee_kes,status,mode,msisdn_masked,mpesa_receipt,result_desc,created_at&order=created_at.desc&limit=200"
+      "payments?select=id,booking_id,amount_kes,fee_kes,status,mode,msisdn_masked,mpesa_receipt,result_desc,created_at&mode=eq.mpesa&order=created_at.desc&limit=200"
     );
     window.__adPay = { live: true, rows: rows || [] };
   } catch (e) {
@@ -1376,7 +1463,8 @@ async function adPaymentsLoad() {
 /* One shape for both sources. `at` is a timestamp; `who` is a name when this
    device knows it, otherwise the learner id from the row. */
 function adPayRows() {
-  const local = (Array.isArray(S.payments) ? S.payments : []).map((r) => {
+  const money = (r) => r && r.mode !== "demo" && !/^DEMO/i.test(String(r.receipt || r.mpesa_receipt || ""));
+  const local = (Array.isArray(S.payments) ? S.payments : []).filter(money).map((r) => {
     const b = adBookings().find((x) => String(x.id) === String(r.bookingId)) || {};
     return {
       id: r.id,
@@ -1386,7 +1474,7 @@ function adPayRows() {
       subject: r.subject || b.subject || "Session",
       amount: Math.round(Number(r.amount) || 0),
       status: r.status || "success",
-      mode: r.mode || "demo",
+      mode: "mpesa",
       masked: r.masked || "",
       receipt: r.receipt || "",
       at: r.ts || Date.now(),
@@ -1394,7 +1482,7 @@ function adPayRows() {
       source: "device"
     };
   });
-  const server = ((window.__adPay && window.__adPay.rows) || []).map((r) => ({
+  const server = ((window.__adPay && window.__adPay.rows) || []).filter(money).map((r) => ({
     id: r.id,
     bookingId: r.booking_id,
     learner: r.learner_id ? "Learner " + String(r.learner_id).slice(0, 6) : "Learner",
@@ -1402,7 +1490,7 @@ function adPayRows() {
     subject: "Session #" + r.booking_id,
     amount: Math.round(Number(r.amount_kes) || 0),
     status: r.status || "pending",
-    mode: r.mode || "mpesa",
+    mode: "mpesa",
     masked: r.msisdn_masked || "",
     receipt: r.mpesa_receipt || "",
     at: r.created_at ? Date.parse(r.created_at) : Date.now(),
@@ -1424,7 +1512,6 @@ function adPayShown() {
     AD_PAY_FILTER.range === "7" ? Date.now() - 7 * 864e5 : AD_PAY_FILTER.range === "30" ? Date.now() - 30 * 864e5 : 0;
   return adPayRows().filter((r) => {
     if (since && (r.at || 0) < since) return false;
-    if (AD_PAY_FILTER.mode !== "all" && r.mode !== AD_PAY_FILTER.mode) return false;
     if (AD_PAY_FILTER.status !== "all" && r.status !== AD_PAY_FILTER.status) return false;
     if (!q) return true;
     return [r.learner, r.tutor, r.subject, r.receipt, r.masked].join(" ").toLowerCase().indexOf(q) !== -1;
@@ -1437,8 +1524,7 @@ function adPayTotals(rows) {
   return {
     count: rows.length,
     paid: ok.length,
-    kes: sum(ok.filter((r) => r.mode === "mpesa")),
-    demo: sum(ok.filter((r) => r.mode === "demo")),
+    kes: sum(ok),
     failed: rows.filter((r) => r.status !== "success" && r.status !== "pending").length
   };
 }
@@ -1459,13 +1545,11 @@ function adPayouts() {
     .forEach((r) => {
       const name = r.tutor || "Unassigned";
       const key = name.toLowerCase();
-      if (!groups.has(key)) groups.set(key, { tutor: name, ids: [], lessons: [], gross: 0, real: 0, demo: 0 });
+      if (!groups.has(key)) groups.set(key, { tutor: name, ids: [], lessons: [], gross: 0 });
       const g = groups.get(key);
       g.ids.push(String(r.id));
       g.lessons.push(r);
       g.gross += r.amount;
-      if (r.mode === "demo") g.demo += r.amount;
-      else g.real += r.amount;
     });
   return Array.from(groups.values())
     .map((g) => {
@@ -1479,8 +1563,7 @@ function adPayouts() {
         commission: commission,
         fee: fee,
         send: Math.max(0, g.gross - commission),
-        net: Math.max(0, commission - fee),
-        allDemo: g.real === 0
+        net: Math.max(0, commission - fee)
       };
     })
     .sort((a, b) => b.send - a.send);
@@ -1734,15 +1817,6 @@ function adPayTools() {
       ],
       132
     )}
-    ${sel(
-      "mode",
-      [
-        ["all", "Any mode"],
-        ["mpesa", "M-Pesa"],
-        ["demo", "Demo"]
-      ],
-      120
-    )}
   </div>`;
 }
 
@@ -1754,35 +1828,21 @@ function adPayments() {
   const run = adPayRun(Date.now());
   const sum = (list, f) => list.reduce((a, x) => a + f(x), 0);
   const settled = all.filter((r) => r.status === "success");
-  const real = sum(
-    settled.filter((r) => r.mode !== "demo"),
-    (r) => r.amount
-  );
-  const demo = sum(
-    settled.filter((r) => r.mode === "demo"),
-    (r) => r.amount
-  );
+  const real = sum(settled, (r) => r.amount);
   /* live: the week says what is owed, not this device */
   const sheetRows = sb.live() ? adSheetTutors(window.__adSheet) : [];
   const owedAll = sheetRows.length ? sheetRows.reduce((a, r) => a + r.due, 0) : sum(outs, (g) => g.send);
-  const owedDemo = sum(
-    outs.filter((g) => g.allDemo),
-    (g) => g.send
-  );
   const fees = sum(outs, (g) => g.fee);
-  const commission = Math.round((real + demo) * pfCommission());
+  const commission = Math.round(real * pfCommission());
 
   const head = `${adSection("payments")}
   <div class="ac-kpis pay-kpis" style="margin-bottom:12px">
     ${adKpi(
       adPayMoney(real),
       "collected by M-Pesa",
-      (settled.length - settled.filter((r) => r.mode === "demo").length || 0) +
-        " real payment" +
-        (settled.length - settled.filter((r) => r.mode === "demo").length === 1 ? "" : "s"),
+      settled.length + " payment" + (settled.length === 1 ? "" : "s"),
       "good"
     )}
-    ${adKpi(adPayMoney(demo), "demo receipts", "no money moved", "amber")}
     ${adKpi(adPayMoney(owedAll), "owed to tutors", outs.length + " tutors · due " + adPayDay(run))}
     ${adKpi(adPayMoney(commission), "your commission", pfCommissionPct() + "%" + (fees ? " · less " + adPayMoney(fees) + " fees" : ""))}
     ${adKpi(unpaid.length, "ended, unpaid", unpaid.length ? adPayMoney(sum(unpaid, (u) => u.amount)) + " owing" : "none", unpaid.length ? "warn" : "")}
@@ -1798,7 +1858,7 @@ function adPayments() {
             .map(
               (p) => `<tr data-payoutrec="${esc(String(p.id))}">
                 <td>${adPayDay(p.ts)}<span class="pay-sub">${adPayWhen(p.ts)}</span></td>
-                <td>${esc(p.tutor)}${p.mode === "demo" ? ` <span class="chip demo" style="font-size:9px">DEMO</span>` : ""}</td>
+                <td>${esc(p.tutor)}</td>
                 <td class="num">${(p.lessonIds || []).length}</td>
                 <td class="num pay-send">${adPayMoney(p.send)}</td>
                 <td class="mono">${p.receipt ? esc(p.receipt) : `<span class="muted">no code</span>`}</td>
@@ -1830,24 +1890,18 @@ function adPayments() {
       </div>`
     : "";
 
-  if (!all.length)
-    return (
-      head +
-      histBlock +
-      unpaidBlock +
-      adEmpty(
-        "No payments yet",
-        "A settled lesson appears here with its M-Pesa code, and the tutor's balance is added up under it.",
-        `<button class="btn btn-ghost btn-sm" style="margin-top:10px" data-act="pay-export">${ic("i-download", "sm")} Export PDF</button>`
-      )
-    );
+  /* nobody has paid yet: the refunds and the commission still have to be reachable */
+  const nothingYet = adEmpty(
+    "No payments yet",
+    "A settled lesson appears here with its M-Pesa code, and the tutor's balance is added up above it."
+  );
 
   const payoutRows = outs.length
     ? outs
         .map((g) => {
           const enc = esc(encodeURIComponent(g.tutor));
           return `<tr data-payout="${esc(g.tutor)}">
-            <td class="pay-n"><b>${esc(g.tutor)}</b>${g.allDemo ? ` <span class="chip demo" style="font-size:9px">DEMO</span>` : ""}</td>
+            <td class="pay-n"><b>${esc(g.tutor)}</b></td>
             <td class="num" data-l="Lessons">${g.ids.length}</td>
             <td class="num" data-l="Collected">${adPayMoney(g.gross)}</td>
             <td class="num" data-l="Our ${pfCommissionPct()}%">${adPayMoney(g.commission)}</td>
@@ -1865,7 +1919,7 @@ function adPayments() {
 
   const payouts = `<div class="ac-panel" style="margin-bottom:12px">
     <div class="ac-sec" style="margin-top:0">
-      <div><h2>To pay tutors</h2><p>${outs.length} tutor${outs.length === 1 ? "" : "s"} · ${adPayMoney(owedAll)} · run ${adPayDay(run)}${owedDemo ? " · " + adPayMoney(owedDemo) + " demo" : ""}</p></div>
+      <div><h2>To pay tutors</h2><p>${outs.length} tutor${outs.length === 1 ? "" : "s"} · ${adPayMoney(owedAll)} · run ${adPayDay(run)}</p></div>
       <div style="display:flex;gap:8px;align-items:center">
         <button class="btn btn-ghost btn-sm" data-adact="commission-edit" type="button">${ic("i-percent", "sm")} Commission ${pfCommissionPct()}%</button>
         <button class="btn btn-ghost btn-sm" data-act="payout-export" type="button">${ic("i-download", "sm")} Export</button>
@@ -1895,7 +1949,7 @@ function adPayments() {
         <td class="what">${esc(r.subject)}<span class="pay-sub">#${esc(String(r.bookingId))}${r.minutes ? " · " + esc(String(r.minutes)) + " min" : ""}</span></td>
         <td class="tut">${esc(r.tutor || "—")}</td>
         <td class="mono code">${r.receipt ? esc(r.receipt) : `<span class="muted">—</span>`}</td>
-        <td class="st"><span class="chip ${tone}" style="font-size:9.5px">${r.status === "success" ? "settled" : esc(r.status)}</span>${r.mode === "demo" ? ` <span class="chip demo" style="font-size:9.5px">DEMO</span>` : ""}</td>
+        <td class="st"><span class="chip ${tone}" style="font-size:9.5px">${r.status === "success" ? "settled" : esc(r.status)}</span></td>
       </tr>`;
     })
     .join("");
@@ -1921,7 +1975,7 @@ function adPayments() {
      the database. The on-device ledger below it stays as the demo build's view,
      and both say which one is which. */
   const sheetLive = sb.live() ? adSheetBlock() : "";
-  return head + sheetLive + adRefunds() + payouts + histBlock + unpaidBlock + ledger;
+  return head + sheetLive + adRefunds() + payouts + histBlock + unpaidBlock + (all.length ? ledger : nothingYet);
 }
 
 /* ============================================================
@@ -2139,15 +2193,15 @@ function adPayTutor(name) {
   const g = adPayoutFor(name);
   if (!g) return toast("That tutor has nothing outstanding.", "i-info");
   openModal(`<div style="display:flex;align-items:center;gap:10px;margin-bottom:10px">
-      <span class="ac-dot ${g.allDemo ? "amber" : "green"}">${ic("i-coins")}</span>
-      <div class="ac-mid"><b>Pay ${esc(g.tutor)}</b><span style="display:block;font-size:12px;color:var(--muted)">${g.ids.length} lesson${g.ids.length === 1 ? "" : "s"}${g.allDemo ? " · DEMO" : ""}</span></div>
+      <span class="ac-dot green">${ic("i-coins")}</span>
+      <div class="ac-mid"><b>Pay ${esc(g.tutor)}</b><span style="display:block;font-size:12px;color:var(--muted)">${g.ids.length} lesson${g.ids.length === 1 ? "" : "s"}</span></div>
     </div>
     <div class="pay-total">
       <div><span>Collected</span><b>${adPayMoney(g.gross)}</b></div>
       <div><span>Our ${pfCommissionPct()}%</span><b>−${adPayMoney(g.commission)}</b></div>
       <div class="strong"><span>Send by M-Pesa</span><b>${adPayMoney(g.send)}</b></div>
     </div>
-    <label class="flab">M-Pesa code you sent <input class="input" id="payoutCode" placeholder="${g.allDemo ? "left blank = DEMO code" : "e.g. NLJ7RT61SV"}" /></label>
+    <label class="flab">M-Pesa code you sent <input class="input" id="payoutCode" placeholder="e.g. NLJ7RT61SV" /></label>
     <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px">
       <button class="btn btn-ghost btn-sm" data-act="modal-close" type="button">Cancel</button>
       <button class="btn btn-dark btn-sm" data-adact="payout-save:${esc(encodeURIComponent(g.tutor))}" type="button">${ic("i-check", "sm")} Record payout</button>
@@ -2158,7 +2212,7 @@ function adPaySave(name) {
   if (!g) return closeModal();
   const el = document.getElementById("payoutCode");
   const typed = String((el && el.value) || "").trim();
-  const code = typed || (g.allDemo ? "DEMO-PO-" + String(Date.now()).slice(-6) : "");
+  const code = typed;
   S.payouts = Array.isArray(S.payouts) ? S.payouts : [];
   S.payouts.unshift({
     id: "po-" + Date.now(),
@@ -2170,7 +2224,7 @@ function adPaySave(name) {
     fee: g.fee,
     send: g.send,
     lessonIds: g.ids.slice(),
-    mode: g.allDemo ? "demo" : "mpesa",
+    mode: "mpesa",
     receipt: code
   });
   save();
@@ -3156,7 +3210,8 @@ function renderAdmin() {
                       : k === "dpa"
                         ? adDpa()
                         : adDash();
-  box.innerHTML = adHead() + adTabsHTML() + body;
+  /* App health carries its own heading and is reached from the sidebar */
+  box.innerHTML = k === "data" ? body : adHead() + adTabsHTML() + body;
   S.adTab = k;
   reveal();
   /* the deployment tab is the only one that asks the server for telemetry, and
@@ -3478,7 +3533,7 @@ function adClick(e) {
         lessons_detail: g.lessons
           .map((r) => new Date(r.at).toISOString().slice(0, 10) + " " + r.subject + " " + r.amount)
           .join(" | "),
-        mode: g.allDemo ? "demo" : "mpesa"
+        mode: "mpesa"
       })),
       "pathfinder-tutor-payouts.csv"
     );
@@ -3815,7 +3870,12 @@ function adClick(e) {
       );
     return;
   }
-  if (verb === "rerun-audit" || verb === "rerun-deploy") return renderAdmin();
+  if (verb === "rerun-audit") {
+    renderAdmin();
+    const n = adHealth();
+    return toast(n.filter((r) => r.ok).length + " of " + n.length + " checks passed just now", "i-check");
+  }
+  if (verb === "rerun-deploy") return renderAdmin();
   if (verb === "signals")
     return adSignalsLoad().then((d) => {
       renderAdmin();

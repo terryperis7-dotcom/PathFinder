@@ -72,8 +72,8 @@ can do about this session?_
 | Signed, not paid   | pay from the card          | M-Pesa / demo flow                |
 | Paid / Completed   | receipt, or leave a review | the call summary, or the rating   |
 
-The tutor's ledger (`tutor/sessions.html` → Session log) obeys the same rule: it
-says what each session is worth at the published rate and offers one way in —
+The tutor reads the same page as the learner (`tutor/sessions.html` → Sessions &
+calls): it says what each session is worth at the published rate and offers one way in —
 _Join the call_, _Return to the call_ or _Agree the fee_ — and it cannot end a
 session, because only the call can do that.
 

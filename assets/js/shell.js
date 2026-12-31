@@ -126,7 +126,7 @@ const CRUMB = {
   profile: "My profile",
   tspace: "Overview",
   "tutor-students": "My students",
-  "tutor-sessions": "Session log",
+  "tutor-sessions": "Sessions & calls",
   "tutor-schedule": "Availability",
   "tutor-profile": "Verification",
   "tutor-details": "My details",
@@ -135,7 +135,7 @@ const CRUMB = {
   "admin-payments": "Payments",
   "admin-users": "User control",
   "admin-safety": "Safety & reports",
-  "admin-data": "Data audit",
+  "admin-data": "App health & data sources",
   "admin-institutions": "Institution directory",
   "admin-deployment": "Deployment centre",
   "admin-dpa": "Data protection"
@@ -165,7 +165,6 @@ const I18N = {
     requests: "Requests",
     students: "My students",
     availability: "Availability",
-    sessionlog: "Session log",
     verification: "Verification",
     users: "User control",
     safety: "Safety & reports",
@@ -179,7 +178,7 @@ const I18N = {
     homepage2: "Public homepage",
     accountws: "Account & workspace",
     safetycentre: "Safety centre",
-    audit: "Reference audit",
+    audit: "App health & data",
     deploy: "Deployment centre",
     dpa: "Data protection",
     homepage: "Public homepage",
@@ -209,7 +208,6 @@ const I18N = {
     requests: "Maombi",
     students: "Wanafunzi wangu",
     availability: "Upatikanaji",
-    sessionlog: "Kumbukumbu",
     verification: "Uthibitisho",
     users: "Watumiaji",
     safety: "Usalama & ripoti",
@@ -237,6 +235,8 @@ const lang = () => (S && S.lang) || "en";
 const t = (k) => (I18N[lang()] && I18N[lang()][k]) || I18N.en[k] || k;
 
 function urlFor(view, params) {
+  /* "sessions" means mine, whoever is asking */
+  if (view === "sessions" && typeof SESSION !== "undefined" && SESSION && SESSION.role === "tutor") view = "tutor-sessions";
   let u = PF_ROOT + (URLS[view] || "index.html");
   if (params) {
     const q = new URLSearchParams(params).toString();
@@ -272,6 +272,8 @@ function pfRequestSession(o) {
     status: "Requested",
     /* the tutor can change this when accepting; 60 is what a request assumes */
     minutes: 60,
+    /* the price on the card at this moment is the price of this session */
+    rateKes: Number(t.rate) || undefined,
     ts: Date.now(),
     learner,
     mine: true
@@ -396,7 +398,7 @@ function renderShell() {
       ${navLink("tspace", "i-home", "Workspace", pending || "", inWork && PF_PAGE === "tspace")}
       ${navLink("tutor-students", "i-users", t("students"), "", PF_PAGE === "tutor-students")}
       ${navLink("tutor-schedule", "i-clock", t("availability"), "", PF_PAGE === "tutor-schedule")}
-      ${navLink("tutor-sessions", "i-file", t("sessionlog"), logged || "", PF_PAGE === "tutor-sessions")}
+      ${navLink("tutor-sessions", "i-cal", "Sessions & calls", logged || "", PF_PAGE === "tutor-sessions")}
       ${navLink("tutor-messages", "i-chat", "Messages", myUnreadCount() || "", PF_PAGE === "tutor-messages")}
       <h5>${t("trust")}</h5>
       ${navLink("tutor-details", "i-user", "My details", "", PF_PAGE === "tutor-details")}
@@ -474,13 +476,33 @@ function renderShell() {
      you are. It used to be `Student <span>/ Overview</span>` and the one phone
      rule hid the span — leaving "Student" on its own. */
   const crumb = document.getElementById("crumb");
-  if (crumb)
+  if (crumb && PF_PAGE === "tspace")
+    crumb.innerHTML = `<span class="px-crumb"><span class="px-crumb-1">Tutor workspace${
+      SESSION && SESSION.demo ? '<span class="px-chip is-amber">Sample data</span>' : ""
+    }</span><span class="px-crumb-2">Everything you do here saves automatically${
+      SESSION && SESSION.demo ? " on this device" : ""
+    }</span></span>`;
+  else if (crumb)
     crumb.innerHTML = `<span class="cr-role">${esc(SESSION ? (SESSION.role === "admin" ? "Administrator" : SESSION.role === "tutor" ? "Tutor" : "Student") : "Student")}</span><span class="cr-sep" aria-hidden="true">/</span><span class="cr-page">${esc(CRUMB[PF_PAGE] || "")}</span>`;
 
   const chip = document.getElementById("userChip");
   if (chip) {
     const nm = SESSION ? SESSION.name : S.profile.name || "Guest";
     chip.innerHTML = `<span style="width:38px;height:38px;border-radius:50%;overflow:hidden;display:grid">${genAvatar(nm, 38)}</span><span class="ut"><b>${esc(nm.split(" ")[0])}</b><small>${esc(SESSION ? (role === "admin" ? "Administrator" : role === "tutor" ? "Tutor" : S.profile.stage || roleLabel()) : "Guest · not saved")}</small></span>`;
+    if (PF_PAGE === "tspace") {
+      /* the workspace bar: the way out to the public site, then the person */
+      const photo = S.profile && S.profile.avatar && S.profile.avatar.kind === "upload" ? S.profile.avatar.data : "";
+      chip.innerHTML = `<span class="px-face">${photo ? `<img src="${esc(photo)}" alt="">` : esc((nm[0] || "?").toUpperCase())}</span><svg class="ic px-chev" aria-hidden="true"><use href="#i-chev"/></svg>`;
+      if (!document.getElementById("pubSite")) {
+        const site = document.createElement("a");
+        site.id = "pubSite";
+        site.className = "px-top-btn is-site";
+        site.href = PF_ROOT + "index.html";
+        site.innerHTML = ic("i-home") + " Public site";
+        const lang2 = document.getElementById("langBtn");
+        if (lang2 && lang2.parentNode) lang2.parentNode.insertBefore(site, lang2);
+      }
+    }
     chip.setAttribute("aria-haspopup", "dialog");
     chip.setAttribute("aria-expanded", "false");
     chip.onclick = () => (SESSION && typeof pfOpenProfileCard === "function" ? pfOpenProfileCard() : go("signin"));
@@ -520,7 +542,7 @@ function renderShell() {
               ["i-home", "Workspace", "tspace"],
               ["i-cal", "Requests", "tspace", { tab: "requests", badge: tutorPending }],
               ["i-users", "Students", "tutor-students"],
-              ["i-file", "Sessions", "tutor-sessions"],
+              ["i-video", "Sessions", "tutor-sessions"],
               ["i-chat", "Messages", "tutor-messages", { badge: myUnreadCount() }]
             ]
           : [
@@ -532,7 +554,7 @@ function renderShell() {
             ];
     bn.innerHTML = bnItems
       .map(([icon, label, view, extra]) => {
-        const params = extra && (extra.tab || extra.badge) ? extra : null;
+        const params = extra && extra.tab ? { tab: extra.tab } : null;
         const on =
           role === "admin"
             ? adTabNow

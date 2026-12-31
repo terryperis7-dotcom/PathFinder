@@ -55,6 +55,9 @@ const ONB_PAPERS = [
   ["safe", "Safeguarding training", "Any recognised child-protection certificate."]
 ];
 
+/* which documents this person has opened on this visit */
+const ONB_OPEN = new Set();
+
 function renderWelcome() {
   const box = $("#welcomeBox");
   if (!box) return;
@@ -88,7 +91,7 @@ function renderWelcome() {
   const top = `<div class="onb-top">
       <a class="onb-brand" href="${PF_ROOT}index.html">
         <span class="onb-mark"><svg viewBox="0 0 24 24"><path d="M7 20V5h7a5 5 0 010 10H10"/></svg></span>
-        PathFinder <small>KENYA</small>
+        PathFinder <small>${tutor ? "Tutor setup" : "KENYA"}</small>
       </a>
       <span class="onb-count">${r.step + 1} / ${total}</span>
       <a class="onb-exit" href="${PF_ROOT}index.html" title="Leave setup — you can come back">Exit</a>
@@ -109,40 +112,32 @@ function renderWelcome() {
   let head = "";
   let body = "";
 
-  /* ---------- 1. the documents ---------- */
+  /* ---------- 1. the documents (reference 121518) ----------
+     Tap a title to open it. The box beside it cannot be ticked until it has been
+     opened: that is the difference between "read" and "clicked". */
   if (step === "rules") {
     const docs = onbDocs();
     const read = r.docsRead.filter((x) => docs.some((d) => d.id === x)).length;
-    head = hero(
-      "i-shield",
-      "Read this, then tick it.",
-      `${docs.length} short documents. You are signing that you read them — not that you skimmed a wall of text.`
-    );
-    body = `<section class="onb-card">
-      <div class="onb-card-head"><b>${read}/${docs.length} read</b>
-        <span class="chip ${read === docs.length ? "green" : "amber"}">${ic(
-          read === docs.length ? "i-check" : "i-file",
-          "sm"
-        )} ${read === docs.length ? "All read" : "Open each one"}</span></div>
+    const words = ["", "one", "two", "three", "four", "five"];
+    body = `<section class="px px-card px-safe" aria-labelledby="safeTitle">
+      <h2 class="px-h2" id="safeTitle">${'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg>'} The ${words[docs.length] || docs.length} safety documents</h2>
+      <p>Tap a document to open and read it, then tick its box.</p>
       ${docs
-        .map((d) => {
+        .map((d, i) => {
           const isRead = r.docsRead.indexOf(d.id) >= 0;
-          return `<article class="doc${isRead ? " read" : ""}" data-doc="${d.id}">
-            <button class="doc-top" data-doc-open="${d.id}" aria-expanded="${isRead ? "true" : "false"}">
-              <span class="doc-tick">${isRead ? ic("i-check", "sm") : ic("i-file", "sm")}</span>
-              <span class="doc-mid"><b>${esc(d.title)}</b><span>${esc(d.blurb)}</span></span>
-              <span class="doc-chev">${ic("i-arr", "sm")}</span>
-            </button>
-            <div class="doc-body"${isRead ? "" : " hidden"}>
-              <ul>${d.points.map((p) => `<li>${esc(p)}</li>`).join("")}</ul>
-              <label class="check-row"><input type="checkbox" data-doc-tick="${d.id}"${isRead ? " checked" : ""}>
-                <span>I have read this.</span></label>
+          const isOpen = isRead || ONB_OPEN.has(d.id);
+          return `<article class="px-sdoc${isRead ? " is-read" : ""}${isOpen ? " is-open" : ""}" data-doc="${d.id}">
+            <div class="px-sdoc-head">
+              <button class="px-sdoc-open" type="button" data-doc-open="${d.id}" aria-expanded="${isOpen}" aria-controls="doc-${d.id}">${i + 1}. ${esc(d.title)}<small>Tap to open and read →</small></button>
+              <label class="px-tick${isOpen ? "" : " is-off"}"><input type="checkbox" data-doc-tick="${d.id}"${isRead ? " checked" : ""}${isOpen ? "" : " disabled"}> Read</label>
             </div>
+            <div class="px-sdoc-body" id="doc-${d.id}"${isOpen ? "" : " hidden"}><ul>${d.points.map((p) => `<li>${esc(p)}</li>`).join("")}</ul></div>
           </article>`;
         })
         .join("")}
-      <div class="onb-acts">
-        <button class="btn btn-lime" id="onbNext">Continue ${ic("i-arr", "sm")}</button>
+      <div class="onb-acts" style="margin-top:22px">
+        <span class="tiny muted" style="margin-right:auto">${read} of ${docs.length} read</span>
+        <button class="px-btn is-go" type="button" id="onbNext">Continue ${ic("i-arr")}</button>
       </div>
     </section>`;
   }
@@ -399,7 +394,7 @@ function renderWelcome() {
     </section>`;
   }
 
-  box.innerHTML = `<div class="onb-wrap">${top}${head}<ol class="onb-rail">${rail}</ol>${body}</div>`;
+  box.innerHTML = `<div class="onb-wrap${step === "rules" ? " is-docs" : ""}">${top}${head}<ol class="onb-rail">${rail}</ol>${body}</div>`;
   wireWelcome();
   reveal();
 }
@@ -429,12 +424,20 @@ function wireWelcome() {
   /* --- step: documents --- */
   $$("[data-doc-open]", box).forEach((b) =>
     b.addEventListener("click", () => {
-      const art = b.closest(".doc");
-      const bodyEl = art.querySelector(".doc-body");
-      const open = !bodyEl.hasAttribute("hidden");
-      if (open) bodyEl.setAttribute("hidden", "");
-      else bodyEl.removeAttribute("hidden");
-      b.setAttribute("aria-expanded", String(!open));
+      const art = b.closest("[data-doc]");
+      const bodyEl = art.querySelector(".px-sdoc-body");
+      const open = bodyEl.hasAttribute("hidden");
+      bodyEl.toggleAttribute("hidden", !open);
+      art.classList.toggle("is-open", open);
+      b.setAttribute("aria-expanded", String(open));
+      if (!open) return;
+      /* opened once is enough: the box is live from here on */
+      ONB_OPEN.add(b.dataset.docOpen);
+      const tick = art.querySelector("[data-doc-tick]");
+      if (tick) {
+        tick.disabled = false;
+        tick.closest(".px-tick").classList.remove("is-off");
+      }
     })
   );
   $$("[data-doc-tick]", box).forEach((c) =>

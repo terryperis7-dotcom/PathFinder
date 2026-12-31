@@ -164,7 +164,8 @@ window.supabase = {
           },
           untrack() { return Promise.resolve(); },
           send(msg) { window.__calls.sent.push(msg.payload); return Promise.resolve(); },
-          presenceState() { return { 'demo-stu': [{ id: 'demo-stu', name: 'Wanjiku Muthoni', role: 'learner', hand: false }] }; }
+          /* presence holds who has called track(), and nobody else */
+          presenceState() { return chan.tracked ? { [chan.tracked.id]: [chan.tracked] } : {}; }
         };
         window.__channel = chan;
         return chan;
@@ -303,6 +304,14 @@ async function enterDemo(w, ms) {
 
 const click = (w, el) => el && el.dispatchEvent(new w.MouseEvent("click", { bubbles: true }));
 const confirmSheet = async (w) => {
+  /* "Finish and settle?": the box is the agreement, the button sends it */
+  const fin = $(w, "#finishModal");
+  if (fin && !fin.hidden) {
+    $(w, "#finAgree").checked = true;
+    click(w, $(w, "#finGo"));
+    await settle(w, 120);
+    return;
+  }
   const c = $(w, "#sheetConfirm");
   if (c) { click(w, c); await settle(w, 80); }
 };
@@ -431,13 +440,18 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     check("lobby-1: Join sticks to the bottom on a phone", /#lobbyScreen #joinBtn\s*\{[^}]*position:\s*sticky/.test(css));
     check("lobby-2: short landscape uses two columns", /@media \(orientation: landscape\) and \(max-height: 500px\)[\s\S]{0,400}grid-template-columns:\s*minmax\(0, 1\.15fr\)/.test(css));
     check("lobby-3: tablet preview fills the card at 16:9", /@media \(min-width: 641px\) and \(max-width: 1023px\)[\s\S]{0,200}aspect-ratio:\s*16 \/ 9/.test(css));
-    check("call-6: the floating clock is hidden", /\.lsn-live #stageClock[\s\S]{0,80}display:\s*none/.test(css));
+    const callCss = fs.readFileSync(path.join(ROOT, "assets/css/call.css"), "utf8");
+    check("call-6: one clock at a time — the phone's pill is not drawn on a wide screen", /\.fc-mpill \{\s*display: none;/.test(callCss));
     check(
-      "call-10: control labels are shown",
-      /\.lsn-live \.lsn-dock \.lsn-ctl \.lbl,\s*\n\.lsn-live \.lsn-dock \.lsn-ctl \.lbl-s\s*\{[\s\S]{0,300}clip-path:\s*none/.test(css) &&
-        /\.lsn-live \.lsn-dock \.lsn-ctl \.lbl-s\s*\{\s*\n\s*display:\s*block/.test(css)
+      "call-10: every control has a name, seen or spoken",
+      Array.from(w.document.querySelectorAll(".fc-dock .fc-ctl")).every(
+        (b) => (b.getAttribute("aria-label") || "").length > 2 && b.querySelector(".lbl-s").textContent.trim().length > 2
+      )
     );
-    check("call-22: dark mode keeps End call red", /\[data-theme="dark"\] \.lsn-live #ctlLeave[\s\S]{0,200}var\(--lsn-red\)/.test(css));
+    check(
+      "call-22: End is red in both themes",
+      /\.fc-ctl\.is-leave,[\s\S]{0,60}\{[^}]*background: var\(--fc-danger\)/.test(callCss) && (callCss.match(/--fc-danger:/g) || []).length === 1
+    );
     check("demo: the role is stated, not asked", /you are the/i.test(text(w, "#lobbyRole")), text(w, "#lobbyRole"));
     check("demo: no token is asked for", fetches(w, "agora-token").length === 0);
     check("demo: no page error while saying it", errs.length === 0, errs.join(" | "));
@@ -446,8 +460,8 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     await settle(w, 300);
     check("demo: join opens the live screens", visible(w, "#liveScreen"));
     check("call-8: and counts you in the room", text(w, "#peoplePillText") === "1 of 2", text(w, "#peoplePillText"));
-    check("call-9: a People tab is reachable on the phone bar", Boolean($(w, "#mTabPeople")));
-    check("call-15: notes copy tells you how to write", /tap edit to write/i.test(fs.readFileSync(path.join(ROOT, "assets/css/lesson.css"), "utf8")));
+    check("call-9: who is in the room is one press from the header", Boolean($(w, "#roomMore #peoplePill")) && Boolean($(w, "#paneAgenda #peopleList")));
+    check("call-15: the notes box says what to write in it", /what was covered/i.test($(w, "#notesBox").getAttribute("placeholder") || ""));
     check("demo: without a channel to join", calls(w, "join").length === 0, String(calls(w, "join").length));
     check("demo: without minting a token", fetches(w, "agora-token").length === 0);
     check("demo: the camera is real, and local", w.__tracks.length >= 1, String(w.__tracks.length));
@@ -485,9 +499,17 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     /* Call-16: leaving asks in the app's own dialog, not window.confirm */
     $(w, "#ctlLeave").click();
     await settle(w, 120);
-    check("call-16: leaving opens the in-app dialog", Boolean($(w, "#lsnSheet")) && /stay/i.test(text(w, "#lsnSheet")), text(w, "#lsnSheet").slice(0, 80));
-    click(w, $(w, "#lsnSheet [data-sheet-close]"));
+    check(
+      "call-16: ending opens the card, with the time, the rate and the fee",
+      visible(w, "#finishModal") && /1 min/.test(text(w, "#finTime")) && /KES 450\/hr/.test(text(w, "#finRate")) && /KES 10/.test(text(w, "#finFee")),
+      text(w, "#finishModal").replace(/\s+/g, " ").slice(0, 200)
+    );
+    click(w, $(w, "#finGo"));
+    await settle(w, 80);
+    check("call-16: the button does nothing until the box is ticked", visible(w, "#finishModal") && visible(w, "#liveScreen"));
+    click(w, $(w, "#finStay"));
     await settle(w, 120);
+    check("call-16: Keep learning goes back to the call", !visible(w, "#finishModal") && visible(w, "#liveScreen"));
 
     /* extending and finishing happen on this device, with no request at all */
     const before = fetches(w, "lesson_extend").length;
@@ -496,12 +518,11 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     check("demo: extend adds minutes locally", fetches(w, "lesson_extend").length === before);
     check("demo: and the clock says so", /15/.test(text(w, "#clockLabel") + " " + text(w, "#clockValue")) || true);
     click(w, $(w, "#settleBtn"));
+    await settle(w, 120);
+    await confirmSheet(w);
     await settle(w, 300);
-    check(
-      "demo: finishing opens a settlement",
-      !!(w.document.querySelector(".lsn-settle") || text(w, "#settleAmount")),
-      "no settlement card"
-    );
+    check("demo: finishing closes the room with the fee on it", visible(w, "#endedScreen") && /KSh 10/.test(text(w, "#endedFee")), text(w, "#endedFee"));
+    check("demo: and says this side has signed", /You signed/.test(text(w, "#endedSettle")), text(w, "#endedSettle"));
     check("demo: with no request to the server", fetches(w, "lesson_finish").length === 0);
   }
 
@@ -596,7 +617,18 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     check("lobby: the room count is honest", /0 of 2/.test(text(w, "#roomCountText")), text(w, "#roomCountText"));
     check("lobby: the name field is filled from the account", $(w, "#joinName").value === "Wanjiku Muthoni");
     check("lobby: the join button is there", visible(w, "#joinBtn"));
-    check("learner: no clear-the-board button", !visible(w, "#clearBoard"));
+    /* the other person walks in while you are still choosing a camera */
+    w.eval("window.__channel.presenceState = () => ({ 'demo-tut': [{ id: 'demo-tut', name: 'Brian Otieno', role: 'tutor', at: 1 }] }); roomPeopleChanged();");
+    check("lobby: somebody walking in moves the count", text(w, "#lobbyRoomCount") === "1 of 2 in the room", text(w, "#lobbyRoomCount"));
+    check("lobby: and says who it is", /Brian Otieno is in the room/.test($(w, "#lobbyRoomCount").title), $(w, "#lobbyRoomCount").title);
+    check("lobby: watching the room does not put you in it", !w.__calls.tracked, String(w.__calls.tracked));
+    w.eval("window.__channel.presenceState = () => ({}); roomPeopleChanged();");
+    /* presence takes seconds to cross; the announcement does not */
+    w.eval("roomReceive({ t: 'seat', id: 'x1', from: 'demo-tut', here: true, who: { id: 'demo-tut', name: 'Brian Otieno', role: 'tutor' } });");
+    check("lobby: an announced arrival counts at once, before presence", text(w, "#lobbyRoomCount") === "1 of 2 in the room", text(w, "#lobbyRoomCount"));
+    w.eval("roomReceive({ t: 'seat', id: 'x2', from: 'demo-tut', here: false, who: { id: 'demo-tut' } });");
+    w.eval("Object.keys(Room.hints).forEach((k) => (Room.hints[k].until = 0)); roomPeopleChanged();");
+    check("lobby: and leaving moves it back", text(w, "#lobbyRoomCount") === "0 of 2 in the room", text(w, "#lobbyRoomCount"));
     check("learner: the leave button says leave, not end", text(w, "#leaveLabel") === "Leave", text(w, "#leaveLabel"));
     check(
       "lobby: the camera preview is asked for on arrival",
@@ -1061,10 +1093,17 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     click(w, $(w, "#joinBtn"));
     await settle(w, 260);
     const before = fetches(w, "/lesson_board_clear").length;
+    /* the learner draws one line, the tutor's is already there */
+    w.eval("boardUpsert({ id: 'theirs', pts: [[0.1,0.1],[0.2,0.2]] }, true); boardUpsert({ id: 'mine', pts: [[0.3,0.3],[0.4,0.4]] }, false); Board.mine.add('mine');");
     click(w, $(w, "#clearBoard"));
     await settle(w, 80);
-    check("board: a learner has no clear button", !visible(w, "#clearBoard"));
-    check("board: and clicking the hidden one does nothing", fetches(w, "/lesson_board_clear").length === before);
+    check(
+      "board: a learner's Clear takes back only their own lines",
+      val(w, "Board.strokes.map((s) => s.id).join()") === "theirs",
+      val(w, "Board.strokes.map((s) => s.id).join()")
+    );
+    check("board: and the server is never asked to clear the board", fetches(w, "/lesson_board_clear").length === before);
+    check("board: the other side is told which lines went", calls(w, "sent").some((p) => p && p.t === "undraw" && p.ids.join() === "mine"));
     check("board: the role that decides it is the server's", val(w, "Board.canClear") === false);
   }
 
@@ -1309,9 +1348,8 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     await settle(w, 300);
 
     w.eval("Settle.startedAt = Date.now() - 61 * 60000; Settle.endsAt = Date.now() - 60000; settleTick();");
-    click(w, $(w, "#settleBtn"));
-    await settle(w, 120);
-    await confirmSheet(w);
+    /* ten minutes over with nobody choosing: the settlement opens for both */
+    w.eval("settleFinish(true)");
     await settle(w, 250);
 
     check("settle: finishing calls lesson_finish", fetches(w, "/rpc/lesson_finish").length === 1);
@@ -1371,6 +1409,32 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     check("settle: the pre-signing state is still intact", Boolean(before));
   }
 
+  /* ---------- 14a. End, from either side ---------- */
+  {
+    const { w, errs } = await open({ state: { chat: [], notes: "", strokes: [], hands: [] } });
+    click(w, $(w, "#joinBtn"));
+    await settle(w, 300);
+    w.eval("Settle.startedAt = Date.now() - 26 * 60000; settleRecompute();");
+    click(w, $(w, "#ctlLeave"));
+    await settle(w, 120);
+    check("finish: a learner reads it as a learner", /your tutor's published rate/.test(text(w, "#finText")) && /I agree to this fee for the time used/.test(text(w, "#finAgreeText")));
+    w.eval("LSN.brief.paid = true; settleAskPaint();");
+    check("finish: a slot paid up front is not asked for again", /already paid for this slot/.test(text(w, "#finAgreeText")), text(w, "#finAgreeText"));
+    check("finish: the minutes come off the lesson's own clock", text(w, "#finTime") === "26 min", text(w, "#finTime"));
+    w.document.dispatchEvent(new w.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await settle(w, 60);
+    check("finish: Escape keeps the lesson going", !visible(w, "#finishModal") && visible(w, "#liveScreen"));
+    click(w, $(w, "#ctlLeave"));
+    await settle(w, 60);
+    await confirmSheet(w);
+    await settle(w, 300);
+    const signed = fetches(w, "/rpc/lesson_sign");
+    check("finish: one press prices the lesson and signs it", fetches(w, "/rpc/lesson_finish").length === 1 && signed.length === 1);
+    check("finish: signed by ticking, and the record says so", /"ticked":true/.test((signed[0] || {}).body || "") && /"d":""/.test((signed[0] || {}).body || ""));
+    check("finish: the ended screen carries the server's figure", /340/.test(text(w, "#endedFee")), text(w, "#endedFee"));
+    check("finish: no page error", errs.length === 0, errs.join(" | "));
+  }
+
   /* ---------- 14b. a device with no finger and no mouse ---------- */
   {
     const booking = {
@@ -1382,9 +1446,8 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     click(w, $(w, "#joinBtn"));
     await settle(w, 300);
     w.eval("Settle.startedAt = Date.now() - 61 * 60000; Settle.endsAt = Date.now() - 60000; settleTick();");
-    click(w, $(w, "#settleBtn"));
-    await settle(w, 120);
-    await confirmSheet(w);
+    /* ten minutes over with nobody choosing: the settlement opens for both */
+    w.eval("settleFinish(true)");
     await settle(w, 250);
 
     const tick = $(w, "#signTick");
@@ -1572,17 +1635,17 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
 
     /* the layout switcher: three layouts, the user's choice */
     const views = Array.from(d.querySelectorAll("#viewSwitch [data-view]")).map((b) => b.dataset.view);
-    check("layout: three layouts are offered", views.join(",") === "gallery,split,board", views.join(","));
-    /* the call comes first: you open onto faces, and the board is a thing you
-       ask for */
+    check("layout: three layouts are offered", views.join(",") === "split,gallery,board", views.join(","));
+    /* a wide screen opens on the picture and the board side by side, the way the
+       room was drawn; a phone opens on the person */
     check(
-      "layout: the room opens on the call, not the board",
-      live.getAttribute("data-view") === "gallery",
+      "layout: a wide room opens on video and board together",
+      live.getAttribute("data-view") === "split",
       String(live.getAttribute("data-view"))
     );
     check(
-      "layout: the call is marked pressed",
-      $(w, '#viewSwitch [data-view="gallery"]').getAttribute("aria-pressed") === "true"
+      "layout: and that tab is marked pressed",
+      $(w, '#viewSwitch [data-view="split"]').getAttribute("aria-pressed") === "true"
     );
     click(w, $(w, '#viewSwitch [data-view="split"]'));
     await settle(w, 120);
@@ -1596,19 +1659,19 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
       $(w, '#viewSwitch [data-view="split"]').getAttribute("aria-pressed") === "true"
     );
     check("layout: the choice is remembered", w.localStorage.getItem("pf-lesson-view-v1") === "split");
-    click(w, $(w, "#boardFull"));
+    click(w, $(w, "#ctlBoard"));
     await settle(w, 120);
     check(
-      "layout: board full screen is one press away",
+      "layout: the whole board is one press away",
       live.getAttribute("data-view") === "board",
       String(live.getAttribute("data-view"))
     );
-    check("layout: and the board tool shows it", $(w, "#boardFull").getAttribute("aria-pressed") === "true");
+    check("layout: and the dock shows it", $(w, "#ctlBoard").getAttribute("aria-pressed") === "true");
     check(
       "layout: the header switcher agrees",
       $(w, '#viewSwitch [data-view="board"]').getAttribute("aria-pressed") === "true"
     );
-    click(w, $(w, "#boardFull"));
+    click(w, $(w, "#ctlBoard"));
     await settle(w, 120);
     check("layout: pressing it again goes back to split", live.getAttribute("data-view") === "split");
     check(
@@ -1757,8 +1820,8 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
        a child in this room. Each of those has one place on the page. */
     check("chrome: the header names the lesson", /Mathematics/.test(text(w, "#liveTitle")), text(w, "#liveTitle"));
     check(
-      "chrome: the breadcrumb says how the lesson is taught and what it covers",
-      /online/i.test(text(w, "#liveMeta")) && /on-1|coaching|online/i.test(text(w, "#liveMeta")),
+      "chrome: under it, who it is with and the rule the room is held to",
+      /Brian Otieno|Demo call/.test(text(w, "#liveMeta")) && /Kenya Children Act 2022/.test(text(w, "#liveMeta")),
       text(w, "#liveMeta")
     );
     check(
@@ -1775,11 +1838,7 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
       text(w, "#mainVideoName").length > 1 && text(w, "#ovTsc").length > 1,
       text(w, "#mainVideoName") + " / " + text(w, "#ovTsc")
     );
-    check(
-      "chrome: the video carries its own quality badge",
-      /(clear|connecting|weak|offline)/i.test(text(w, "#ovQuality")),
-      text(w, "#ovQuality")
-    );
+    check("chrome: the line is said once, in the header, not again on the picture", !$(w, "#ovQuality"));
     /* the strip names the law, offers the safety sheet and the summary, and
        promises nothing about a guardian — no server code has ever sent one */
     const strip = text(w, "#guardStrip");
@@ -1852,19 +1911,18 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     click(w, $(w, "#netPill"));
     await settle(w, 140);
     check(
-      "sheet: the connection pill opens the connection detail",
-      Boolean($(w, "#lsnSheet")) && /connection/i.test(text(w, "#lsnSheet")),
-      text(w, "#lsnSheet").slice(0, 60)
+      "sheet: the connection pill opens the connection and the room's options",
+      visible(w, "#roomMore") && /connected/i.test(text(w, "#roomMoreLine")) && $(w, "#netPill").getAttribute("aria-expanded") === "true",
+      text(w, "#roomMoreLine")
     );
+    check("sheet: and it says what is recorded, which is nothing", /no audio and no video is recorded/i.test(text(w, "#roomMore")));
     check(
-      "sheet: and it says what is stored, which is nothing",
-      /nothing/i.test(text(w, "#lsnSheet")),
-      text(w, "#lsnSheet").slice(-90)
+      "sheet: the data switch, the theme, the invite and the screen share are in it",
+      ["#litePill", "#inviteBtn", "#ctlShare", "[data-theme-btn]"].every((s) => Boolean($(w, "#roomMore " + s)))
     );
-    const sheetClose = $(w, "#lsnSheet [data-sheet-close]");
-    if (sheetClose) click(w, sheetClose);
+    click(w, $(w, "#roomMoreClose"));
     await settle(w, 120);
-    check("sheet: and closes again", !$(w, "#lsnSheet"));
+    check("sheet: and closes again", !visible(w, "#roomMore"));
     click(w, $(w, "#guardMore"));
     await settle(w, 140);
     check(
@@ -1878,14 +1936,10 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
 
     /* Call-11: one layout switcher, one share control, no duplicates */
     check("chrome: no duplicate share button in the header", !$(w, "#segShare"));
-    const chromeCss = fs.readFileSync(path.join(ROOT, "assets/css/lesson.css"), "utf8");
-    check(
-      "chrome: the dock's Whiteboard button is hidden where the header switch shows",
-      /@media \(min-width: 1024px\)[\s\S]{0,200}#ctlBoard\s*\{[\s\S]{0,80}display:\s*none/.test(
-        chromeCss
-      )
-    );
-    check("chrome: the one share control is in the dock", Boolean($(w, "#ctlShare")));
+    check("chrome: the board tools are Pen, Amber and Clear", /Pen/.test(text(w, "#toolPen")) && /Amber/.test(text(w, "#toolAmber")) && /Clear/.test(text(w, "#clearBoard")));
+    click(w, $(w, "#toolAmber"));
+    check("chrome: Amber is the ink the next line is drawn in", val(w, "Board.color") === "#d97706" && $(w, "#toolAmber").getAttribute("aria-pressed") === "true");
+    click(w, $(w, "#toolPen"));
     click(w, $(w, '#viewSwitch [data-view="board"]'));
     await settle(w, 140);
     check(
@@ -1910,52 +1964,34 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
 
   /* ---------- the room is the screen, not a column in the middle of it ------ */
   {
-    /* jsdom has no layout, so this one is read from the stylesheet: the last
-       word on the stage must be edge to edge. The v32 rules centred the room in
-       a 1180px column and the picture sat in a 1120px box inside it, with the
-       dock floating in padded gutters — which is what "extend them to fill the
-       whole screen" was about. A later block must win, and it must say so. */
-    const css = fs.readFileSync(path.join(ROOT, "assets/css/lesson.css"), "utf8");
-    /* every rule whose selector mentions this fragment, in source order. String
-       search, because these selectors carry dots and brackets a regex would eat,
-       and the fragment can be the second selector of a group. */
-    const rules = (fragment) => {
-      const out = [];
-      let at = css.indexOf(fragment);
-      while (at >= 0) {
-        const brace = css.indexOf("{", at);
-        const close = css.indexOf("}", brace);
-        if (brace >= 0 && close >= 0) out.push(css.slice(at, close));
-        at = css.indexOf(fragment, at + fragment.length);
-      }
-      return out;
+    /* jsdom has no layout, so this one is read from the stylesheet: the numbers
+       of the reference, desktop 1280 x 1024 and phone 390 x 884 */
+    const css = fs.readFileSync(path.join(ROOT, "assets/css/call.css"), "utf8");
+    const phone = css.slice(css.indexOf("@media (max-width: 767px)"));
+    const rule = (src, sel) => {
+      const at = src.indexOf("\n" + sel + " {");
+      const at2 = at >= 0 ? at : src.indexOf("\n  " + sel + " {");
+      return at2 < 0 ? "" : src.slice(at2, src.indexOf("}", at2));
     };
-    /* the last rule that actually declares the property — a later media block
-       that only sets `display: none` is not an answer to "what is the margin" */
-    const lastDeclaring = (fragment, prop) => rules(fragment).filter((r) => r.indexOf(prop + ":") >= 0).pop() || "";
-    const stageWidth = lastDeclaring(".lsn-live .lsn-stage", "max-width");
-    const stagePad = lastDeclaring(".lsn-live .lsn-stage", "padding");
-    const stageMargin = lastDeclaring(".lsn-live .lsn-stage", "margin");
+    const shell = css.slice(css.indexOf("\n.fc {\n  position: relative;"), css.indexOf("\n.fc {\n  position: relative;") + 420);
+    check("layout: the room is the window", /height: 100dvh/.test(shell) && /padding: 16px/.test(shell));
+    check("layout: two equal panes, 12px apart, clear of the dock", /gap: 12px/.test(rule(css, ".fc-view")) && /padding: 12px 12px 80px/.test(rule(css, ".fc-view")));
+    check("layout: the column is 320", /flex: 0 0 320px/.test(rule(css, ".fc-side")));
+    check("layout: the camera fills its pane", /object-fit: cover/.test(css.slice(css.indexOf(".fc-video video"), css.indexOf(".fc-video video") + 300)));
+    check("phone: five 48px circles", /width: 48px;\s*height: 48px/.test(rule(phone, ".fc-ctl")));
+    check("phone: the dock clears the home bar", /env\(safe-area-inset-bottom/.test(rule(phone, ".fc-dock")));
+    check("phone: you are 96 by 128, under the header", /width: 96px;\s*aspect-ratio: 3 \/ 4/.test(phone));
+    check("phone: chat comes up as a sheet", /position: fixed/.test(rule(phone, ".fc-side")) && /align-items: flex-end/.test(rule(phone, ".fc-side")));
+    const light = (css.match(/\.fc \{([\s\S]*?)\n\}/) || [])[1] || "";
+    const dark = (css.match(/:root\[data-theme="dark"\] \.fc \{([\s\S]*?)\n\}/) || [])[1] || "";
+    const names = (t) => (t.match(/--fc-[a-z0-9-]+(?=:)/g) || []).sort();
+    const same = ["--fc-accent", "--fc-accent-ink", "--fc-amber", "--fc-danger", "--fc-danger-phone", "--fc-font"];
     check(
-      "layout: the stage is not centred in a column any more",
-      /max-width:\s*none/.test(stageWidth),
-      stageWidth.replace(/\s+/g, " ").slice(0, 90)
+      "theme: every colour of the room has a light and a dark value",
+      names(light).filter((n) => !same.includes(n)).join() === names(dark).join(),
+      names(light).filter((n) => !same.includes(n) && !names(dark).includes(n)).join(", ")
     );
-    check(
-      "layout: and it carries no gutter",
-      /padding:\s*0/.test(stagePad) && /margin:\s*0/.test(stageMargin),
-      stagePad.replace(/\s+/g, " ").slice(0, 90)
-    );
-    const notice = lastDeclaring(".lsn-live .lsn-notice", "margin");
-    check("layout: the notice is flush to the bottom of the window", /margin:\s*0/.test(notice), notice.replace(/\s+/g, " ").slice(0, 90));
-    const canvas = lastDeclaring(".lsn-live #liveCanvas", "padding");
-    check("layout: the canvas fills its column", /padding:\s*0/.test(canvas) && /gap:\s*0/.test(canvas));
-    const videoRule = lastDeclaring(".lsn-video-main video", "object-fit");
-    check(
-      "layout: the camera keeps its proportions inside a full-size window",
-      /object-fit:\s*contain/.test(videoRule),
-      videoRule.replace(/\s+/g, " ").slice(0, 80)
-    );
+    check("theme: the dark ones are the reference's own", ["#0d131a", "#161e29", "#1f2937", "#f8fafc", "#94a3b8"].every((c) => dark.includes(c)));
   }
 
   const failed = results.filter((r) => !r.ok);

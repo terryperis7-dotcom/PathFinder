@@ -21,7 +21,7 @@
   var KEY = "pf-theme-v1";
   var root = document.documentElement;
   var META_LIGHT = "#0e7357";
-  var META_DARK = "#0f1013";
+  var META_DARK = "#071b14";
 
   function read() {
     try {

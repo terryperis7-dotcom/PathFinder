@@ -4,7 +4,7 @@
  *   live   the Daraja functions answer; the learner gets a real STK prompt and
  *          the receipt is the one Safaricom returns
  *   demo   no Daraja secrets (or no Supabase at all); the same card, the same
- *          waiting state, the same success screen, with a DEMO receipt and a
+ *          waiting state, the same success screen, no receipt and a
  *          DEMO label everywhere. No money moves, and nothing pretends it did.
  *
  * Either way the browser never decides the amount. The price comes from the
@@ -81,42 +81,13 @@ function pfPayEnv() {
   const cfg = PF_PAY.cfg;
   return cfg && cfg.mode === "production" ? "production" : "sandbox";
 }
-/* the demo receipt: unmistakable, and useless anywhere else */
-function pfPayReceipt() {
-  return (
-    "DEMO" +
-    new Date().toISOString().slice(2, 10).replace(/-/g, "") +
-    Math.random().toString(36).slice(2, 6).toUpperCase()
-  );
-}
-/* What the ledger reads. One row per attempt, kept on the device and, when the
-   hosted build is signed in, written to payments as a demo row too. */
-function pfPayRecord(b, amount, receipt, masked, status) {
-  S.payments = Array.isArray(S.payments) ? S.payments : [];
-  const row = {
-    id: "pay-" + Date.now(),
-    bookingId: b.id,
-    subject: b.subject || "Session",
-    learner: b.learner || (typeof meName === "function" ? meName() : "Learner"),
-    tutor: pfPayTutorName(b),
-    tutorId: b.tutorId || "",
-    amount: amount,
-    masked: masked || "",
-    status: status || "success",
-    mode: "demo",
-    receipt: receipt || "",
-    minutes: typeof pfSessMinutesBilled === "function" ? pfSessMinutesBilled(b) : 0,
-    ts: Date.now()
-  };
-  S.payments.unshift(row);
-  S.payments = S.payments.slice(0, 200);
-  save();
-  /* Phase 1 (S1): the row that counts is the server's, written by the payment
-     function after Safaricom confirms. This one is the receipt copy on the
-     device, so it is never sent: a page cannot create a payment. */
-  if (status === "success" && typeof push === "function" && !(typeof sb !== "undefined" && sb.enabled()))
-    push("payment", row);
-  return row;
+/* A receipt is something Safaricom issues. The simulator used to print one of its
+   own ("DEMO260101ABCD"), keep it in a ledger, and have the admin console add it
+   up — KES 560 of receipts for money that never existed. It walks the same three
+   beats now and leaves nothing behind but the session's own state. */
+function pfHasReceipt(b) {
+  const code = b ? pfReceiptFor(b).code : "";
+  return Boolean(code) || (Boolean(b) && pfPayMode() === "live");
 }
 
 /* One question per page visit: is this deployment able to take money? */
@@ -236,25 +207,25 @@ function pfPayPanel(b) {
       <span class="tiny">The payment function did not answer, so this card cannot offer a prompt yet. Nothing has been charged.</span>
       <button class="btn btn-ghost btn-sm" data-pay-retry="${b.id}">${ic("i-refresh", "sm")} Retry</button></div>`;
   return `<div class="pay-line"><span class="chip lime" style="font-size:9.5px">${ic("i-coins", "sm")} ${esc(price)} <b>DEMO</b></span>
-    <span class="tiny">The simulator walks the whole payment — pending, then a receipt — so the flow can be seen end to end. No money moves.</span>
+    <span class="tiny">The simulator walks the whole payment — asked, waiting, paid — so the flow can be seen end to end. No money moves.</span>
     <button class="btn btn-lime btn-sm" data-pay-demo="${b.id}">${ic("i-coins", "sm")} Pay · demo</button></div>`;
 }
 
 /* ---------- the demo simulator ----------
-   Same three beats as Safaricom: ask, wait, answer. The wait is on a timer, the
-   receipt is generated here and marked DEMO, and the session moves Ended → Paid
+   Same three beats as Safaricom: ask, wait, answer. The wait is on a timer, no
+   receipt is made up, and the session moves Ended → Paid
    through pfMove() — exactly the move the database makes on a real callback. */
 function pfPayDemoModal(b) {
   const amount = pfPayAmount(b);
   openModal(`<div style="display:flex;gap:12px;align-items:center;margin-bottom:8px">
       <span class="tile lime">${ic("i-coins", "lg")}</span>
       <div style="flex:1;min-width:0"><h3 style="font-size:18px">Pay ${esc(amount ? "KES " + amount : "the tutor's rate")} · demo</h3>
-        <p class="tiny muted">This deployment has no Daraja keys, so this is the simulator: the same screens, a DEMO receipt, and no money moving anywhere.</p></div>
+        <p class="tiny muted">This deployment has no Daraja keys, so this is the simulator: the same screens, and no money moving anywhere.</p></div>
       <button class="modal-x" data-close type="button" aria-label="Close">${ic("i-x")}</button></div>
     <label class="flab" for="payPhone">Safaricom number</label>
     <input class="input" id="payPhone" type="tel" inputmode="numeric" autocomplete="tel" placeholder="0712 345 678" value="" />
     <div id="payErr" class="alert-red" style="display:none;margin-top:10px"></div>
-    <div class="alert-mock" style="margin-top:12px;font-size:12.5px">${ic("i-info", "sm")} <b>DEMO</b> — no prompt is sent, nothing is charged, and the receipt says so.${
+    <div class="alert-mock" style="margin-top:12px;font-size:12.5px">${ic("i-info", "sm")} <b>DEMO</b> — no prompt is sent, nothing is charged, and no receipt is issued.${
       typeof sb !== "undefined" && sb.enabled()
         ? " On this deployment a demo is kept on this device only: it does not pay a tutor and it does not unlock the lesson room."
         : ""
@@ -270,18 +241,17 @@ function pfPayDemoModal(b) {
 }
 
 /* The answer screen. It states what happened in the order a person reads it:
-   the amount, the session, the receipt, and that it was a demo. */
-function pfPaySuccessHTML(b, amount, receipt) {
+   the amount, the session, and that it was a demo. */
+function pfPaySuccessHTML(b, amount) {
   return `<div style="display:flex;gap:12px;align-items:center;margin-bottom:10px">
       <span class="tile lime">${ic("i-check", "lg")}</span>
       <div style="flex:1;min-width:0"><h3 style="font-size:19px">Payment successful</h3>
         <p class="tiny muted">${esc(b.subject || "Session")} with ${esc(pfPayTutorName(b))} · ${esc(pfSessMinutesBilled ? pfSessMinutesBilled(b) : "")} minutes</p></div>
       <button class="modal-x" data-close type="button" aria-label="Close">${ic("i-x")}</button></div>
-    <div class="ac-kpi" style="margin-bottom:10px"><b>KES ${esc(amount)}</b><span>paid</span><small>receipt ${esc(receipt)}</small></div>
+    <div class="ac-kpi" style="margin-bottom:10px"><b>KES ${esc(amount)}</b><span>paid</span><small>simulated — no receipt</small></div>
     <div class="ac-list">
-      <div class="ac-li"><span class="ac-dot green">${ic("i-check")}</span><div class="ac-mid"><b>Session marked paid</b><span>The tutor sees it as Paid. The card in My sessions keeps the receipt.</span></div></div>
-      <div class="ac-li"><span class="ac-dot sky">${ic("i-file")}</span><div class="ac-mid"><b>In the ledger</b><span>The admin console lists it under Payments with the same receipt.</span></div></div>
-      <div class="ac-li"><span class="ac-dot amber">${ic("i-info")}</span><div class="ac-mid"><b>This was the demo</b><span>No M-Pesa prompt was sent and no money moved. Add the Daraja secrets and the same button charges for real.</span></div></div>
+      <div class="ac-li"><span class="ac-dot green">${ic("i-check")}</span><div class="ac-mid"><b>Session marked paid</b><span>The tutor sees it as Paid, and the room opens.</span></div></div>
+      <div class="ac-li"><span class="ac-dot amber">${ic("i-info")}</span><div class="ac-mid"><b>This was the demo</b><span>No M-Pesa prompt was sent and no money moved, so there is no receipt and nothing in the ledger. Add the Daraja secrets and the same button charges for real.</span></div></div>
     </div>
     <div style="display:flex;gap:10px;margin-top:16px">
       <button class="btn btn-ghost" data-close>Done</button>
@@ -326,10 +296,10 @@ async function pfPayDemoStart(b, phoneRaw) {
   await new Promise((r) => setTimeout(r, 2200));
 
   /* beat three: the answer */
-  const receipt = pfPayReceipt();
-  pfPaySet(b.id, { status: "success", receipt: receipt, amount: amount, message: "Demo payment." });
-  pfPayRecord(b, amount, receipt, masked, "success");
-  pfPayMark(b, receipt);
+  pfPaySet(b.id, { status: "success", amount: amount, message: "Demo payment. No money moved." });
+  /* what a refund is worked out from; it is the session's own field, not a receipt */
+  b.paidAmount = amount;
+  pfPayMark(b, "");
   if (typeof pfEvent === "function") pfEvent("payment_success", { amount: amount });
   if (typeof pfNotify === "function")
     pfNotify({
@@ -337,10 +307,10 @@ async function pfPayDemoStart(b, phoneRaw) {
       kind: "system",
       from: "M-Pesa · demo",
       title: "A session was paid for",
-      body: (b.subject || "Session") + " · KES " + amount + " · receipt " + receipt + " (DEMO)",
+      body: (b.subject || "Session") + " · KES " + amount + " (demo, no money moved)",
       link: "sessions"
     });
-  openModal(pfPaySuccessHTML(b, amount, receipt));
+  openModal(pfPaySuccessHTML(b, amount));
   if (typeof renderMySessions === "function") renderMySessions();
   if ($("#inboxBox") && typeof renderInbox === "function") renderInbox();
   if (typeof pfSessionPageRepaint === "function") pfSessionPageRepaint();
@@ -562,11 +532,10 @@ async function pfPayDemoConfirm(bid, amount) {
     status: "success",
     demo: true,
     amount,
-    receipt: "DEMO" + Math.random().toString(36).slice(2, 8).toUpperCase(),
-    message: "Simulated receipt — no money moved."
+    message: "Simulated payment — no money moved."
   });
   if (typeof renderMySessions === "function") renderMySessions();
-  toast("Simulated receipt issued — nothing was charged", "i-check");
+  toast("Simulated payment complete — nothing was charged", "i-check");
 }
 
 async function pfPayStart(b, phoneRaw) {
@@ -793,7 +762,7 @@ function pfReceiptFor(b) {
   const rows = Array.isArray(S.payments) ? S.payments : [];
   const ledger = rows.find((r) => String(r.bookingId) === String(b && b.id)) || {};
   const live = pfPayRow(b && b.id) || {};
-  const code = ledger.receipt || live.receipt || (b && b.receipt) || "";
+  const code = [ledger.receipt, live.receipt, b && b.receipt].find((c) => c && !/^DEMO/i.test(c)) || "";
   const amount = Number(ledger.amount || live.amount || 0) || pfPayAmount(b);
   const minutes =
     Number(ledger.minutes || 0) || (typeof pfSessMinutesBilled === "function" ? pfSessMinutesBilled(b) : 0);
@@ -805,7 +774,6 @@ function pfReceiptFor(b) {
   const tutor = ledger.tutor || (b && b.tutor) || pfPayTutorName(b);
   return {
     code,
-    demo: !code || /^DEMO/i.test(code),
     amount,
     minutes,
     ts,
@@ -848,9 +816,9 @@ function pfReceiptHTML(b) {
       ${line("Reference", "Session " + r.bookingId, true)}
       <div class="rcpt-perf" aria-hidden="true"></div>
       <p class="rcpt-note">${ic("i-info", "sm")} ${
-        r.demo
-          ? "<b>Demo receipt.</b> No money moved — this deployment has no Daraja keys, so the whole payment ran in the simulator."
-          : "Paid through M-Pesa. Keep this receipt for your records."
+        r.code
+          ? "Paid through M-Pesa. Keep this receipt for your records."
+          : "Paid through M-Pesa. The code is in the message Safaricom sent to your phone."
       }</p>
       <div class="rcpt-acts">
         <button class="btn btn-ghost btn-sm" data-close type="button">Close</button>
@@ -860,6 +828,7 @@ function pfReceiptHTML(b) {
 }
 function pfReceiptModal(b) {
   if (!b) return toast("That receipt is not on this device.", "i-info", true);
+  if (!pfHasReceipt(b)) return toast("This was a demo payment: no money moved, so there is no receipt.", "i-info");
   openModal(pfReceiptHTML(b));
   const pr = document.getElementById("rcptPrint");
   if (pr)

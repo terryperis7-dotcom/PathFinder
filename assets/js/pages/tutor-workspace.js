@@ -1,4 +1,12 @@
-/* Tutor workspace: dashboard, students, schedule, session log, verification. */
+/* Tutor workspace: overview, students, availability, details, verification.
+   Sessions are not here: they are one page for both sides of a lesson
+   (tutor/sessions.html → pages/sessions.js), with no figure a tutor can edit. */
+const PX_EYE =
+  '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.1 12.3a1 1 0 0 1 0-.7 10.8 10.8 0 0 1 19.8 0 1 1 0 0 1 0 .7 10.8 10.8 0 0 1-19.8 0"/><circle cx="12" cy="12" r="3"/></svg>';
+const PX_FILE =
+  '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg>';
+const PX_TRASH =
+  '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>';
 /* ---------- Tutor workspace ---------- */
 /* Which key this account's evidence is filed under. Registration leaves
    tutorId empty, so an unlinked tutor is "tx-<account>"; once the account has
@@ -83,7 +91,7 @@ const TS_SECTIONS = [
   ["requests", "Requests", "i-cal", "tspace", { tab: "requests" }],
   ["students", "My students", "i-users", "tutor-students", null],
   ["schedule", "Availability", "i-clock", "tutor-schedule", null],
-  ["sessions", "Session log", "i-file", "tutor-sessions", null],
+  ["sessions", "Sessions & calls", "i-cal", "tutor-sessions", null],
   /* the fifth thing a tutor needs is their own record: the rate they charge,
      what they teach, and how a learner reaches them. It used to be settable
      once, during sign-up, and never again. */
@@ -108,113 +116,17 @@ function renderTsTabs() {
     }</a>`;
   }).join("");
 }
-/* What a session is worth in the ledger: nothing until the length is agreed, and
-   the pinned figure once it has run — the same number the learner is asked for. */
-function ledgerFee(b, t) {
-  /* nothing is agreed while a request is open, so there is no figure yet */
-  if (b.status === "Requested" || b.status === "Declined") return 0;
-  if (typeof pfSessFee === "function") return pfSessFee(b);
-  return sessionFee(b, t);
-}
-
-/* The ledger is a record, not a control room: it never starts or stops a session
-   (the call does that) — it says where to go next, in the same words the learner
-   reads. */
-function tutorDoorHTML(b) {
-  /* the row's id, not the device's: the room only knows the row */
-  const call = urlFor("lesson", { b: typeof pfCallId === "function" ? pfCallId(b) : b.id });
-  const day = (ts) => esc(new Date(ts || Date.now()).toLocaleDateString("en-KE", { day: "numeric", month: "short" }));
-  if (typeof pfIsClosed === "function" && pfIsClosed(b)) return "";
-  if (typeof pfSessRunning === "function" && pfSessRunning(b))
-    return `<a class="btn btn-lime btn-sm" href="${call}">${ic("i-video", "sm")} Return to the call</a>`;
-  if (typeof pfSessEnded === "function" && pfSessEnded(b) && typeof pfIsPaid === "function" && !pfIsPaid(b))
-    return `<a class="btn btn-lime btn-sm" href="${call}">${ic("i-check", "sm")} Agree the fee</a>`;
-  if (b.status === "Completed" || (typeof pfIsPaid === "function" && pfIsPaid(b)))
-    return `<span class="tiny muted">${day(b.completedAt || b.endedAt)}</span>`;
-  if (b.status === "Confirmed")
-    return `<a class="btn btn-ghost btn-sm" href="${call}">${ic("i-video", "sm")} Join the call</a>`;
-  return "";
-}
-/* A tutor sets the fee for one session.
-   The published hourly rate is the default, and it stays the default. This is
-   for the exceptions: two papers in one sitting, a slot the learner asked to
-   extend, a family paying a different figure. The number is clamped to the
-   platform's own range, the learner sees it on the session before they pay, and
-   the tutor is told what they keep after commission — the same arithmetic the
-   payout uses. */
-function openSessionFee(id) {
-  const b = (S.bookings || []).find((x) => String(x.id) === String(id));
-  if (!b) return;
-  const t = currentTutor();
-  const cutPc = typeof pfCommissionPct === "function" ? pfCommissionPct() : 10;
-  const suggested = Math.round((Number(t.rate) || 450));
-  const now = Number(b.sessionFee) || "";
-  const min = typeof PF_SESSION_FEE_MIN === "number" ? PF_SESSION_FEE_MIN : 100;
-  const max = typeof PF_SESSION_FEE_MAX === "number" ? PF_SESSION_FEE_MAX : 20000;
-  openModal(`<div style="display:flex;align-items:center;gap:10px;margin-bottom:8px">
-      <span class="tile lime">${ic("i-coins", "lg")}</span>
-      <div style="flex:1;min-width:0"><h3 style="font-size:18px">Fee for this session</h3>
-        <p class="tiny muted">${esc(b.learner || "Learner")} · ${esc(b.subject || "session")}${b.slot ? " · " + esc(b.slot) : ""}</p></div>
-      <button class="modal-x" data-close>${ic("i-x")}</button></div>
-    <label class="flab" for="sessFee">Total for this session (KES)</label>
-    <input class="input" id="sessFee" type="number" inputmode="numeric" min="${min}" max="${max}" step="10" value="${now || suggested}" placeholder="${suggested}">
-    <div class="fee-preview" id="feePreview"></div>
-    <p class="tiny muted" style="margin-top:10px">${ic("i-info", "sm")} Your published rate is <b>KES ${suggested}/hr</b>, which is what a new booking will quote. This figure applies to this session only, and the learner sees it before they pay.</p>
-    <div style="display:flex;gap:8px;margin-top:14px">
-      ${now ? `<button class="btn btn-ghost" id="feeReset">Use my rate</button>` : ""}
-      <button class="btn btn-ghost" data-close>Cancel</button>
-      <button class="btn btn-lime" id="feeSave" style="margin-left:auto">${ic("i-check", "sm")} Save fee</button>
-    </div>`);
-  const input = $("#sessFee");
-  const preview = () => {
-    const v = Math.round(Number(input.value) || 0);
-    const keep = Math.max(0, v - Math.round((v * cutPc) / 100));
-    const box = $("#feePreview");
-    if (box)
-      box.innerHTML = `<div><span>Learner pays</span><b>KES ${v.toLocaleString()}</b></div>
-        <div><span>PathFinder keeps ${cutPc}%</span><b>KES ${(v - keep).toLocaleString()}</b></div>
-        <div class="strong"><span>You receive</span><b>KES ${keep.toLocaleString()}</b></div>`;
-  };
-  if (input) {
-    input.addEventListener("input", preview);
-    input.focus();
-    preview();
-  }
-  /* named `commit`, not `save`: a local called `save` shadowed the state
-     writer and called itself until the stack ran out */
-  const commit = () => {
-    const v = Math.round(Number(input.value) || 0);
-    if (!Number.isFinite(v) || v < min || v > max)
-      return toast("Enter a fee between KES " + min + " and " + max, "i-info");
-    b.sessionFee = v;
-    b.sessionFeeBy = "tutor";
-    b.sessionFeeAt = Date.now();
-    save();
-    if (typeof sb !== "undefined" && sb.live && sb.live() && sb.patch && b.dbId)
-      sb.patch("bookings", { id: b.dbId }, { fee_kes: v }).catch(() => {});
-    closeModal();
-    renderTspace();
-    toast("Fee for this session set to KES " + v.toLocaleString(), "i-check");
-  };
-  if ($("#feeSave")) $("#feeSave").addEventListener("click", commit);
-  if ($("#feeReset"))
-    $("#feeReset").addEventListener("click", () => {
-      delete b.sessionFee;
-      delete b.sessionFeeBy;
-      save();
-      closeModal();
-      renderTspace();
-      toast("Back to your published rate", "i-check");
-    });
-}
-
 function renderTspace() {
   const box = $("#tsBox");
   if (!SESSION || SESSION.role !== "tutor") {
     box.innerHTML = lockedHTML("tutor");
     return;
   }
-  if (SESSION.demo) seedDemoTutorData();
+  if (SESSION.demo && !S.demoSeeded) {
+    seedDemoTutorData();
+    /* the counts in the sidebar and the phone's bar were drawn before this */
+    if (typeof renderShell === "function") renderShell();
+  }
   const t = currentTutor();
   renderTsTabs();
   /* A real tutor whose record was never created: say so, and show the way to
@@ -248,65 +160,83 @@ function renderTspace() {
       requests: "Requests",
       students: "My students",
       schedule: "Availability",
-      sessions: "Session log & earnings",
       me: "My details",
       profile: "Verification"
     }[S.tsTab] || "Overview";
+  /* the two pages drawn from the references carry their own heading */
+  const own = S.tsTab === "dash" || S.tsTab === "profile";
+  const head = document.querySelector("#viewBody > .page-head");
+  if (head) head.hidden = own;
+  if ($("#tsTabs")) $("#tsTabs").hidden = own;
   $("#tsSub").textContent = t.subjects.join(" · ") + " · " + t.area;
   const mine = S.bookings.filter((b) => b.tutorId === t.id),
     pending = mine.filter((b) => b.status === "Requested"),
     confirmed = mine.filter((b) => b.status === "Confirmed");
-  const vc = checksOf(t).filter(Boolean).length;
-  const availSlots =
-    S.tutorSlots[t.id] && S.tutorSlots[t.id].length ? S.tutorSlots[t.id].length : (t.grid || []).length;
   const cut = typeof pfCommissionPct === "function" ? pfCommissionPct() : 10;
-  const gross = t.rate * (S.tutorHours || 4) * 4;
-  const est = typeof pfTutorNet === "function" ? pfTutorNet(gross) : Math.round(gross * (1 - cut / 100));
   if (S.tsTab === "dash") {
-    box.innerHTML = `<div class="alert-violet" style="margin-bottom:18px">${ic("i-shield", "sm")} <b>Safeguarding first.</b> Stay inside PathFinder: the chat filter blocks phone numbers, handles and links, every session is logged with its start and end time, and a report reaches a person. No guardian is notified — plan the lesson as if only the two of you are in it.</div>
-    <div class="grid g4" style="margin-bottom:18px">
-      <div class="card kpi" style="padding:20px"><div class="kpi-num">${confirmed.length + t.sessions}</div><div class="kpi-lab" style="margin-top:6px">Sessions logged</div></div>
-      <div class="card kpi" style="padding:20px"><div class="kpi-num">${availSlots}</div><div class="kpi-lab" style="margin-top:6px">Weekly slots</div></div>
-      <div class="card kpi" style="padding:20px"><div class="kpi-num" style="font-size:24px">KES ${est.toLocaleString()}</div><div class="kpi-lab" style="margin-top:6px">Est. monthly · after ${cut}%</div></div>
-      <div class="card kpi" style="padding:20px"><div class="kpi-num">${vc}/4</div><div class="kpi-lab" style="margin-top:6px">Verification</div></div>
-    </div>
-    <div class="grid g2" style="align-items:start">
-      <div class="card"><h3 style="font-size:17px;margin-bottom:6px">Incoming requests</h3>${pending.length ? pending.map((b) => `<div style="border:1.5px solid var(--line);border-radius:16px;padding:16px;margin-top:12px"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><div class="avatar" style="width:38px;height:38px;flex-basis:38px;font-size:12px;background:linear-gradient(135deg,#ff7a59,#ffb020)">${esc(initials(b.learner))}</div><b style="font-family:var(--font-d)">${esc(b.learner)}</b><span class="status-pill req">Requested</span></div><p class="small muted" style="margin-top:8px"><b style="color:var(--pine3)">${esc(b.subject)}</b> · ${esc(b.slot)}</p>${b.note ? `<p class="tiny muted">“${esc(b.note)}”</p>` : ""}<div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap"><button class="btn btn-dark btn-sm" data-accept="${b.id}">${ic("i-check", "sm")} Accept</button><button class="btn btn-danger btn-sm" data-decline="${b.id}">Decline</button><button class="btn btn-ghost btn-sm" data-chat="${b.id}" data-side="tutor">${ic("i-chat", "sm")}</button><button class="btn btn-ghost btn-sm" data-report-learner="${esc(b.learner || "Learner")}" aria-label="Report this learner">${ic("i-flag", "sm")}</button></div></div>`).join("") : `<div class="empty" style="margin-top:12px;padding:26px">${ic("i-check")}<b style="display:block;color:var(--pine3);font-family:var(--font-d)">Queue clear</b>No pending requests right now.</div>`}</div>
-      <div class="card"><h3 style="font-size:17px;margin-bottom:6px">Your rate</h3>
-        <p class="small muted" style="margin-bottom:14px">Learners see this on your card and it is what a lesson is priced at. PathFinder keeps <b>${cut}%</b> of each settled lesson; you receive <b id="rateNet">KES ${(typeof pfTutorNet === "function" ? pfTutorNet(t.rate) : Math.round(t.rate * (1 - cut / 100))).toLocaleString()}</b> an hour.</p>
-        <div class="grid g2" style="gap:12px"><div><label class="flab" for="estRate">Hourly rate (KES)</label><input class="input" id="estRate" type="number" min="${typeof PF_RATE_MIN === "number" ? PF_RATE_MIN : 300}" max="${typeof PF_RATE_MAX === "number" ? PF_RATE_MAX : 2500}" step="50" value="${t.rate}"></div><div><label class="flab" for="estHrs">Hours / week</label><input class="input" id="estHrs" type="number" min="1" max="40" value="${S.tutorHours || 4}"></div></div>
-        <div class="pine-panel" style="padding:18px;border-radius:16px;margin-top:14px"><div class="kpi-lab" style="color:#e4efe9">You keep, per month (4 wks, after ${cut}%)</div><div style="font-family:var(--font-d);font-weight:800;font-size:30px;margin-top:4px" id="estOut">KES ${est.toLocaleString()}</div><div class="tiny" style="color:#c9dcd2;margin-top:2px" id="estGross">Billed ${"KES " + gross.toLocaleString()} · PathFinder ${"KES " + Math.round(gross * (cut / 100)).toLocaleString()}</div></div>
+    /* ---------- the overview (reference 121614) ----------
+       Four figures, then the only thing on this page that is waiting for the
+       tutor: the requests. The rate, the bio and the week each have a page. */
+    const done = mine.filter((b) => pfIs(b, ["Ended", "Paid", "Completed"]));
+    const taught = done.reduce((n, b) => n + pfSessMinutesBilled(b), 0);
+    const ledger = done.reduce((n, b) => n + pfSessFee(b), 0);
+    const demo = Boolean(SESSION.demo);
+    const kpi = (tone, label, value, foot) =>
+      `<div class="px-card px-kpi"><span class="px-chip is-${tone}">${label}</span><b>${esc(value)}</b><small>${esc(foot)}</small></div>`;
+    /* the learner's window first, then the others this tutor keeps open: the
+       answer to "I can't make Monday" is usually Wednesday, not Decline */
+    const windows = pfTutorSlots(t).map((x) => (x.d + " · " + x.t).trim());
+    const row = (b) => {
+      const asked = b.slot || "Slot to agree";
+      const options = [asked].concat(windows.filter((w) => w.replace(/[^a-z0-9]/gi, "") !== asked.replace(/[^a-z0-9]/gi, "")));
+      return `<article class="px-req" data-request="${esc(String(b.id))}">
+        <div class="px-req-who">
+          <b>${esc(b.learner || "Learner")}</b>
+          <span class="is-sub">${esc(b.subject || "Session")} · ${esc(String(b.mode || "Online").replace(/ \(default\)/, ""))}</span>
+          <span>Requested slot: ${esc(asked)}</span>
+          ${b.note ? `<em>“${esc(b.note)}”</em>` : ""}
+        </div>
+        <div class="px-req-acts">
+          <select class="px-select" data-slot-for="${esc(String(b.id))}" aria-label="Slot for ${esc(b.learner || "this learner")}">${options
+            .map((o) => `<option>${esc(o)}</option>`)
+            .join("")}</select>
+          <button class="px-btn is-go" type="button" data-accept="${b.id}">Accept</button>
+          <button class="px-btn" type="button" data-decline="${b.id}">Decline</button>
+        </div>
+      </article>`;
+    };
+    box.innerHTML = `<div class="px">
+      <header class="px-head">
+        <div>
+          <h1>Tutor overview</h1>
+          <p>${demo ? "Demo tutor account linked to" : "Your account is linked to"} ${esc(demo ? t.name + "'s" : "your")} public directory card — changes you make here appear on the learner side.</p>
+        </div>
+        <div class="px-head-acts">
+          <button class="px-btn" type="button" id="tsMyCard">${PX_EYE} See my public card</button>
+          <a class="px-btn is-go" href="${urlFor("tutors")}">Learner directory</a>
+        </div>
+      </header>
+      <div class="px-kpis">
+        ${kpi("amber", "Open requests", pending.length, "Awaiting your decision")}
+        ${kpi("green", "Confirmed lessons", confirmed.length, "Ready in lesson rooms")}
+        ${kpi("sky", "Completed", done.length, taught + " minutes taught")}
+        ${kpi("lav", "Ledger value", "KES " + ledger.toLocaleString(), demo ? "Demo ledger — payouts not live" : "You keep KES " + pfTutorNet(ledger).toLocaleString() + " after " + cut + "%")}
       </div>
+      <section class="px-card px-list" aria-labelledby="tsReqs">
+        <h2 class="px-h2" id="tsReqs">Requests waiting on you (${pending.length})</h2>
+        ${pending.length ? pending.map(row).join("") : `<p class="px-none">Nothing is waiting on you. A new request lands here the moment a learner sends it.</p>`}
+      </section>
     </div>`;
     wireTutor(box);
-    let rateTimer = null;
-    const saveRate = (r) => {
-      if (!pfLiveTutor() || typeof tutorSelfSave !== "function") return;
-      clearTimeout(rateTimer);
-      /* a keystroke per save would hammer the row; one write when they stop */
-      rateTimer = setTimeout(() => {
-        tutorSelfSave({ rate: r }).then((res) => {
-          if (res && res.ok) toast("Rate published — learners see KES " + r + "/hr", "i-check");
-        });
-      }, 700);
-    };
-    const upd = () => {
-      const raw = +$("#estRate").value || 0;
-      const r = typeof pfSetRate === "function" ? pfSetRate(t.id, raw) : Math.max(300, Math.min(2500, raw));
-      saveRate(r);
-      const h = Math.max(1, Math.min(40, +$("#estHrs").value || 1));
-      S.tutorHours = h;
-      save();
-      const billed = r * h * 4;
-      const kept = typeof pfTutorNet === "function" ? pfTutorNet(billed) : Math.round(billed * (1 - cut / 100));
-      $("#estOut").textContent = "KES " + kept.toLocaleString();
-      if ($("#estGross"))
-        $("#estGross").textContent =
-          "Billed KES " + billed.toLocaleString() + " · PathFinder KES " + (billed - kept).toLocaleString();
-      if ($("#rateNet")) $("#rateNet").textContent = "KES " + Math.round(r * (1 - cut / 100)).toLocaleString();
-    };
-    $("#estRate").addEventListener("input", upd);
-    $("#estHrs").addEventListener("input", upd);
+    const mineBtn = $("#tsMyCard", box);
+    if (mineBtn)
+      mineBtn.addEventListener("click", () => {
+        /* the learner's own card, drawn by the function the directory uses */
+        openModal(`<div class="px px-mycard">
+          <div class="px-doc-top"><h3>What a learner sees</h3><button class="modal-x" data-close aria-label="Close">${ic("i-x")}</button></div>
+          ${pfTutorCardHTML(t, { preview: true })}
+          <a class="px-btn" style="width:100%;margin-top:14px" href="${urlFor("tutor-details")}">Edit my details</a></div>`);
+      });
   } else if (S.tsTab === "requests") {
     box.innerHTML = pending.length
       ? `<div style="display:flex;flex-direction:column;gap:12px">` +
@@ -607,172 +537,104 @@ function renderTspace() {
         renderTspace();
         if (typeof renderShell === "function") renderShell();
       });
-  } else if (S.tsTab === "sessions") {
-    const done = mine.filter((b) => b.status === "Completed");
-    const paidFor = mine.filter((b) => b.status === "Completed" || b.status === "Paid");
-    const earned = paidFor.reduce((sum, b) => sum + ledgerFee(b, t), 0);
-    const cutPc = typeof pfCommissionPct === "function" ? pfCommissionPct() : 10;
-    const kept = typeof pfTutorNet === "function" ? pfTutorNet(earned) : Math.round(earned * (1 - cutPc / 100));
-    const weekStart = Date.now() - 7 * 864e5;
-    const thisWeek = done.filter((b) => (b.completedAt || 0) >= weekStart);
-    box.innerHTML = `<div class="grid g4" style="margin-bottom:16px">
-      <div class="card kpi" style="padding:18px"><div class="kpi-num">${done.length}</div><div class="kpi-lab" style="margin-top:6px">Sessions completed</div></div>
-      <div class="card kpi" style="padding:18px"><div class="kpi-num" style="font-size:24px">KES ${kept.toLocaleString()}</div><div class="kpi-lab" style="margin-top:6px">You keep · after ${cutPc}%</div><div class="kpi-foot">billed KES ${earned.toLocaleString()}</div></div>
-      <div class="card kpi" style="padding:18px"><div class="kpi-num">${thisWeek.length}</div><div class="kpi-lab" style="margin-top:6px">Last 7 days</div></div>
-      <div class="card kpi" style="padding:18px"><div class="kpi-num">${mine.length - done.length}</div><div class="kpi-lab" style="margin-top:6px">Still open</div></div>
-    </div>
-    <div class="card" style="padding:8px 6px"><div class="table-scroll"><table class="tbl" style="min-width:600px"><thead><tr><th>Student</th><th>Subject</th><th>Slot</th><th>Status</th><th style="text-align:right">Fee</th><th></th></tr></thead><tbody>
-    ${
-      mine.length
-        ? mine
-            .map(
-              (b) =>
-                `<tr><td><b style="color:var(--pine3)">${esc(b.learner)}</b></td><td>${esc(b.subject)}</td><td class="tiny muted">${esc(b.slot)}</td><td><span class="chip ${b.status === "Completed" ? "green" : b.status === "Confirmed" ? "green" : b.status === "Declined" ? "red" : "amber"}">${esc(b.status)}</span></td><td style="text-align:right;font-family:var(--font-d);font-weight:800">${ledgerFee(b, t) ? "KES " + ledgerFee(b, t).toLocaleString() + `<span class="tiny muted" style="display:block;font-weight:600">you keep KES ${(typeof pfTutorNet === "function" ? pfTutorNet(ledgerFee(b, t)) : Math.round(ledgerFee(b, t) * (1 - cutPc / 100))).toLocaleString()}</span>` : "—"}</td><td style="text-align:right;white-space:nowrap">${
-                  typeof pfSessChipHTML === "function" ? pfSessChipHTML(b) + " " : ""
-                }${b.sessionFee ? `<span class="chip tiny" title="Fee you agreed for this session">agreed</span> ` : ""}<button class="btn btn-ghost btn-sm" data-feefor="${esc(String(b.id))}" type="button">${ic("i-coins", "sm")} Fee</button> ${tutorDoorHTML(b)}</td></tr>`
-            )
-            .join("")
-        : `<tr><td colspan="6" class="small muted" style="padding:20px;text-align:center">No sessions yet. Accept a request and it appears here.</td></tr>`
-    }
-    </tbody></table></div></div>
-    ${
-      mine.length
-        ? `<div class="sec-head" style="margin-top:18px"><div><h3>Session dossiers</h3>
-             <p class="tiny muted">What was asked for, what was covered and what was written down — the record the learner keeps too.</p></div></div>
-           <div class="grid g2">${mine
-             .slice(0, 4)
-             .map((b) => {
-               const total = Number(b.focusTotal) || 0;
-               const ticked = Array.isArray(b.done) ? b.done.length : 0;
-               const pct = total ? Math.round((ticked / total) * 100) : 0;
-               return `<div class="card dossier-card">
-                 <div class="dossier-top"><b>${esc(b.learner || "Learner")}</b>
-                   <span class="chip ${b.status === "Completed" ? "green" : b.status === "Confirmed" ? "green" : "amber"}">${esc(b.status || "Requested")}</span></div>
-                 <p class="tiny muted">${esc(b.subject || "")}${b.slot ? " · " + esc(b.slot) : ""}</p>
-                 <div class="dossier-ask"><span class="tiny muted">Asked for</span><p>${esc(b.note || "No focus note was left.")}</p></div>
-                 <div class="dossier-cov"><span class="tiny muted">Focus covered</span>
-                   <div class="bar"><i style="width:${pct}%"></i></div>
-                   <small>${total ? ticked + " of " + total + " (" + pct + "%)" : "the learner has not opened the call yet"}</small></div>
-                 <div class="dossier-foot">${b.notes ? `<span class="chip green">${ic("i-file", "sm")} notes written</span>` : `<span class="chip">no notes yet</span>`}
-                   <button class="btn btn-ghost btn-sm" data-open-dossier="${b.id}">${ic("i-chat", "sm")} Open dossier</button></div>
-               </div>`;
-             })
-             .join("")}</div>`
-        : ""
-    }
-    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
-      <button class="btn btn-ghost btn-sm" id="tsExport">${ic("i-download", "sm")} Export ledger</button>
-      <span class="chip" style="font-size:10.5px">${done.length} completed · ${mine.length} total</span>
-    </div>
-    <div class="alert-mock" style="margin-top:14px">${ic("i-info", "sm")} This is a planning ledger — <b>payments are not live</b>. The minutes come from the clock in the call, the fee is pinned when you both sign, and the learner pays it from their session.</div>`;
-    $$("[data-open-dossier]", box).forEach((btn) =>
-      btn.addEventListener("click", () => go("lesson", { b: btn.dataset.openDossier }))
-    );
-    /* the fee for one particular session, agreed by the tutor who is teaching it */
-    $$("[data-feefor]", box).forEach((btn) =>
-      btn.addEventListener("click", () => openSessionFee(btn.dataset.feefor))
-    );
-    const ex = $("#tsExport", box);
-    if (ex)
-      /* A tutor's ledger is a statement: what was taught, what it billed,
-         what the platform kept, and what they are owed. A PDF, not a CSV. */
-      ex.addEventListener("click", () => {
-        const done = mine.filter((b) => b.status === "Completed" || b.status === "Paid");
-        const gross = done.reduce((n, b) => n + ledgerFee(b, t), 0);
-        const cut = typeof pfCommissionPct === "function" ? pfCommissionPct() : 10;
-        const net = typeof pfTutorNet === "function" ? pfTutorNet(gross) : Math.round(gross * (1 - cut / 100));
-        return pfExportPDF({
-          title: "Session ledger",
-          subtitle: esc(t.name) + " · " + esc(t.subjects.join(", ")),
-          chips: [mine.length + " sessions", cut + "% commission"],
-          sections: [
-            { type: "kpis", items: [
-              { value: String(done.length), label: "completed & paid" },
-              { value: "KES " + gross.toLocaleString(), label: "billed" },
-              { value: "KES " + net.toLocaleString(), label: "you keep", note: "after " + cut + "%" }
-            ] },
-            { type: "table", head: ["Date", "Student", "Subject", "Slot", "Status", "Fee (KES)"],
-              rows: mine.map((b) => [
-                new Date(b.completedAt || b.ts || Date.now()).toISOString().slice(0, 10),
-                b.learner || "", b.subject || "", b.slot || "", b.status || "", String(ledgerFee(b, t))
-              ]),
-              align: ["", "", "", "", "", "num"], empty: "No sessions yet." }
-          ],
-          note: "The commission is set by PathFinder and shown to you on every session. Learners pay PathFinder before the room opens, and the admin sends you everything owed for a week at the end of that week, less the commission.",
-          sign: true
-        });
-      });
-    wireTutor(box);
   } else {
+    /* ---------- 4-point verification (reference 121800) ----------
+       One card per check: what was sent, the reference it was filed under, and
+       the four things a person does with a document they uploaded. */
     const sub = (S.verifySub || {})[t.id] || {};
-    box.innerHTML = `<div class="grid g2" style="align-items:start"><div class="card" style="display:flex;gap:16px;align-items:flex-start">${tutorAvatar(t, 64)}<div style="min-width:0;flex:1"><h3 style="font-size:19px">${esc(t.name)}${SESSION.demo ? ' <span class="chip demo">DEMO</span>' : ""}</h3><div class="prog-chips">${t.subjects.map((s) => `<span class="chip lime">${esc(s)}</span>`).join("")}</div><p class="small muted" style="margin-top:10px">${esc(t.bio) || "Add a bio so learners know how you teach."}</p><div class="tutor-stats" style="margin-top:10px"><span class="rate-tag">KES ${t.rate}/hr</span><span><span class="star">★</span> <b>${t.rating}</b></span><span>${esc(t.area)}</span></div></div></div><div class="card"><span class="eyebrow">Verification record</span>${(() => {
-      /* the reviewer's own verdict: "Checked" is a state an admin set by
-             finishing the review, not something this page guesses from files */
-      const rv = (S.verifyReview || {})[t.id];
-      const sent = Object.keys(sub || {}).length || Object.keys((S.verifyDocs || {})[t.id] || {}).length;
-      const word = rv ? "Checked" : sent ? "In review" : "Awaiting review";
-      const when = rv ? " · " + new Date(rv.at).toLocaleDateString("en-KE", { day: "numeric", month: "short" }) : "";
-      return `<span class="chip ${rv ? "green" : "amber"}" style="margin-left:8px;font-size:10.5px">${word}${when}</span>`;
-    })()}<h3 style="font-size:18px;margin:8px 0 4px">What learners see</h3>
-      ${[
-        ["tsc", "TSC registration"],
-        ["id", "National ID"],
-        ["conduct", "Certificate of good conduct"],
-        ["safe", "Safeguarding training"]
+    const checks = tutorChecks(t);
+    const recorded = Object.keys(checks).filter((k) => checks[k]).length;
+    const demo = Boolean(SESSION.demo);
+    const limit = Math.round(DOC_MAX_BYTES / 1024);
+    const day = (ts) => new Date(ts).toLocaleDateString("en-GB");
+    const refOf = (k, doc) =>
+      (sub[k] && sub[k].ref) || (doc && doc.ref) || "PF-" + k.toUpperCase() + "-" + Number(doc.ts || 0).toString(36).slice(-4).toUpperCase();
+    const card = ([k, title]) => {
+      const doc = docOf(t.id, k);
+      const pdf = doc && /pdf/i.test(doc.mime || doc.name || "");
+      const state = checks[k]
+        ? '<span class="px-chip is-green">Recorded ✓</span>'
+        : doc || sub[k]
+          ? '<span class="px-chip is-amber">With the reviewer</span>'
+          : '<span class="px-chip">Not sent yet</span>';
+      const face = !doc
+        ? `<p class="px-none">No document attached yet.</p>`
+        : doc.data && !pdf
+          ? `<button class="px-doc-img" type="button" data-own-doc="${k}" aria-label="Open your ${esc(title)}"><img src="${doc.data}" alt="${esc(title)} you uploaded"></button>`
+          : `<button class="px-doc-pdf" type="button" data-own-doc="${k}">${PX_FILE}<span><b>${esc(doc.name)}</b><small>${pdf ? "PDF document" : "Image"} · ${docSize(doc.size)}${doc.data ? "" : " · file not kept on this device"}</small></span></button>`;
+      return `<article class="px-card px-doc" data-check="${k}">
+        <div class="px-doc-top"><h3>${esc(title)}</h3>${state}</div>
+        ${face}
+        ${doc ? `<p class="px-doc-ref">Ref ${esc(refOf(k, doc))} · saved ${esc(day(doc.ts || Date.now()))}</p>` : sub[k] ? `<p class="px-doc-ref">Ref ${esc(sub[k].ref)} · sent ${esc(day(sub[k].ts || Date.now()))}</p>` : ""}
+        <div class="px-doc-acts">
+          <button class="px-btn is-go" type="button" data-vsub="${k}:${esc(title)}">${ic("i-upload")} ${doc ? "Replace" : "Upload"}</button>
+          ${
+            doc
+              ? `<button class="px-btn" type="button" data-own-doc="${k}">View</button>
+                 ${doc.data ? `<a class="px-btn is-icon" href="${doc.data}" download="${esc(doc.name)}" aria-label="Download ${esc(title)}">${ic("i-download")}</a>` : ""}
+                 <button class="px-btn is-icon is-del" type="button" data-del-doc="${k}" aria-label="Delete ${esc(title)}">${PX_TRASH}</button>`
+              : ""
+          }
+        </div>
+      </article>`;
+    };
+    box.innerHTML = `<div class="px px-narrow">
+      <section class="px-card px-vhead">
+        <div class="px-vhead-top">
+          <h2 class="px-h2">${ic("i-shield")} 4-point verification</h2>
+          <span class="px-chip ${recorded === 4 ? "is-green" : "is-amber"}">${recorded === 4 ? "Verified badge active" : "Verified badge waiting"} (${recorded}/4 recorded)</span>
+        </div>
+        <p>Upload a clear photo (JPG/PNG — shrunk automatically) or a PDF (under ${limit} KB). Files are stored under their own storage key (<code>pf-docs-v1</code>) so a photo can never overflow your state and pretend to be saved. <b>Only a reviewer records checks</b> — attaching a file never flips the badge by itself.</p>
+        ${demo ? `<div class="px-vhead-act"><span>Switch to Admin to review your uploads:</span><button class="px-btn" type="button" id="tsAdminReview">Open admin review for ${esc(t.id)}</button></div>` : ""}
+      </section>
+      <div class="px-docs">${[
+        ["id", "National ID / Passport"],
+        ["tsc", "TSC Registration Certificate"],
+        ["conduct", "Certificate of Good Conduct"],
+        ["safe", "Safeguarding & Child Protection"]
       ]
-        .map(([k, ttl]) => {
-          const v = checksOf(t)[["tsc", "id", "conduct", "safe"].indexOf(k)];
-          const doc = docOf(t.id, k);
-          const state = v
-            ? '<span class="chip green">Verified</span>'
-            : doc
-              ? '<span class="chip amber">With the reviewer</span>'
-              : '<span class="chip amber">No document yet</span>';
-          /* the document I sent, shown back to me: an image as a thumbnail I
-             can open, a PDF as a file card I can open. Being unable to see your
-             own upload is how "it did not work" becomes a support ticket. */
-          const preview = doc
-            ? `<div class="own-doc">
-                 ${
-                   doc.data && /^data:image\//.test(doc.data)
-                     ? `<button class="own-doc-thumb" data-own-doc="${k}" aria-label="Open ${esc(ttl)} as you uploaded it"><img src="${doc.data}" alt="${esc(ttl)} you uploaded"></button>`
-                     : `<button class="own-doc-thumb is-file" data-own-doc="${k}" aria-label="Open ${esc(ttl)} as you uploaded it">${ic("i-file", "lg")}</button>`
-                 }
-                 <div class="own-doc-mid">
-                   <b>${esc(doc.name)}</b>
-                   <span class="tiny muted">${docSize(doc.size)} · ${/pdf/i.test(doc.mime) ? "PDF" : "image"} · sent ${esc(new Date(doc.ts).toLocaleDateString("en-KE", { day: "numeric", month: "short" }))}${doc.data ? "" : " · " + esc(doc.note || "file not kept on this device")}</span>
-                 </div>
-                 ${doc.data ? `<button class="btn btn-ghost btn-sm" data-own-doc="${k}">${ic("i-search", "sm")} View</button>` : ""}
-               </div>`
-            : "";
-          return `<div class="checkrow vrow-own"><span class="ck ${v ? "done" : doc ? "sent" : "wait"}">${v ? "✓" : doc ? "↑" : "…"}</span>
-            <div style="min-width:0;flex:1"><b style="font-size:14.5px;color:var(--pine3)">${ttl}</b>
-              <p class="tiny muted">${v ? "Recorded by the reviewer — learners see the badge." : doc ? "Sent to the reviewer. Only an admin can record the check." : "Upload a photo or PDF of the document."}</p>
-              ${preview}
-            </div>
-            <div class="vrow-acts">${state}
-              <button class="btn ${doc ? "btn-ghost" : "btn-line"} btn-sm" data-vsub="${k}:${esc(ttl)}">${ic(doc ? "i-refresh" : "i-upload", "sm")} ${doc ? "Replace" : v ? "Attach document" : "Upload"}</button>
-            </div></div>`;
-        })
-        .join("")}
-      ${(S.verifyReview || {})[t.id] ? `<div class="ac-note" style="margin-top:12px">${ic("i-check", "sm")} Your review was closed by an admin on ${esc(new Date(S.verifyReview[t.id].at).toLocaleDateString("en-KE", { day: "numeric", month: "long", year: "numeric" }))} — status <b>Checked</b>. Anything uploaded after that starts a new review.</div>` : Object.keys(sub || {}).length ? `<div class="ac-note" style="margin-top:12px">${ic("i-clock", "sm")} ${Object.keys(sub).length} record${Object.keys(sub).length > 1 ? "s" : ""} submitted — an admin reviewer still has to record the check before the badge shows.</div>` : ""}<p class="tiny muted" style="margin-top:12px">${ic("i-info", "sm")} Only an admin records a check — nothing is claimed as verified until a reviewer confirms it.</p></div></div>`;
+        .map(card)
+        .join("")}</div>
+    </div>`;
     wireTutor(box);
+    const rev = $("#tsAdminReview", box);
+    if (rev)
+      rev.addEventListener("click", () => {
+        if (typeof pfEnsureDemoAccounts === "function") pfEnsureDemoAccounts();
+        const acc = (ACCOUNTS || []).find((a) => a.demo && a.role === "admin");
+        if (!acc) return;
+        setSession(acc);
+        go("admin-users", { review: t.id });
+      });
+    $$("[data-del-doc]", box).forEach((btn) =>
+      btn.addEventListener("click", () => {
+        const k = btn.dataset.delDoc;
+        const doc = docOf(t.id, k);
+        if (!doc) return;
+        openModal(`<h3 style="font-size:19px">Delete this document?</h3>
+          <p class="small muted" style="margin-top:6px">${esc(doc.name)} is removed from this device. ${checks[k] ? "The reviewer's check stays on your record." : "The reviewer will no longer be able to open it."}</p>
+          <div style="display:flex;gap:10px;margin-top:18px;justify-content:flex-end"><button class="btn btn-ghost" data-close>Keep it</button><button class="btn btn-danger" id="delDocGo">Delete</button></div>`);
+        $("#delDocGo").addEventListener("click", () => {
+          removeDoc(t.id, k);
+          if (S.verifySub && S.verifySub[t.id]) delete S.verifySub[t.id][k];
+          save();
+          closeModal();
+          renderTspace();
+          toast("Document deleted", "i-check");
+        });
+      })
+    );
   }
-}
-/* A session's fee is derived, never typed in: the published hourly rate applied
-   to the minutes the session used, so the tutor's ledger and the learner's
-   M-Pesa prompt always show the same figure (see pfSessFee in session.js). */
-function sessionFee(b, t) {
-  if (typeof pfSessFee === "function") return pfSessFee(b);
-  const rate = Math.min(PF_RATE_MAX, Math.max(PF_RATE_MIN, Number(t && t.rate) || 450));
-  const mins = Math.max(15, Math.round(Number(b && b.minutes) || 60));
-  return Math.round((rate * mins) / 60);
 }
 function wireTutor(scope) {
   $$("[data-accept]", scope).forEach((b) =>
     b.addEventListener("click", () => {
       const bk = S.bookings.find((x) => x.id === +b.dataset.accept);
-      if (bk) acceptRequestModal(bk);
+      if (!bk) return;
+      /* the slot on the row is the slot that gets confirmed */
+      const pick = scope.querySelector(`[data-slot-for="${b.dataset.accept}"]`);
+      if (pick && pick.value) bk.slot = pick.value;
+      acceptRequestModal(bk);
     })
   );
   $$("[data-decline]", scope).forEach((b) =>

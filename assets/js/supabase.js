@@ -397,18 +397,18 @@ const BOARD_COLS =
 const BOARD_COLS_AV = BOARD_COLS + ",learner_avatar,tutor_avatar";
 
 async function sessionBoardLoad() {
-  try {
-    return (await sb.select("session_board?select=" + BOARD_COLS_AV + "&order=created_at.desc")) || [];
-  } catch (e) {
+  /* newest shape first. A database that has not run the latest file answers 400
+     for a column it does not have, and the next shape down is asked for. */
+  const shapes = [BOARD_COLS_AV + ",rate_kes", BOARD_COLS_AV, BOARD_COLS, BOARD_COLS.replace(",fee_kes,paid_at", "")];
+  let last = null;
+  for (const cols of shapes) {
     try {
-      /* a deployment without 20261230100002 has no avatar columns */
-      return (await sb.select("session_board?select=" + BOARD_COLS + "&order=created_at.desc")) || [];
-    } catch (e2) {
-      /* an older database without the money columns still has the sessions */
-      const lean = BOARD_COLS.replace(",fee_kes,paid_at", "");
-      return (await sb.select("session_board?select=" + lean + "&order=created_at.desc")) || [];
+      return (await sb.select("session_board?select=" + cols + "&order=created_at.desc")) || [];
+    } catch (e) {
+      last = e;
     }
   }
+  throw last;
 }
 
 /* The other half of a conversation, read from the view that is allowed to show

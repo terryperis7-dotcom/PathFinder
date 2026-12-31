@@ -221,7 +221,9 @@ both are visible to the person they affect:
 
 - the tutor's editor says **"PathFinder keeps 10% of each settled lesson; you receive
   KES 450 an hour"**, and the monthly figure it shows is already net;
-- the tutor's session log shows the billed fee and _you keep_ under it;
+- the tutor's overview shows the ledger value of what they have taught, and what they
+  keep of it; a single session's fee cannot be edited by anybody — it is the published
+  rate over the minutes used, and `guard_booking()` refuses any other figure;
 - the admin's payouts table is headed `Our 12%` the moment the rate changes, and a
   payout that was already recorded keeps the rate it was paid at.
 

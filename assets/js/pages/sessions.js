@@ -588,7 +588,12 @@ document.addEventListener("click", (e) => {
 /* ---------- what the page does when it opens ---------- */
 /* Scheduled sessions (/student/sessions.html): every request, confirmed slot and
    completed session in one place, with chat, reschedule, review and report. */
-renderMySessions();
+/* One page for each side of a lesson. A tutor who lands on the learner's address
+   (an old notification, a bookmark) is sent to their own; the tutor's address
+   asks for a tutor. */
+const PF_SESS_TUTOR = PF_PAGE === "tutor-sessions";
+if (!PF_SESS_TUTOR && meRole() === "tutor") location.replace(urlFor("tutor-sessions") + location.search + location.hash);
+if (!PF_SESS_TUTOR || guard("tutor")) renderMySessions();
 /* is this deployment able to take money? asked once, then the card repaints */
 if (typeof pfPayBoot === "function") pfPayBoot();
 reveal();

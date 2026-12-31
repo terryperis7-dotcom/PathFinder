@@ -251,36 +251,39 @@ function seedDemoLearnerData() {
 function seedDemoTutorData() {
   if (S.demoSeeded) return;
   const now = Date.now();
-  const b1 = {
-    id: now - 3e5,
-    tutorId: "t1",
+  const make = (id, o) => Object.assign({ id: now - id, tutorId: "t1", demoSeed: true, ts: now - id * 60 }, o);
+  const maths = make(2e5, {
     subject: "Mathematics",
-    slot: "Sat 9:00–11:00 AM",
-    mode: "In-person / online",
-    note: "Form 3 — matrices",
-    status: "Confirmed",
-    ts: now - 864e5 * 2,
-    learner: "Achieng A.",
-    demoSeed: true
-  };
-  const b2 = {
-    id: now - 2e5,
-    tutorId: "t1",
-    subject: "Physics",
-    slot: "Mon 4:00–6:00 PM",
+    slot: "Mon · 4:00–6:00 PM",
     mode: "Online",
-    note: "Paper 2, electricity",
+    note: "Struggling with quadratic equations word problems (Form 3).",
     status: "Requested",
-    ts: now - 36e5 * 5,
-    learner: "Kevin O.",
-    demoSeed: true
-  };
-  S.bookings.unshift(b2, b1);
-  S.msgs[b1.id] = [
-    { from: "me", text: "Hi Brian! Mathematics on Sat 9–11 — Form 3 matrices.", ts: now - 864e5 * 2 },
-    { from: "tutor", text: "Confirmed! Bring your exercise book — diagnostic first.", ts: now - 864e5 * 2 + 6e5 }
-  ];
-  S.msgs[b2.id] = [{ from: "me", text: "Hi! Physics on Mon 4–6 — Paper 2 electricity.", ts: now - 36e5 * 5 }];
+    learner: "Amina Yusuf"
+  });
+  const physics = make(3e5, {
+    subject: "Physics",
+    slot: "Sat · 9:00–11:00 AM",
+    mode: "In-person",
+    note: "Electricity practical before the CAT on Thursday.",
+    status: "Requested",
+    learner: "Kevin Mwangi"
+  });
+  const taught = make(4e5, {
+    subject: "Mathematics",
+    slot: "Sat · 9:00–11:00 AM",
+    mode: "Online",
+    note: "Form 3 — matrices",
+    status: "Completed",
+    learner: "Achieng Atieno",
+    minutes: 60,
+    startedAt: now - 2 * 864e5,
+    endedAt: now - 2 * 864e5 + 36e5,
+    completedAt: now - 2 * 864e5 + 36e5
+  });
+  S.bookings.unshift(maths, physics, taught);
+  S.msgs[maths.id] = [{ from: "me", text: "Hi Brian! Mathematics on Monday — quadratic word problems.", ts: maths.ts }];
+  S.msgs[physics.id] = [{ from: "me", text: "Hi! Physics on Saturday — the electricity practical.", ts: physics.ts }];
+  S.msgs[taught.id] = [{ from: "tutor", text: "Good work on the matrices today. Try exercise 4.2 before next week.", ts: taught.completedAt }];
   S.demoSeeded = true;
   save();
 }

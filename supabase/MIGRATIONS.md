@@ -4,7 +4,9 @@ If your Supabase project was created before server-side moderation shipped, it i
 missing four things: moderation and telemetry, the `payments` table, the session
 timer columns on `bookings`, and the **session lifecycle** — the phase vocabulary,
 the `session_events` trail, the triggers that price and settle a session, and the
-demo-payment path. This page is the whole update. Nothing here deletes a row.
+demo-payment path. This page is the whole update. Nothing here deletes a row, with
+one exception that says so: `20261231090000_no_demo_receipts.sql` removes simulated
+receipts (see 1a).
 
 ---
 
@@ -35,6 +37,23 @@ puts in the sign-up metadata, so run it (or Option A, which includes it).
 
 It changes one function — `handle_new_user()` — and re-creates `pf_set_role()`. No
 existing tutor or admin is demoted and no row is deleted.
+
+## 1a. The three newest files (December 2026)
+
+| File | What it does | Deletes anything? |
+| --- | --- | --- |
+| `20261230100002_profile_avatars.sql` | a profile picture lives on the account, not on one phone | no |
+| `20261231090000_no_demo_receipts.sql` | removes receipts the payment simulator wrote (`mode = 'demo'`, `DEMO…`) and stops the table accepting any more | **yes** — only those rows. M-Pesa payments, bookings and sessions are not touched |
+| `20261231100000_rate_locked_at_booking.sql` | a session keeps the hourly rate it was requested at; raising the published rate only affects the next booking | no |
+
+Then redeploy the `pay` function, so M-Pesa charges the locked rate too.
+
+To see what the second one will remove before you run it:
+
+```sql
+select id, booking_id, amount_kes, mpesa_receipt, created_at
+  from public.payments where mode = 'demo' or mpesa_receipt ilike 'DEMO%';
+```
 
 ## 1c. The two files that make a tutor visible (v36)
 

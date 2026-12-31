@@ -260,6 +260,63 @@ function pfFaceHTML(name, url, px) {
   return `<img src="${esc(url)}" alt="${esc(name || "")}" width="${size}" height="${size}" class="av-img" style="width:${size}px;height:${size}px;border-radius:50%;object-fit:cover;display:block" loading="lazy" decoding="async">`;
 }
 
+/* ---------- a tutor's public card (reference 121241) ----------
+   One function, because the directory a learner reads and the "See my public
+   card" a tutor opens have to be the same card. Every fact on it comes from the
+   record. Where the reference says "Pay after lesson" this says what the site
+   actually does: the fee is paid once the tutor confirms, and that payment is
+   what opens the room. */
+function pfTutorTile(t) {
+  const c1 = (t && t.c1) || "#0e7357";
+  const c2 = (t && t.c2) || "#5eead4";
+  const photo = t && /^(data:image\/|https:\/\/)/.test(t.avatarUrl || "") ? t.avatarUrl : "";
+  return `<span class="px-tile" style="background:linear-gradient(135deg,${esc(c1)},${esc(c2)})">${
+    photo ? `<img src="${esc(photo)}" alt="">` : ""
+  }<span>${esc(initials((t && t.name) || "?"))}</span></span>`;
+}
+function pfTutorCardHTML(t, opts) {
+  const o = opts || {};
+  const st = tutorStatus(t);
+  const c = tutorChecks(t);
+  const n = Object.keys(c).filter((k) => c[k]).length;
+  const pending = st.k === "pending";
+  const badge =
+    n === 4 && !pending
+      ? `<span class="px-chip is-green" title="${st.k === "sample" ? "A sample record with all four checks" : "All four checks recorded by a reviewer"}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m8.5 12.2 2.4 2.4 4.6-4.9"/></svg> Verified 4/4</span>`
+      : `<span class="px-chip is-amber" title="A reviewer has recorded ${n} of 4 checks">${n}/4 checks</span>`;
+  const rating = Number(t.rating);
+  const star = (on) => `<svg class="${on ? "" : "is-off"}" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.6l2.9 5.9 6.5.9-4.7 4.6 1.1 6.5-5.8-3.1-5.8 3.1 1.1-6.5L2.6 9.4l6.5-.9z" stroke-linejoin="round" stroke-width="1.6"/></svg>`;
+  const stars = Number.isFinite(rating) && rating > 0
+    ? `<div class="px-stars" aria-label="Rated ${esc(String(t.rating))} out of 5">${[1, 2, 3, 4, 5].map((i) => star(rating >= i - 0.5)).join("")}<b>${esc(String(t.rating))}</b> · ${Number(t.sessions) || 0} lesson${Number(t.sessions) === 1 ? "" : "s"}</div>`
+    : `<div class="px-stars">New tutor · no ratings yet</div>`;
+  const mode = t.mode === "both" ? "Online & In-person" : t.mode === "online" ? "Online" : t.mode === "inperson" ? "In-person" : "";
+  const where = [t.area || t.county || "", mode].filter(Boolean).join(" · ");
+  const slots = typeof pfTutorSlots === "function" ? pfTutorSlots(t).length : (t.slots || []).length;
+  const when = [t.resp ? "Replies " + t.resp : "", slots ? slots + " open slot" + (slots === 1 ? "" : "s") : ""].filter(Boolean).join(" · ");
+  const id = esc(String(t.id));
+  return `<article class="px-card px-tutor" data-tutor="${id}">
+      <div class="px-tutor-top">${pfTutorTile(t)}${badge}</div>
+      <h3>${esc(t.name)}</h3>
+      ${stars}
+      <div class="px-subs">${(t.subjects || []).map((x) => `<span>${esc(x)}</span>`).join("")}</div>
+      <p class="px-bio">${esc(t.bio || (t.live ? "This tutor has not written a description yet." : ""))}</p>
+      <div class="px-facts">
+        ${where ? `<div>${ic("i-pin")}<span>${esc(where)}</span></div>` : ""}
+        ${when ? `<div>${ic("i-clock")}<span>${esc(when)}</span></div>` : ""}
+      </div>
+      <div class="px-price"><b>KES ${esc(String(t.rate))}<small>/hr</small></b><span>${pending ? "Not bookable yet" : "Pay once confirmed"}</span></div>
+      ${
+        o.preview
+          ? ""
+          : `<div class="px-tutor-acts">${
+              pending
+                ? `<button class="px-btn" type="button" disabled title="A reviewer has not finished the four checks">Awaiting checks</button>`
+                : `<button class="px-btn is-go" type="button" data-req="${id}">Request</button>`
+            }<button class="px-btn" type="button" data-msg-tutor="${id}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg> Message</button></div>`
+      }
+    </article>`;
+}
+
 /* ---------- the picker ---------- */
 function avatarPickerHTML() {
   const pref = avatarPref();

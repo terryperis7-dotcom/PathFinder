@@ -118,7 +118,7 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     const { w, errs } = await load("student/welcome.html", NEW_STU, {}, [NEW_STU]);
     check(
       "flow: it opens on the safety documents",
-      /Read this, then tick it/.test(txt($(w, "#welcomeBox"))),
+      /The three safety documents/.test(txt($(w, "#welcomeBox"))),
       txt($(w, "#welcomeBox")).slice(0, 60)
     );
     check("flow: no page errors", errs.length === 0, errs.join(" | "));
@@ -137,12 +137,17 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
       $$(w, "[data-doc-open]").length === 3,
       String($$(w, "[data-doc-open]").length)
     );
+    check("flow: a box cannot be ticked before its document is opened", $$(w, "[data-doc-tick]").every((t) => t.disabled));
     click(w, $$(w, "[data-doc-open]")[0]);
-    check("flow: a document opens", !$$(w, ".doc-body")[0].hasAttribute("hidden"));
+    check("flow: a document opens", !$$(w, ".px-sdoc-body")[0].hasAttribute("hidden"));
+    check(
+      "flow: and only its own box comes alive",
+      !$$(w, "[data-doc-tick]")[0].disabled && $$(w, "[data-doc-tick]")[1].disabled
+    );
 
     /* the next button refuses until every document is ticked */
     click(w, $(w, "#onbNext"));
-    check("flow: documents cannot be skipped", /Read this, then tick it/.test(txt($(w, "#welcomeBox"))));
+    check("flow: documents cannot be skipped", /The three safety documents/.test(txt($(w, "#welcomeBox"))));
     check(
       "flow: and the reason is stated",
       /Tick every document/.test(txt($(w, "#toastWrap"))),
@@ -155,8 +160,8 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     }
     check(
       "flow: all three can be ticked",
-      /3\/3 read/.test(txt($(w, "#welcomeBox"))),
-      txt($(w, "#welcomeBox")).match(/\d\/\d read/)
+      /3 of 3 read/.test(txt($(w, "#welcomeBox"))),
+      txt($(w, "#welcomeBox")).match(/\d of \d read/)
     );
 
     click(w, $(w, "#onbNext"));
@@ -382,7 +387,7 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
       !/assets\/avatars\/a6\.jpg/.test($(two.w, "#userChip").innerHTML),
       $(two.w, "#userChip").innerHTML.slice(0, 60)
     );
-    check("picture: the tutor gets their own initials", /BO/.test($(two.w, "#userChip").innerHTML));
+    check("picture: the tutor gets their own initials", $(two.w, "#userChip .px-face").textContent === "B");
   }
 
   let bad = 0;

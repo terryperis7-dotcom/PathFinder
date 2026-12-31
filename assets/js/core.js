@@ -723,6 +723,41 @@ function pfEnsureDemoAccounts() {
   return true;
 }
 
+/* ---------- what this build no longer keeps ----------
+   Two things were written to this device that should never have been kept, and a
+   new release that only stops writing them would leave the old ones on screen:
+
+     demo receipts    receipts for money that never moved, added up in the admin
+                      console as "demo receipts"
+     a typed-in fee   a tutor could overwrite one session's price in the old
+                      session log. The server never accepted it; the page showed
+                      it anyway.
+
+   Both are removed the first time any page opens. */
+(function pfForgetOldRows() {
+  const fake = (r) => r && (r.mode === "demo" || /^DEMO/i.test(String(r.receipt || "")));
+  let c = false;
+  ["payments", "payouts"].forEach((k) => {
+    if (!Array.isArray(S[k]) || !S[k].some(fake)) return;
+    S[k] = S[k].filter((r) => !fake(r));
+    c = true;
+  });
+  (Array.isArray(S.bookings) ? S.bookings : []).forEach((b) => {
+    if (!b) return;
+    ["sessionFee", "sessionFeeBy", "sessionFeeAt"].forEach((k) => {
+      if (k in b) {
+        delete b[k];
+        c = true;
+      }
+    });
+    if (/^DEMO/i.test(String(b.receipt || ""))) {
+      delete b.receipt;
+      c = true;
+    }
+  });
+  if (c) save();
+})();
+
 /* a local build seeds them at once: they are the whole product there */
 (function () {
   if (pfLiveDeploy()) return;
@@ -779,8 +814,12 @@ function toast(msg, icon = "i-spark", warn = false) {
     setTimeout(() => t.remove(), 320);
   }, 3600);
 }
-function openModal(html) {
-  $("#modalBox").innerHTML = html;
+/* `sheet` is the wide one: a fixed heading over a body that scrolls */
+function openModal(html, opts) {
+  const box = $("#modalBox");
+  box.innerHTML = html;
+  box.classList.toggle("is-sheet", Boolean(opts && opts.sheet));
+  box.scrollTop = 0;
   $("#modalBg").classList.add("open");
   document.body.style.overflow = "hidden";
 }

@@ -28,6 +28,10 @@
 
 begin;
 
+-- A newer schema gives this view more columns (the faces), and Postgres will not
+-- take columns away from a view in place. Dropping it first keeps this file safe
+-- to run on any version; 20261230100002_profile_avatars.sql puts the faces back.
+drop view if exists public.session_board;
 create or replace view public.session_board
 with (security_invoker = false) as
 select
@@ -64,6 +68,7 @@ comment on view public.session_board is
 revoke all on public.session_board from public;
 grant select on public.session_board to authenticated;
 
+drop view if exists public.session_messages;
 create or replace view public.session_messages
 with (security_invoker = false) as
 select

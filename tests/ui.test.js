@@ -814,7 +814,7 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
       const { w } = await load("student/tutors.html", LIVE, LIVE_ONB, readStub([half]));
       const box = txt($("#tutorBox", w));
       check("unverified tutor: shown, so the directory is honest", /Mercy Achieng/.test(box), box.slice(0, 140));
-      check("unverified tutor: named as waiting on verification", /Waiting on verification/i.test(box), box.slice(0, 240));
+      check("unverified tutor: the card says how many checks are in", /3\/4 checks/.test(box) && /Awaiting checks/.test(box) && /Not bookable yet/.test(box), box.slice(0, 240));
       check("unverified tutor: and cannot be requested", !$("[data-req]", w));
     }
 
@@ -1131,20 +1131,13 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
       ]
     };
     const { w, errs } = await load("tutor/sessions.html", TUTOR, TSTATE);
-    check("tutor log: no page errors", errs.length === 0, errs.join(" | "));
-    const pills = $$("#tsTabs .btn-dark", w).map(txt);
-    check("tutor log: exactly one tab reads as active", pills.length === 1, pills.join(" / "));
-    check("tutor log: and it is the one rendered", /Session log/.test(pills[0] || ""), pills[0]);
-    const dossiers = $$(".dossier-card", w);
-    const mineRow = dossiers.find((d) => /discriminant/.test(txt(d)));
-    check("tutor log: one dossier per listed session", dossiers.length >= 1 && dossiers.length <= 4);
-    check("tutor log: it repeats what the learner asked for", !!mineRow);
-    check(
-      "tutor log: coverage is a real fraction",
-      !!mineRow && /2 of 4/.test(txt(mineRow)),
-      txt(mineRow || dossiers[0]).slice(0, 160)
-    );
-    check("tutor log: the dossier opens", !!$("[data-open-dossier]", w));
+    check("tutor sessions: no page errors", errs.length === 0, errs.join(" | "));
+    const box = $("#sessionsBox", w);
+    check("tutor sessions: the heading, and the three counts under it", /Sessions & calls/.test(txt(box)) && /1 confirmed/.test(txt(box)), txt(box).slice(0, 120));
+    check("tutor sessions: grouped by what happens next", Boolean($('[data-group="next"]', w)));
+    check("tutor sessions: what the learner asked for is on the card", /discriminant/.test(txt(box)));
+    check("tutor sessions: no ledger table and no dossiers", !box.querySelector("table") && !$(".dossier-card", w));
+    check("tutor sessions: the sidebar row says the same name", /Sessions & calls/.test(txt($('#snav a.on', w))), txt($('#snav a.on', w)));
   }
 
   {
@@ -1501,7 +1494,7 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
         card.dispatchEvent(new w.MouseEvent("click", { bubbles: true }));
         const modal = $("#modalBox", w);
         return (
-          Boolean(modal) && /inst-detail-head/.test(modal.innerHTML) && modal.textContent.includes(name.slice(0, 18))
+          Boolean(modal) && /px-sheet-head/.test(modal.innerHTML) && modal.textContent.includes(name.slice(0, 18))
         );
       })(),
       ($("#modalBox", w) || {}).textContent && $("#modalBox", w).textContent.slice(0, 60)
@@ -2005,9 +1998,9 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     check("tutor inbox: no errors", errs.length === 0, errs.join(" | "));
 
     /* tutor reports a learner from the request list */
-    const st = await load("tutor/dashboard.html", TUTOR, TUT_STATE);
-    const rep = $('[data-report-learner="Wanjiku Muthoni"]', st.w);
-    check("report: the tutor dashboard offers a report action", Boolean(rep), "none");
+    const st = await load("tutor/sessions.html", TUTOR, TUT_STATE);
+    const rep = $("[data-sess-report]", st.w);
+    check("report: every session card offers a report action", Boolean(rep), "none");
     click(st.w, rep);
     check(
       "report: it names the learner",
@@ -2278,7 +2271,7 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
       !/assets\/avatars\/a6\.jpg/.test($("#userChip", two.w).innerHTML),
       $("#userChip", two.w).innerHTML.slice(0, 60)
     );
-    check("picture: the tutor gets their own initials", /BO/.test($("#userChip", two.w).innerHTML));
+    check("picture: the tutor gets their own initials", $("#userChip .px-face", two.w).textContent === "B");
     check("picture: the state keeps one record per account", typeof state(one.w).profiles === "object");
   }
 
@@ -2360,8 +2353,13 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     );
     click(w, $("#instList [data-detail]", w));
     const modal = txt($("#modalBox", w));
-    check("institutions: details lists every programme", /All \d+ programmes/.test(modal), modal.slice(0, 90));
-    check("institutions: details explains what a cut-off is", /cluster points/.test(modal));
+    check(
+      "institutions: details lists every programme",
+      w.eval("PF_INST.find((i) => i.name === document.querySelector('#modalBox h3').textContent).progs").every((p) => modal.includes(p)),
+      modal.slice(0, 90)
+    );
+    check("institutions: details says a cut-off is not a promise", /Cut-offs change every year/.test(modal) && /Indicative cluster cut-off/.test(modal));
+    check("institutions: the sheet is the wide one, with its heading fixed", $("#modalBox", w).classList.contains("is-sheet") && Boolean($("#modalBox .px-sheet-head", w)));
     check("institutions: details can shortlist from the modal", Boolean($("#modalBox [data-star]", w)));
 
     /* the five HEF bands are vertical, coloured cards */
@@ -2540,13 +2538,13 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
 
   /* ---------- the tutor sets their own rate, and sees the platform's cut ---------- */
   {
-    const tu = await load("tutor/dashboard.html", TUTOR, { bookings: [] });
-    check("rate: the tutor's own editor is on the dashboard", Boolean($("#estRate", tu.w)));
-    check("rate: it starts from the published rate", $("#estRate", tu.w).value === "500", $("#estRate", tu.w).value);
-    check("rate: the platform's percentage is stated", /PathFinder keeps/.test(txt($("#adBox", tu.w) || tu.w.document.body)));
-    const box = $("#estRate", tu.w);
-    box.value = "800";
-    box.dispatchEvent(new tu.w.Event("input", { bubbles: true }));
+    const tu = await load("tutor/details.html", TUTOR, { bookings: [] });
+    check("rate: the tutor's own editor is on My details", Boolean($("#meRate", tu.w)));
+    check("rate: it starts from the published rate", $("#meRate", tu.w).value === "500", $("#meRate", tu.w).value);
+    check("rate: the platform's percentage is stated", /the platform's 10% is the only cut/.test(txt($("#tsBox", tu.w))));
+    $("#meRate", tu.w).value = "800";
+    click(tu.w, $("#meSave", tu.w));
+    await new Promise((r) => setTimeout(r, 120));
     check("rate: an edit is stored against this tutor", tu.w.eval("(S.rates||{}).t1") === 800, String(tu.w.eval("(S.rates||{}).t1")));
     check(
       "rate: the directory follows the edit",
@@ -2556,7 +2554,7 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
       "rate: and so does the lesson fee",
       tu.w.eval("typeof pfSessRate === 'function' && pfSessRate({ tutorId: 't1' })") === 800
     );
-    check("rate: what the tutor keeps is shown live", /KES 720/.test(txt($("#rateNet", tu.w) || tu.w.document.body)));
+    check("rate: and what the tutor keeps of it", tu.w.eval("pfTutorNet(800)") === 720);
     check(
       "rate: it is clamped to the allowed band",
       tu.w.eval("(pfSetRate('t1', 99999), (PF_TUTORS.find(t => t.id === 't1') || {}).rate)") === tu.w.eval("PF_RATE_MAX")
