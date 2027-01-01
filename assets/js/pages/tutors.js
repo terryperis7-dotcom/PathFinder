@@ -249,36 +249,50 @@ function requestModal(tid) {
       mark();
     })
   );
-  $("#reqSend").addEventListener("click", () => {
+  $("#reqSend").addEventListener("click", async () => {
     const note = $("#reqNote").value.trim();
     /* the label is read from what the calendar reported, so a change in the
        tutor's week between opening and sending cannot pick the wrong row — and
        an untouched default week never pretends to be a promise */
     const label = (chosen && chosen.label) || "Tutor to propose a time";
     /* one request path for the whole app — see pfRequestSession in shell.js */
+    const sendBtn = $("#reqSend");
+    if (sendBtn) sendBtn.disabled = true;
     const b = pfRequestSession({ tutorId: t.id, subject: subj, slot: label, note, noteLink: "tutors" });
-    if (!b) return;
+    if (!b) {
+      if (sendBtn) sendBtn.disabled = false;
+      return;
+    }
+    /* Wait briefly for the database insert before navigating to Messages, or the
+       page unload aborts the POST and leaves the chat with a local-only id. */
+    if (b._pushing) {
+      try {
+        await Promise.race([b._pushing, new Promise((r) => setTimeout(r, 1400))]);
+      } catch (e) {}
+    }
     closeModal();
     renderTutors();
     toast(`Request sent to ${t.name.split(" ")[0]}`, "i-send");
     /* and the conversation opens on the same tap: "Message" that only files a
        form was the reason texting a tutor did not work */
     if (typeof openChat === "function") setTimeout(() => openChat(b.id, "learner"), 120);
-    setTimeout(() => {
-      const bk = S.bookings.find((x) => x.id === b.id);
-      if (bk && bk.status === "Requested") {
-        bk.status = "Confirmed";
-        bk.minutes = bk.minutes || 60;
-        S.msgs[b.id].push({
-          from: "tutor",
-          text: `Hi! Confirmed your ${subj} session — ${label}. I'll send revision questions beforehand. Karibu!`,
-          ts: Date.now()
-        });
-        save();
-        renderTutors();
-        toast(`${t.name.split(" ")[0]} confirmed your session`, "i-check");
-      }
-    }, 2800);
+    if (!(typeof pfLiveDeploy === "function" && pfLiveDeploy() && !(SESSION && SESSION.demo))) {
+      setTimeout(() => {
+        const bk = S.bookings.find((x) => x.id === b.id);
+        if (bk && bk.status === "Requested") {
+          bk.status = "Confirmed";
+          bk.minutes = bk.minutes || 60;
+          S.msgs[b.id].push({
+            from: "tutor",
+            text: `Hi! Confirmed your ${subj} session — ${label}. I'll send revision questions beforehand. Karibu!`,
+            ts: Date.now()
+          });
+          save();
+          renderTutors();
+          toast(`${t.name.split(" ")[0]} confirmed your session`, "i-check");
+        }
+      }, 2800);
+    }
   });
 }
 function renderSessions(box) {

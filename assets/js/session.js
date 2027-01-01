@@ -214,10 +214,21 @@ function pfDayKey(ts) {
 function pfSessPaidAmount(b) {
   if (!b) return 0;
   const pay = S && (Array.isArray(S.payments) ? S.payments : S.payments && Array.isArray(S.payments.rows) ? S.payments.rows : []);
-  const row = (pay || []).find((r) => String(r.bookingId) === String(b.id) && r.status === "success");
+  const bid = String(b.serverId || b.id);
+  const row = (pay || []).find(
+    (r) => (String(r.bookingId) === String(b.id) || String(r.bookingId) === bid) && r.status === "success"
+  );
   if (row && Number(row.amount) > 0) return Math.round(Number(row.amount));
+  if (typeof window !== "undefined" && window.__adPay && Array.isArray(window.__adPay.rows)) {
+    const srow = window.__adPay.rows.find(
+      (r) => (String(r.booking_id) === String(b.id) || String(r.booking_id) === bid) && r.status === "success"
+    );
+    if (srow && Number(srow.amount_kes) > 0) return Math.round(Number(srow.amount_kes));
+  }
   if (b.paidAmount && Number(b.paidAmount) > 0) return Math.round(Number(b.paidAmount));
-  if (typeof pfPayPaid === "function" ? pfPayPaid(b) : pfIsPaid(b)) return Math.round(Number(pfSessFee(b)) || 0);
+  if (b.paidAt || (typeof pfPayPaid === "function" ? pfPayPaid(b) : pfIsPaid(b))) {
+    return Math.round(Number(b.feeDue) || Number(pfSessFee(b)) || 0);
+  }
   return 0;
 }
 
@@ -413,9 +424,16 @@ function pfCancelByTutor(id, reason) {
 function pfMarkRefundSent(id, reference) {
   const b = typeof id === "object" && id ? id : pfSessFind(id);
   if (!b || !b.cancel || b.cancel.state !== "due") return false;
+  const ref = String(reference || "").trim();
   b.cancel.state = "sent";
   b.cancel.sentAt = Date.now();
-  b.cancel.reference = String(reference || "").trim();
+  b.cancel.reference = ref;
+  if (typeof sb !== "undefined" && sb.live && sb.live() && sb.rpc) {
+    const dbId = Number(b.serverId || b.dbId || b.id);
+    if (Number.isFinite(dbId) && dbId > 0) {
+      sb.rpc("pf_mark_refund_sent", { p_booking: dbId, p_reference: ref }).catch(() => {});
+    }
+  }
   save();
   return true;
 }
@@ -424,6 +442,12 @@ function pfRefundsDue() {
   return (S.bookings || [])
     .filter((b) => b.cancel && b.cancel.state === "due" && Number(b.cancel.refund) > 0)
     .sort((a, b) => (b.cancel.at || 0) - (a.cancel.at || 0));
+}
+/* Refunds already sent with an M-Pesa reversal code, newest first. */
+function pfRefundsSent() {
+  return (S.bookings || [])
+    .filter((b) => b.cancel && b.cancel.state === "sent" && Number(b.cancel.refund) > 0)
+    .sort((a, b) => (b.cancel.sentAt || b.cancel.at || 0) - (a.cancel.sentAt || a.cancel.at || 0));
 }
 
 /* The phase of a booking. Rows written before the phases existed carry a clock
@@ -607,7 +631,7 @@ let PF_BOARD_BUSY = false;
 function pfBoardRow(r) {
   if (!r || !r.subject || !r.status || !r.learner_id) return null;
   const slot = [r.slot_day, r.slot_time].filter(Boolean).join(" ");
-  return {
+  const out = {
     id: Number(r.id),
     serverId: Number(r.id),
     tutorId: r.tutor_id,
@@ -630,8 +654,36 @@ function pfBoardRow(r) {
     feeDue: r.fee_kes == null ? undefined : Number(r.fee_kes),
     rateKes: Number(r.rate_kes) || undefined,
     paidAt: r.paid_at ? Date.parse(r.paid_at) : null,
+    refundReason: r.refund_reason || undefined,
+    refundAskedAt: r.refund_asked_at ? Date.parse(r.refund_asked_at) : undefined,
+    refundDueAt: r.refund_due_at ? Date.parse(r.refund_due_at) : undefined,
+    refundDecision: r.refund_decision || undefined,
+    refundNote: r.refund_note || undefined,
+    refundedAt: r.refunded_at ? Date.parse(r.refunded_at) : undefined,
     live: true
   };
+  /* Reconstruct the refund transfer state from the server row when a paid
+     booking was Refunded so the admin sees what is still due vs already sent. */
+  if (r.status === "Refunded" && (out.paidAt || out.feeDue > 0)) {
+    const gross = out.feeDue || Math.max(10, Math.round(((out.rateKes || 450) * out.minutes) / 60 / 10) * 10);
+    const noteStr = String(r.refund_note || "");
+    const sentMatch = noteStr.match(/^REFUND-SENT:([^\s·]+)/);
+    out.cancel = {
+      at: out.refundedAt || out.refundAskedAt || out.ts,
+      by: "admin",
+      reason: out.refundReason || "Approved refund",
+      gross: gross,
+      used: 0,
+      earned: 0,
+      feePct: 0,
+      fee: 0,
+      refund: gross,
+      state: sentMatch ? "sent" : "due",
+      sentAt: sentMatch ? out.refundedAt || Date.now() : 0,
+      reference: sentMatch ? sentMatch[1] : ""
+    };
+  }
+  return out;
 }
 
 /* merge the board into the list the pages already render.
@@ -654,14 +706,39 @@ function pfApplyBoard(rows) {
       return;
     }
     const b = S.bookings[at];
-    ["status", "minutes", "startedAt", "endedAt", "extraMinutes", "feeDue", "paidAt", "learner", "tutorName", "slot", "note", "mode", "subject", "learnerAvatar", "tutorAvatar", "rateKes"].forEach(
-      (k) => {
-        if (row[k] !== undefined && b[k] !== row[k]) {
-          b[k] = row[k];
-          changed++;
-        }
+    [
+      "status",
+      "minutes",
+      "startedAt",
+      "endedAt",
+      "extraMinutes",
+      "feeDue",
+      "paidAt",
+      "learner",
+      "tutorName",
+      "slot",
+      "note",
+      "mode",
+      "subject",
+      "learnerAvatar",
+      "tutorAvatar",
+      "rateKes",
+      "refundReason",
+      "refundAskedAt",
+      "refundDueAt",
+      "refundDecision",
+      "refundNote",
+      "refundedAt"
+    ].forEach((k) => {
+      if (row[k] !== undefined && b[k] !== row[k]) {
+        b[k] = row[k];
+        changed++;
       }
-    );
+    });
+    if (row.cancel && (!b.cancel || (row.cancel.state === "sent" && b.cancel.state !== "sent"))) {
+      b.cancel = row.cancel;
+      changed++;
+    }
     b.serverId = row.serverId;
     b.mine = row.mine;
   });
@@ -775,9 +852,10 @@ function pfRefundHoursLeft(b) {
   if (!b || !b.refundDueAt) return null;
   return Math.max(0, Math.round((b.refundDueAt - Date.now()) / 3600000));
 }
-function pfResolveRefund(id, decision, note) {
+function pfResolveRefund(id, decision, note, opts) {
   const b = typeof id === "object" && id ? id : pfSessFind(id);
   if (!b) return false;
+  const o = opts || {};
   const due = b.refundDueAt && Date.now() > b.refundDueAt;
   b.refundDecision = decision;
   b.refundDecidedAt = Date.now();
@@ -786,18 +864,49 @@ function pfResolveRefund(id, decision, note) {
   if (decision === "refund") {
     b.status = "Refunded";
     b.refundedAt = Date.now();
+    const gross =
+      (typeof pfSessPaidAmount === "function" ? pfSessPaidAmount(b) : 0) ||
+      Number(b.feeDue) ||
+      (typeof pfSessFee === "function" ? pfSessFee(b) : 0);
+    if (gross > 0 && (!b.cancel || b.cancel.state !== "sent")) {
+      const prorata = Boolean(o.prorata);
+      const leaver = o.leaver === "learner" ? "learner" : "tutor";
+      const q = prorata && typeof pfRefundQuote === "function" ? pfRefundQuote(b, leaver) : null;
+      const refundAmt = prorata && q && q.paid > 0 ? q.net : gross;
+      const earnedAmt = prorata && q && q.paid > 0 ? q.earned : 0;
+      const feeAmt = prorata && q && q.paid > 0 ? q.fee : 0;
+      const feePct = prorata && q && q.paid > 0 ? q.feePct : 0;
+      b.cancel = {
+        at: Date.now(),
+        by: prorata ? leaver : "admin",
+        reason: b.refundReason || note || "Approved refund",
+        gross: gross,
+        used: prorata && q ? q.used : 0,
+        earned: earnedAmt,
+        feePct: feePct,
+        fee: feeAmt,
+        refund: refundAmt,
+        state: refundAmt > 0 ? "due" : "none",
+        sentAt: 0,
+        reference: ""
+      };
+    }
     if (typeof addNote === "function")
       addNote({
         to: "student",
         kind: "funding",
         from: "PathFinder",
         title: "Refund approved · " + (b.subject || "session"),
-        body: "The decision is recorded. The money goes back the way it came: M-Pesa reversals are issued from the server, so watch for the confirmation on the number that paid.",
+        body:
+          "KES " +
+          ((b.cancel && b.cancel.refund) || gross) +
+          " approved to go back to the M-Pesa number that paid.",
         link: "sessions"
       });
   } else {
     b.status = "Paid";
     b.paid = true;
+    if (b.cancel && b.cancel.state === "due") delete b.cancel;
     if (typeof addNote === "function")
       addNote({
         to: "student",
@@ -811,7 +920,7 @@ function pfResolveRefund(id, decision, note) {
   pfSessSay(b, decision === "refund" ? "An admin approved the refund." : "An admin confirmed the session with the tutor.");
   if (typeof sb !== "undefined" && sb.live && sb.live() && sb.rpc)
     sb.rpc("pf_resolve_refund", {
-      p_booking: b.dbId || b.id,
+      p_booking: b.serverId || b.dbId || b.id,
       p_decision: decision === "refund" ? "refund" : "pay_tutor",
       p_note: note || ""
     }).catch(() => {});
@@ -1231,12 +1340,17 @@ function acceptRequestModal(bk) {
   const go = document.getElementById("accGo");
   if (go)
     go.addEventListener("click", () => {
+      const confirmText = `Confirmed — ${pick} minutes on ${bk.slot || "the agreed slot"}. Karibu!`;
       S.msgs[bk.id] = S.msgs[bk.id] || [];
       S.msgs[bk.id].push({
         from: "tutor",
-        text: `Confirmed — ${pick} minutes on ${bk.slot || "the agreed slot"}. Karibu!`,
+        text: confirmText,
         ts: Date.now()
       });
+      if (typeof push === "function" && typeof sb !== "undefined" && sb.live && sb.live() && !(SESSION && SESSION.demo)) {
+        const dbId = bk.serverId || bk.id;
+        if (push("message", { text: confirmText }, dbId) && typeof flushSync === "function") flushSync();
+      }
       if (typeof addNote === "function")
         addNote({
           to: "student",

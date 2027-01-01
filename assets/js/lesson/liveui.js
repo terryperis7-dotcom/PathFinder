@@ -44,9 +44,17 @@
     const mode = b.mode_label || (b.mode === "home" ? "Home visit" : "1-on-1 coaching");
     let topic = "";
     try {
-      if (typeof lessonAgenda === "function") topic = lessonAgenda(b.subject)[0] || "";
+      /* the tutor's own first line when they set one, the subject's guess else */
+      if (typeof agendaNow === "function") topic = agendaNow()[0] || "";
     } catch (e) {
       topic = "";
+    }
+    if (!topic) {
+      try {
+        if (typeof lessonAgenda === "function") topic = lessonAgenda(b.subject)[0] || "";
+      } catch (e) {
+        topic = "";
+      }
     }
     return [mode, topic].filter(Boolean).join(" · ");
   }

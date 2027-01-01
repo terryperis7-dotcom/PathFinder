@@ -382,6 +382,17 @@ with checks as (
     'run supabase/migrations/20261230100002_profile_avatars.sql'
   union all
   select
+    'lessons · the tutor sets the agenda, and only the tutor',
+    case when to_regclass('public.lesson_agendas') is null then false
+         else (select c.relrowsecurity from pg_class c
+                join pg_namespace n on n.oid = c.relnamespace
+               where n.nspname = 'public' and c.relname = 'lesson_agendas')
+              and not has_table_privilege('authenticated', 'public.lesson_agendas', 'INSERT')
+              and has_function_privilege('authenticated', 'public.lesson_agenda_save(bigint, jsonb)', 'execute')
+    end,
+    'run supabase/migrations/20270102090000_lesson_agenda.sql'
+  union all
+  select
     'verification · the directory lists verified tutors only',
     case when to_regclass('public.tutor_directory') is null then false
          else coalesce((

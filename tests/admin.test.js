@@ -1586,6 +1586,93 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     w.close();
   }
 
+  /* ---------- v47: overview reconciliation + refunds & tutor payouts ---------- */
+  {
+    const now = Date.now();
+    const RECON_SEED = Object.assign({}, SEED, {
+      bookings: [
+        {
+          id: 9001,
+          tutorId: "t1",
+          tutorName: "Brian Otieno",
+          subject: "Physics",
+          slot: "Mon · 2–4 PM",
+          status: "Completed",
+          minutes: 60,
+          startedAt: now - 7200e3,
+          endedAt: now - 3600e3,
+          feeDue: 500,
+          paidAt: now - 8000e3,
+          learner: "Wanjiku Muthoni",
+          ts: now - 9000e3
+        },
+        {
+          id: 9002,
+          tutorId: "t2",
+          tutorName: "Faith Wanjiku",
+          subject: "Chemistry",
+          slot: "Wed · 4–6 PM",
+          status: "Refund requested",
+          minutes: 60,
+          startedAt: now - 5400e3,
+          endedAt: now - 3600e3,
+          feeDue: 450,
+          paidAt: now - 7000e3,
+          refundReason: "Tutor audio failed mid-lesson",
+          refundAskedAt: now - 1800e3,
+          refundDueAt: now + 48 * 3600e3,
+          learner: "Wanjiku Muthoni",
+          ts: now - 8000e3
+        },
+        {
+          id: 9003,
+          tutorId: "t1",
+          tutorName: "Brian Otieno",
+          subject: "Mathematics",
+          slot: "Sat · 9–11 AM",
+          status: "Cancelled",
+          minutes: 60,
+          learner: "Otieno K.",
+          ts: now - 10000e3,
+          cancel: {
+            at: now - 5000e3,
+            by: "learner",
+            reason: "Exam timetable clash",
+            gross: 500,
+            used: 0,
+            earned: 0,
+            feePct: 15,
+            fee: 75,
+            refund: 425,
+            state: "due",
+            sentAt: 0,
+            reference: ""
+          }
+        }
+      ],
+      payments: [
+        { id: "rp-1", bookingId: 9001, learner: "Wanjiku Muthoni", tutor: "Brian Otieno", tutorId: "t1", subject: "Physics", amount: 500, masked: "2547•••678", status: "success", mode: "mpesa", receipt: "QKB4XY12ZT", minutes: 60, ts: now - 8000e3 },
+        { id: "rp-2", bookingId: 9002, learner: "Wanjiku Muthoni", tutor: "Faith Wanjiku", tutorId: "t2", subject: "Chemistry", amount: 450, masked: "2547•••678", status: "success", mode: "mpesa", receipt: "NLJ7RT61SV", minutes: 60, ts: now - 7000e3 },
+        { id: "rp-3", bookingId: 9003, learner: "Otieno K.", tutor: "Brian Otieno", tutorId: "t1", subject: "Mathematics", amount: 500, masked: "2541•••234", status: "success", mode: "mpesa", receipt: "SFJ8MN45PQ", minutes: 60, ts: now - 10000e3 }
+      ]
+    });
+    const { w, errs } = await load("admin/dashboard.html", ADMIN, RECON_SEED);
+    const ovTxt = ($(w, "#adBox") || {}).textContent || "";
+    check("overview ledger: renders Who to refund & who to pay", Boolean($(w, ".ov-ledger-card")) && /Who to refund & who to pay/.test(ovTxt));
+    check("overview ledger: excludes cancelled and disputed sessions from tutor payouts", w.eval("adPayouts().length === 1 && adPayouts()[0].send === 450"));
+    check("overview ledger: lists both open dispute and due refund", /Wanjiku Muthoni/.test(ovTxt) && /Otieno K\./.test(ovTxt) && /KES 425/.test(ovTxt));
+    clickAct(w, "refund-decide:9002");
+    check("dispute modal: opens pro-rata calculator", Boolean($(w, "[data-adact='refund-yes:9002']")) && Boolean($(w, "[data-adact='refund-prorata-tutor:9002']")));
+    clickAct(w, "refund-prorata-tutor:9002");
+    const afterPro = w.eval("pfRefundsDue().find(b => b.id === 9002)");
+    check(
+      "dispute modal: approving pro-rata queues exact unearned refund and releases earned tutor share",
+      Boolean(afterPro && afterPro.cancel) && afterPro.cancel.refund > 0 && afterPro.cancel.earned > 0 && w.eval("adPayouts().length === 2")
+    );
+    check("overview ledger: no page errors", errs.length === 0, errs.join(" | "));
+    w.close();
+  }
+
   check("no page logged an error", allErrors.length === 0, allErrors.slice(0, 3).join(" | "));
 
   const bad = results.filter((r) => !r.ok);

@@ -66,6 +66,10 @@ async function liveSession(r) {
       if (typeof pfSaveProfile === "function") pfSaveProfile({ avatar: remote });
       else S.profile.avatar = remote;
       refreshShell();
+    } else if (!remote && hasLocal && typeof pfAvatarPush === "function") {
+      /* backfill: a picture picked before profiles.avatar_url existed goes up
+         to the account automatically on sign-in */
+      Promise.resolve(pfAvatarPush(local)).catch(() => {});
     }
   } catch (e) {}
 }

@@ -20,7 +20,10 @@ const Board = {
   tool: "pen",
   /* the two inks of the room: green for the pen, amber for the second hand */
   color: "#059669",
-  size: 5,
+  /* 6 at an 800-wide board: a line that survives being shrunk onto a phone */
+  size: 6,
+  /* a straight-edge tool: line | arrow | rect | oval, or "" for freehand */
+  shape: "",
   canClear: false,
   mine: new Set(),
   onStroke: null,
@@ -87,6 +90,57 @@ function boardRepaint() {
   toggle("#boardHint", Board.strokes.length === 0 && !Board.draft);
 }
 
+/* The straight-edge tools. A shape stroke is two points — where the pointer
+   went down and where it is now — so the same normalised coordinates that
+   place a freehand line place a rectangle on a laptop and on a phone. */
+const BOARD_SHAPES = { line: 1, arrow: 1, rect: 1, oval: 1 };
+function boardShapeOf(v) {
+  return BOARD_SHAPES[String(v || "")] ? String(v) : "";
+}
+function boardDrawShape(a, b, sh, size) {
+  const ctx = Board.ctx;
+  const x1 = a[0] * size.w,
+    y1 = a[1] * size.h,
+    x2 = b[0] * size.w,
+    y2 = b[1] * size.h;
+  ctx.fillStyle = ctx.strokeStyle;
+  if (sh === "line" || sh === "arrow") {
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+    if (sh === "arrow") {
+      const ang = Math.atan2(y2 - y1, x2 - x1);
+      const len = Math.max(10, ctx.lineWidth * 3.2);
+      ctx.beginPath();
+      ctx.moveTo(x2, y2);
+      ctx.lineTo(x2 - len * Math.cos(ang - 0.42), y2 - len * Math.sin(ang - 0.42));
+      ctx.moveTo(x2, y2);
+      ctx.lineTo(x2 - len * Math.cos(ang + 0.42), y2 - len * Math.sin(ang + 0.42));
+      ctx.stroke();
+    }
+    return;
+  }
+  if (sh === "rect") {
+    ctx.beginPath();
+    ctx.rect(Math.min(x1, x2), Math.min(y1, y2), Math.abs(x2 - x1), Math.abs(y2 - y1));
+    ctx.stroke();
+    return;
+  }
+  if (sh === "oval") {
+    ctx.beginPath();
+    ctx.ellipse(
+      (x1 + x2) / 2,
+      (y1 + y2) / 2,
+      Math.abs(x2 - x1) / 2,
+      Math.abs(y2 - y1) / 2,
+      0,
+      0,
+      Math.PI * 2
+    );
+    ctx.stroke();
+  }
+}
 function boardDrawStroke(stroke) {
   const ctx = Board.ctx;
   const pts = (stroke && stroke.pts) || [];
@@ -95,10 +149,16 @@ function boardDrawStroke(stroke) {
   ctx.save();
   ctx.lineJoin = "round";
   ctx.lineCap = "round";
-  /* the stored width is in pixels at an 800-wide board */
-  ctx.lineWidth = Math.max(1, (Number(stroke.w) || 4) * (size.w / 800));
+  /* the stored width is in pixels at an 800-wide board; a phone is narrower
+     than that, so the scale is floored at 0.7 or a pen line becomes a hair */
+  ctx.lineWidth = Math.max(1.5, (Number(stroke.w) || 4) * Math.max(0.7, size.w / 800));
   ctx.globalCompositeOperation = stroke.e ? "destination-out" : "source-over";
   ctx.strokeStyle = stroke.c || "#0c1b14";
+  if (stroke.sh && pts.length >= 2) {
+    boardDrawShape(pts[0], pts[pts.length - 1], stroke.sh, size);
+    ctx.restore();
+    return;
+  }
   if (pts.length === 1) {
     ctx.beginPath();
     ctx.arc(pts[0][0] * size.w, pts[0][1] * size.h, ctx.lineWidth / 2, 0, Math.PI * 2);
@@ -123,6 +183,7 @@ function boardUpsert(stroke, fromRemote) {
     existing.w = stroke.w || existing.w;
     existing.c = stroke.c || existing.c;
     existing.e = Boolean(stroke.e);
+    existing.sh = boardShapeOf(stroke.sh) || existing.sh;
     if (!fromRemote) Board.strokes = Board.strokes.filter((s) => s.id !== stroke.id).concat([existing]);
     boardRepaint();
     return false;
@@ -130,8 +191,9 @@ function boardUpsert(stroke, fromRemote) {
   const clean = {
     id: String(stroke.id),
     c: String(stroke.c || "#0c1b14").slice(0, 9),
-    w: Math.max(1, Math.min(40, Number(stroke.w) || 4)),
+    w: Math.max(1, Math.min(60, Number(stroke.w) || 4)),
     e: Boolean(stroke.e),
+    sh: boardShapeOf(stroke.sh),
     pts: stroke.pts
       .filter((p) => Array.isArray(p) && p.length === 2)
       .map((p) => [Math.max(0, Math.min(1, Number(p[0]) || 0)), Math.max(0, Math.min(1, Number(p[1]) || 0))])
@@ -205,11 +267,16 @@ function boardWirePointer() {
     try {
       c.setPointerCapture(ev.pointerId);
     } catch (e) {}
+    const isShape = Board.tool === "shape" && Boolean(Board.shape);
+    const flat = Board.tool === "eraser";
     Board.draft = {
       id: uid("s"),
       c: Board.color,
-      w: Board.size,
-      e: Board.tool === "eraser",
+      /* the eraser is a broad cloth, not a thin line: a 5px eraser erases
+         nothing a person can see */
+      w: flat ? 26 : Board.size,
+      e: flat,
+      sh: isShape ? Board.shape : "",
       pts: [point(ev)]
     };
     boardRepaint();
@@ -219,6 +286,14 @@ function boardWirePointer() {
   const move = (ev) => {
     if (!drawing || !Board.draft) return;
     const p = point(ev);
+    if (Board.draft.sh) {
+      /* a shape is stretched from where it started: two points, redrawn whole */
+      Board.draft.pts = [Board.draft.pts[0], p];
+      boardRepaint();
+      flush();
+      ev.preventDefault();
+      return;
+    }
     const last = Board.draft.pts[Board.draft.pts.length - 1];
     /* a point every couple of pixels is enough, and keeps the payload small */
     if (last && Math.abs(p[0] - last[0]) < 0.002 && Math.abs(p[1] - last[1]) < 0.002) return;
@@ -236,6 +311,20 @@ function boardWirePointer() {
     const stroke = Board.draft;
     Board.draft = null;
     if (!stroke) return;
+    if (stroke.sh && stroke.pts.length >= 2) {
+      /* a tap is not a shape: below a fifth of the board there is nothing to see */
+      const dx = Math.abs(stroke.pts[1][0] - stroke.pts[0][0]);
+      const dy = Math.abs(stroke.pts[1][1] - stroke.pts[0][1]);
+      if (dx < 0.02 && dy < 0.02) {
+        boardRepaint();
+        if (ev && ev.pointerId !== undefined) {
+          try {
+            c.releasePointerCapture(ev.pointerId);
+          } catch (e) {}
+        }
+        return;
+      }
+    }
     if (stroke.pts.length === 1 && moved === 0) stroke.pts.push([stroke.pts[0][0] + 0.001, stroke.pts[0][1]]);
     boardUpsert(stroke, false);
     Board.mine.add(stroke.id);
@@ -257,15 +346,18 @@ function boardWirePointer() {
 }
 
 /* ---------- the toolbar ----------
-   Pen, Amber, Clear — and an eraser once the board has the whole stage. */
+   Pen, Amber, the ink wells, the straight-edge tools, the eraser, Clear. */
 function boardToolbar() {
   $$(".lsn-swatch").forEach((btn) =>
     btn.addEventListener("click", () => {
       Board.color = btn.dataset.color || "#059669";
-      boardPickTool("pen");
+      /* a colour picked while a shape is armed inks that shape; otherwise the pen */
+      boardPickTool(Board.shape ? "shape" : "pen");
     })
   );
+  $$("[data-shape]").forEach((btn) => btn.addEventListener("click", () => boardPickShape(btn.dataset.shape)));
   on("#toolEraser", "click", () => boardPickTool("eraser"));
+  on("#trayEraser", "click", () => boardPickTool("eraser"));
   on("#clearBoard", "click", () => {
     if (!Board.canClear) {
       toast(boardClearMine() ? "Your lines are off the board" : "You have not drawn anything yet");
@@ -278,15 +370,29 @@ function boardToolbar() {
 
 function boardPickTool(tool) {
   Board.tool = tool;
+  if (tool !== "shape") Board.shape = "";
   $$(".lsn-swatch").forEach((btn) => {
-    const on = tool === "pen" && btn.dataset.color === Board.color;
+    const on = (tool === "pen" || tool === "shape") && btn.dataset.color === Board.color;
     btn.classList.toggle("is-on", on);
     btn.setAttribute("aria-pressed", String(on));
   });
-  const er = document.getElementById("toolEraser");
-  if (er) {
+  $$("[data-shape]").forEach((btn) => {
+    const on = tool === "shape" && btn.dataset.shape === Board.shape;
+    btn.classList.toggle("is-on", on);
+    btn.setAttribute("aria-pressed", String(on));
+  });
+  ["toolEraser", "trayEraser"].forEach((id) => {
+    const er = document.getElementById(id);
+    if (!er) return;
     er.classList.toggle("is-on", tool === "eraser");
     er.setAttribute("aria-pressed", String(tool === "eraser"));
-  }
+  });
   if (Board.canvas) Board.canvas.style.cursor = tool === "eraser" ? "cell" : "crosshair";
+}
+function boardPickShape(shape) {
+  const sh = boardShapeOf(shape);
+  if (!sh) return false;
+  Board.shape = sh;
+  boardPickTool("shape");
+  return true;
 }

@@ -90,7 +90,7 @@ function pfChatMsgs() {
 function pfChatMine(m) {
   if (!PF_CHAT || !m) return false;
   if (PF_CHAT.kind === "team") return msgSide(m, "person") === "me";
-  return PF_CHAT.side === "tutor" ? m.from === "tutor" : m.from === "me";
+  return PF_CHAT.side === "tutor" ? m.from === "tutor" : m.from === "me" || m.from === "learner";
 }
 function pfChatCanSend() {
   const r = pfRestrictedNow();
@@ -150,12 +150,10 @@ function pfChatMsgHTML(m) {
   const miss = m.failed
     ? `<small class="msg-unsent">${ic("i-info", "sm")} Not sent — this device only. It goes through when the session reaches the server.</small>`
     : "";
-  /* Ask 10: the sender's face, when the row from the database carries one.
+  /* Ask 10: the sender's face, when the row or thread carries one.
      Only on their side — your own face beside your own words is decoration. */
-  const face =
-    !mine && m.avatar
-      ? `<span class="msg-face" aria-hidden="true">${pfFaceHTML(who, m.avatar, 24)}</span>`
-      : "";
+  const avUrl = !mine && PF_CHAT && PF_CHAT.kind !== "team" ? m.avatar || PF_CHAT.otherAvatar || "" : "";
+  const face = avUrl ? `<span class="msg-face" aria-hidden="true">${pfFaceHTML(who, avUrl, 28)}</span>` : "";
   return `<div class="msg ${mine ? "me" : "tutor"}${att}${m.failed ? " is-unsent" : ""}${face ? " has-face" : ""}">${face}<div class="msg-in">${body}${miss}<small>${esc(who)} · ${time}</small></div></div>`;
 }
 function pfChatPreview(m) {
@@ -181,11 +179,21 @@ function pfChatStreamHTML() {
     return `<p class="ms-hint">${ic("i-chat", "sm")} No messages yet — say hello, or send the first document.</p>`;
   let out = "";
   let day = "";
+  let prevSys = "";
   msgs.forEach((m) => {
-    const d = new Date(m.ts || Date.now()).toDateString();
+    /* When merging multiple sessions with the same person, collapse consecutive
+       identical status pills ("Session completed." × 5) so they don't flood the stream. */
+    if (m && m.from === "sys") {
+      const stxt = String(m.text || "").trim();
+      if (stxt && stxt === prevSys) return;
+      prevSys = stxt;
+    } else {
+      prevSys = "";
+    }
+    const d = new Date((m && m.ts) || Date.now()).toDateString();
     if (d !== day) {
       day = d;
-      out += `<div class="ms-day"><span>${esc(pfChatDayLabel(m.ts))}</span></div>`;
+      out += `<div class="ms-day"><span>${esc(pfChatDayLabel(m && m.ts))}</span></div>`;
     }
     out += pfChatMsgHTML(m);
   });
@@ -360,9 +368,12 @@ async function pfChatReload() {
   const ids = PF_CHAT.bids && PF_CHAT.bids.length ? PF_CHAT.bids : [PF_CHAT.bid];
   let changed = false;
   for (const bid of ids) {
+    const bk = (S.bookings || []).find((x) => String(x.id) === String(bid));
+    if (bk && bk.localPending && !bk.serverId) continue;
+    const dbId = (bk && (bk.serverId || bk.id)) || bid;
     let rows = [];
     try {
-      rows = await sessionMessagesLoad(bid);
+      rows = await sessionMessagesLoad(dbId);
     } catch (e) {
       continue;
     }
@@ -371,13 +382,16 @@ async function pfChatReload() {
     const list = (S.msgs[bid] = S.msgs[bid] || []);
     rows.forEach((r) => {
       if (list.some((m) => m.sid === r.id)) return;
-      const from = r.from_learner ? (PF_CHAT.side === "tutor" ? "learner" : "me") : "tutor";
+      const from = r.from_learner ? "me" : "tutor";
       const ts = Date.parse(r.created_at) || Date.now();
       const twin = list.find((m) => !m.sid && m.text === r.body && Math.abs((m.ts || 0) - ts) < 12e4);
       if (twin) {
         /* the row this device already drew is the same row the server kept */
         twin.sid = r.id;
         return;
+      }
+      if (!pfChatMine({ from }) && r.sender_avatar && PF_CHAT && !PF_CHAT.otherAvatar) {
+        PF_CHAT.otherAvatar = r.sender_avatar;
       }
       list.push({ sid: r.id, from, text: r.body, ts, read: true, avatar: r.sender_avatar || "" });
       changed = true;
@@ -386,7 +400,10 @@ async function pfChatReload() {
   }
   if (changed) {
     save();
+    if (typeof pfChatRefreshHead === "function") pfChatRefreshHead();
     if (typeof pfChatPaint === "function") pfChatPaint();
+    if (typeof msRefreshRows === "function") msRefreshRows();
+    if (typeof renderShell === "function") renderShell();
   }
   return changed;
 }
@@ -411,6 +428,7 @@ function pfChatAutoReply() {
     });
     save();
     pfChatPaint();
+    if (typeof msRefreshRows === "function") msRefreshRows();
   }, 1600);
 }
 function chatSendText(raw) {
@@ -420,26 +438,41 @@ function chatSendText(raw) {
   const bad = typeof safetyCheck === "function" ? safetyCheck(text) : [];
   if (bad.length) return pfChatBlocked(text, bad);
   const entry = pfChatPush({ text });
+  if (typeof msRefreshRows === "function") msRefreshRows();
   /* the browser filter above is a courtesy; the server runs its own and decides
      whether the row is blocked. Queued when offline, sent at once when not.
      `push` needs the row's *database* id: a booking made on this device has a
-     local string id until it syncs, and Number("b1699…") is NaN, which the map
-     refuses — so the message used to be dropped on the floor with no word. */
+     local string/timestamp id until it syncs, and sending a local timestamp to
+     send_message would be rejected as "not yours". */
   if (PF_CHAT.kind === "booking" && typeof push === "function") {
     const row = (S.bookings || []).find((x) => String(x.id) === String(PF_CHAT.bid));
-    const serverId = (row && (row.serverId || row.id)) || PF_CHAT.bid;
-    const queued = push("message", { text }, serverId);
-    if (queued) {
-      /* and send it now, not at the next page load: the queue used to wait for
-         a flush that only happened on DOMContentLoaded */
-      if (typeof flushSync === "function") flushSync();
-      if (typeof pfEvent === "function") pfEvent("message_queued");
-    } else if (entry && typeof sb !== "undefined" && sb.live && sb.live() && !(SESSION && SESSION.demo)) {
-      /* it is on the screen and on this device, and that is all it is */
-      entry.failed = true;
-      save();
-      pfChatPaint();
-      toast("Sent on this device only — the session has not reached the server yet", "i-info", true);
+    if (row && row.localPending && !row.serverId && typeof bookingPush === "function") {
+      if (!Array.isArray(row._pendingMsgs)) {
+        Object.defineProperty(row, "_pendingMsgs", { value: [], writable: true, configurable: true });
+      }
+      row._pendingMsgs.push(text);
+      bookingPush(row).then((ok) => {
+        if (!ok && entry) {
+          entry.failed = true;
+          save();
+          pfChatPaint();
+        }
+      });
+    } else {
+      const serverId = (row && (row.serverId || row.id)) || PF_CHAT.bid;
+      const queued = push("message", { text }, serverId);
+      if (queued) {
+        /* and send it now, not at the next page load: the queue used to wait for
+           a flush that only happened on DOMContentLoaded */
+        if (typeof flushSync === "function") flushSync();
+        if (typeof pfEvent === "function") pfEvent("message_queued");
+      } else if (entry && typeof sb !== "undefined" && sb.live && sb.live() && !(SESSION && SESSION.demo)) {
+        /* it is on the screen and on this device, and that is all it is */
+        entry.failed = true;
+        save();
+        pfChatPaint();
+        toast("Sent on this device only — the session has not reached the server yet", "i-info", true);
+      }
     }
   }
   if (typeof pfEvent === "function" && PF_CHAT.kind === "booking") pfEvent("message_sent");
@@ -603,16 +636,49 @@ function pfChatHistoryHTML(bookings, current, side) {
     </details>`;
 }
 
+function pfChatRefreshHead() {
+  if (!PF_CHAT || PF_CHAT.kind !== "booking") return;
+  const b = (S.bookings || []).find((x) => String(x.id) === String(PF_CHAT.bid));
+  if (!b) return;
+  if (PF_CHAT.side === "tutor") {
+    const lp = typeof pfLearnerPhotoOf === "function" ? pfLearnerPhotoOf(b.learner, b) : b.learnerAvatar || "";
+    if (lp) PF_CHAT.otherAvatar = lp;
+    const avEl = $(".ms-head .ms-av");
+    if (avEl && lp && typeof pfFaceHTML === "function") avEl.innerHTML = pfFaceHTML(b.learner || "L", lp, 40);
+  } else {
+    const found =
+      (typeof findTutor === "function" ? findTutor(b.tutorId) : null) ||
+      (PF_TUTORS || []).find((x) => String(x.id) === String(b.tutorId));
+    const t = found
+      ? b.tutorAvatar && !found.avatarUrl
+        ? Object.assign({}, found, { avatarUrl: b.tutorAvatar })
+        : found
+      : { id: b.tutorId, name: b.tutorName || PF_CHAT.otherName || "Tutor", avatarUrl: b.tutorAvatar || "" };
+    const tp = typeof tutorPhoto === "function" ? tutorPhoto(t) : t.avatarUrl || "";
+    if (tp) PF_CHAT.otherAvatar = tp;
+    const avEl = $(".ms-head .ms-av");
+    if (avEl && typeof tutorAvatar === "function") avEl.innerHTML = tutorAvatar(t, 40);
+  }
+}
+
 function openChat(bid, side, host) {
   const b = (S.bookings || []).find((x) => String(x.id) === String(bid));
   /* a real tutor is not in the sample list: the directory is the only source of
      tutor records, and the board carries the name, so a live thread opens even
      before the directory has loaded */
-  const t =
+  const foundTut =
     b &&
     ((typeof findTutor === "function" ? findTutor(b.tutorId) : null) ||
-      (PF_TUTORS || []).find((x) => x.id === b.tutorId) ||
-      (b.tutorName ? { id: b.tutorId, name: b.tutorName, subjects: [b.subject] } : null));
+      (PF_TUTORS || []).find((x) => String(x.id) === String(b.tutorId)));
+  const t = b
+    ? foundTut
+      ? b.tutorAvatar && !foundTut.avatarUrl
+        ? Object.assign({}, foundTut, { avatarUrl: b.tutorAvatar })
+        : foundTut
+      : b.tutorName
+        ? { id: b.tutorId, name: b.tutorName, subjects: [b.subject], avatarUrl: b.tutorAvatar || "" }
+        : null
+    : null;
   if (!b || !t) return;
   const tutorSide = side === "tutor";
   /* every session with this one person, so the thread reads as one conversation
@@ -626,19 +692,31 @@ function openChat(bid, side, host) {
         : x.tutorId === b.tutorId && (!x.learner || !b.learner || x.learner === b.learner)
     )
     .sort((x, y) => (x.ts || 0) - (y.ts || 0));
+  const mergedTutorAv = t.avatarUrl || withPerson.map((x) => x.tutorAvatar).find(Boolean) || "";
+  if (mergedTutorAv && !t.avatarUrl) t.avatarUrl = mergedTutorAv;
+  const mergedLearnerAv =
+    (typeof pfLearnerPhotoOf === "function" ? pfLearnerPhotoOf(b.learner, b) : "") ||
+    withPerson.map((x) => x.learnerAvatar).find(Boolean) ||
+    "";
+  const otherAvatar = tutorSide
+    ? mergedLearnerAv
+    : typeof tutorPhoto === "function"
+      ? tutorPhoto(t)
+      : mergedTutorAv;
   PF_CHAT = {
     kind: "booking",
     side: tutorSide ? "tutor" : "learner",
     bid: b.id,
     bids: withPerson.map((x) => x.id),
     otherName: tutorSide ? b.learner || "Learner" : t.name,
+    otherAvatar: otherAvatar || "",
     subject: b.subject || "Session",
     status: b.status || "Requested",
     slot: b.slot || ""
   };
   /* opening the thread marks the other side's messages read */
   (pfChatMsgs() || []).forEach((m) => {
-    if (m.from === (tutorSide ? "me" : "tutor")) m.read = true;
+    if (tutorSide ? m.from === "me" || m.from === "learner" : m.from === "tutor") m.read = true;
   });
   save();
   const pane = typeof host === "string" && !!host;
@@ -660,7 +738,9 @@ function openChat(bid, side, host) {
     /* Ask 10: the learner's picture if the session row carries one, otherwise
        the initials it always showed */
     avatar: tutorSide
-      ? (b.learnerAvatar ? pfFaceHTML(b.learner || "L", b.learnerAvatar, 40) : esc(initials(b.learner || "L")))
+      ? mergedLearnerAv
+        ? pfFaceHTML(b.learner || "L", mergedLearnerAv, 40)
+        : esc(initials(b.learner || "L"))
       : tutorAvatar(t, 40),
     report: tutorSide ? "Report learner" : "Report tutor",
     call: typeof pfIsClosed === "function" && pfIsClosed(b) ? "" : call,

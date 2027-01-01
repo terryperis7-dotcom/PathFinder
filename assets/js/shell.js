@@ -278,7 +278,20 @@ function pfRequestSession(o) {
     learner,
     mine: true
   };
+  const greet = `Hi ${t.name.split(" ")[0]}! ${subject} session on ${slot}. ${note ? "Note: " + note : ""}`.trim();
+  const isLive = typeof sb !== "undefined" && sb.live && sb.live() && !(SESSION && SESSION.demo);
+  if (isLive) {
+    Object.defineProperty(b, "localPending", { value: true, writable: true, configurable: true });
+    Object.defineProperty(b, "_pendingMsgs", { value: [greet], writable: true, configurable: true });
+  }
   S.bookings.unshift(b);
+  S.msgs[b.id] = [
+    {
+      from: "me",
+      text: greet,
+      ts: Date.now()
+    }
+  ];
   if (typeof push === "function") push("booking", b);
   if (typeof pfEvent === "function") pfEvent("request_sent", { mode: b.mode || "Online" });
   if (typeof addNote === "function") {
@@ -299,15 +312,6 @@ function pfRequestSession(o) {
       link: "tspace"
     });
   }
-  S.msgs[b.id] = [
-    {
-      from: "me",
-      text: `Hi ${t.name.split(" ")[0]}! ${subject} session on ${slot}. ${note ? "Note: " + note : ""}`.trim(),
-      ts: Date.now()
-    }
-  ];
-  if (typeof sb !== "undefined" && sb.enabled())
-    queueSync("bookings", [{ id: String(b.id), tutor_id: t.id, subject, slot, status: "Requested" }]);
   save();
   return b;
 }

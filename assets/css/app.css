@@ -5633,7 +5633,6 @@ main.view {
 
 /* long lists: skip painting what is off-screen (this is what makes the inbox
    and the admin tables feel slow once there are a few dozen rows) */
-.ac-li,
 .inbox-row,
 .sess-card,
 .doc,
@@ -11093,9 +11092,65 @@ textarea.input {
 }
 
 /* a short thread hangs from the composer, the way a messaging app draws it,
-   instead of clustering at the top of an empty column */
+   without clipping the top bubble when the conversation overflows!
+   justify-content:flex-end on an overflow-y:auto box clips top items;
+   margin-top:auto on the first child anchors short chats and scrolls tall ones. */
 .ms-wrap .chat-msgs {
-  justify-content: flex-end;
+  justify-content: flex-start;
+}
+.ms-wrap .chat-msgs > :first-child {
+  margin-top: auto;
+}
+.ms-av.has-img,
+.ms-head .ms-av {
+  padding: 0;
+  overflow: hidden;
+  background: transparent;
+}
+.ms-av.has-img > .avatar,
+.ms-av.has-img > img,
+.ms-head .ms-av > .avatar,
+.ms-head .ms-av > img {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.ms-wrap .msg.has-face {
+  padding: 0;
+  max-width: min(80%, 596px);
+  background: transparent !important;
+  box-shadow: none !important;
+  border: 0 !important;
+  align-items: flex-end;
+  gap: 8px;
+}
+.ms-wrap .msg.has-face .msg-face {
+  width: 28px;
+  height: 28px;
+  flex: 0 0 28px;
+}
+.ms-wrap .msg.has-face .msg-in {
+  background: var(--wa-in);
+  color: var(--wa-ink);
+  border: 0;
+  border-radius: 10px;
+  border-bottom-left-radius: 3px;
+  padding: 6px 9px 7px;
+  box-shadow: 0 1px 1px rgba(11, 20, 26, 0.08);
+  min-width: 0;
+}
+@media (max-width: 900px) {
+  .ms-wrap:not(.open) .ms-convo {
+    display: none;
+  }
+  .ms-wrap.open .ms-list {
+    display: none;
+  }
+  .ms-wrap.open .ms-convo {
+    display: flex;
+    min-height: 0;
+    height: calc(100dvh - 168px);
+  }
 }
 
 /* the report control sits at the foot of the row, clear of the timestamp */

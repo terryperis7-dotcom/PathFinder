@@ -158,7 +158,7 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
   /* ---------- 3. the calendar itself ---------- */
   {
     const list = [
-      booking({ status: "Completed", slot: "Mon · 4:00–6:00 PM", startedAt: NOW - 9 * DAY, subject: "Physics" }),
+      booking({ status: "Completed", slot: "Mon · 4:00–6:00 PM", startedAt: NOW - 36e5, subject: "Physics" }),
       booking({ status: "Confirmed", slot: "Wed · 4:00–6:00 PM", subject: "Chemistry" }),
       booking({ status: "Cancelled", slot: "Sat · 9:00–11:00 AM", subject: "Biology" }),
       booking({ status: "Requested", slot: "Fri · 4:00–6:00 PM", subject: "English" })

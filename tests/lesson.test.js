@@ -1962,6 +1962,110 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     check("controls: no page error while using them", errs.length === 0, errs.join(" | "));
   }
 
+  /* ---------- the board's own tools: more inks, shapes, a real eraser ---- */
+  {
+    const { w, errs } = await open({});
+    click(w, $(w, "#joinBtn"));
+    await settle(w, 320);
+    check(
+      "tray: six ink wells, so a diagram can carry more than two colours",
+      w.document.querySelectorAll(".fc-tray .fc-well").length === 6,
+      String(w.document.querySelectorAll(".fc-tray .fc-well").length)
+    );
+    click(w, $(w, '.fc-well[data-color="#1d4ed8"]'));
+    check("tray: picking blue inks the next line blue", val(w, "Board.color") === "#1d4ed8" && val(w, "Board.tool") === "pen");
+    check(
+      "tray: the four straight-edge tools are offered",
+      w.document.querySelectorAll(".fc-tray [data-shape]").length === 4
+    );
+    click(w, $(w, '[data-shape="rect"]'));
+    check(
+      "tray: choosing a rectangle arms the shape tool",
+      val(w, "Board.tool") === "shape" && val(w, "Board.shape") === "rect" && $(w, '[data-shape="rect"]').getAttribute("aria-pressed") === "true"
+    );
+    click(w, $(w, "#trayEraser"));
+    check(
+      "tray: the eraser is a cloth, not a pen — and it drops the shape",
+      val(w, "Board.tool") === "eraser" && val(w, "Board.shape") === "" && $(w, "#trayEraser").getAttribute("aria-pressed") === "true"
+    );
+    /* a shape survives the wire and a hostile sh is dropped */
+    w.eval("boardUpsert({ id: 'sh1', pts: [[0.2,0.2],[0.5,0.6]], c: '#1d4ed8', w: 6, sh: 'arrow' }, true); boardUpsert({ id: 'sh2', pts: [[0.1,0.1],[0.3,0.3]], sh: '<img onerror=x>' }, true);");
+    check(
+      "tray: a shape stroke keeps its kind through boardUpsert",
+      val(w, "Board.strokes.find((s) => s.id === 'sh1').sh") === "arrow"
+    );
+    check(
+      "tray: an unknown shape is dropped, never drawn or stored",
+      val(w, "Board.strokes.find((s) => s.id === 'sh2').sh") === ""
+    );
+    check("tray: the default pen is thick enough to read on a phone", val(w, "Board.size") >= 6, String(val(w, "Board.size")));
+    check("tray: no page error", errs.length === 0, errs.join(" | "));
+
+    const callCss = fs.readFileSync(path.join(ROOT, "assets/css/call.css"), "utf8");
+    check(
+      "layout: a wide monitor stops stretching the room at 1400",
+      /@media \(min-width: 1280px\)[\s\S]{0,160}\.fc-top,\s*\n\s*\.fc-main \{[\s\S]{0,120}max-width: 1400px/.test(callCss)
+    );
+    check(
+      "phone: the tray floats on the paper, not under the dock",
+      /\.fc-tray \{[^}]*top: 8px/.test(callCss.slice(callCss.indexOf("@media (max-width: 767px)")))
+    );
+  }
+
+  /* ---------- the tutor sets the agenda, and only the tutor ---------- */
+  {
+    const { w: t } = await open({
+      session: TUTOR,
+      brief: brief({ role: "tutor", my_id: "demo-tut", my_name: "Brian Otieno" })
+    });
+    await settle(t, 300);
+    check("agenda: the tutor is offered the editor in the lobby", !$(t, "#agendaEditBtn").hidden);
+    click(t, $(t, "#agendaEditBtn"));
+    check("agenda: the editor opens with the list already on screen", !$(t, "#agendaModal").hidden && /Algebra and indices/.test($(t, "#agendaText").value));
+    $(t, "#agendaText").value = "Mole calculations\nTitration question 4";
+    click(t, $(t, "#agendaSave"));
+    await settle(t, 160);
+    check("agenda: saving closes the sheet", $(t, "#agendaModal").hidden);
+    check(
+      "agenda: the lobby prints the tutor's lines",
+      Array.from(t.document.querySelectorAll("#lobbyAgenda li")).map((li) => li.textContent).join("|") ===
+        "Mole calculations|Titration question 4"
+    );
+    check(
+      "agenda: the other side is told on the fast path",
+      calls(t, "sent").some((p) => p && p.t === "agenda_set" && p.items && p.items[1] === "Titration question 4")
+    );
+    check(
+      "agenda: the lesson's row is written",
+      fetches(t, "lesson_agenda_save").length === 1
+    );
+    click(t, $(t, "#agendaEditBtn"));
+    $(t, "#agendaText").value = "   \n  ";
+    click(t, $(t, "#agendaSave"));
+    await settle(t, 120);
+    check("agenda: an empty list is refused in words, not saved", !$(t, "#agendaModal").hidden && /at least one line/i.test(text(t, "#agendaErr")));
+
+    const { w: l } = await open({ session: STUDENT, brief: brief({ agenda: ["Graphs of motion", "Past paper Q3"] }) });
+    await settle(l, 300);
+    check("agenda: a learner is not offered the editor", $(l, "#agendaEditBtn").hidden);
+    check(
+      "agenda: a learner sees the tutor's list, not the subject's guess",
+      Array.from(l.document.querySelectorAll("#lobbyAgenda li")).map((li) => li.textContent).join("|") === "Graphs of motion|Past paper Q3"
+    );
+    click(l, $(l, "#joinBtn"));
+    await settle(l, 400);
+    check(
+      "agenda: the room's Agenda column prints the same list",
+      Array.from(l.document.querySelectorAll("#liveAgenda li")).map((li) => li.textContent).join("|") === "Graphs of motion|Past paper Q3"
+    );
+    check("agenda: and the learner's room has no edit control", $(l, "#liveAgendaEdit").hidden);
+    l.eval('roomReceive({ t: "agenda_set", id: "x9", from: "demo-tut", items: ["New line A", "New line B"] })');
+    check(
+      "agenda: an edit by the tutor reaches the learner's room",
+      Array.from(l.document.querySelectorAll("#liveAgenda li")).map((li) => li.textContent).join("|") === "New line A|New line B"
+    );
+  }
+
   /* ---------- the room is the screen, not a column in the middle of it ------ */
   {
     /* jsdom has no layout, so this one is read from the stylesheet: the numbers

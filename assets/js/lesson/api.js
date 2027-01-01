@@ -315,6 +315,19 @@ async function apiLessonState(bookingId) {
 }
 
 /* ---------- writes ---------- */
+/* The tutor's agenda for this lesson. Lines are trimmed in the browser too, so
+   a stray space never counts as a line; the database does the same again. */
+async function apiSaveAgenda(bookingId, items) {
+  const clean = (Array.isArray(items) ? items : [])
+    .map((t) => String(t == null ? "" : t).trim().slice(0, 120))
+    .filter(Boolean)
+    .slice(0, 8);
+  return apiCall("/rest/v1/rpc/lesson_agenda_save", {
+    method: "POST",
+    body: { p_booking: Number(bookingId), p_items: clean }
+  });
+}
+
 async function apiSendChat(bookingId, body) {
   return apiCall("/rest/v1/rpc/lesson_chat", {
     method: "POST",

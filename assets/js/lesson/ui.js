@@ -22,13 +22,42 @@ function lessonAgenda(subject) {
     LESSON_AGENDA[hit] || ["Walk through the topic", "Mark my attempt", "Fix the weak step", "Plan what to revise next"]
   );
 }
+/* The agenda this lesson actually has: the tutor's own lines when they were
+   set (lesson_brief carries them), the subject's starting list otherwise. It
+   lives on LSN so the lobby, the room and an edit in one place all read the
+   same array. */
+const AGENDA_MAX = 8;
+function agendaClean(items) {
+  return (Array.isArray(items) ? items : [])
+    .map((t) => String(t == null ? "" : t).trim().slice(0, 120))
+    .filter(Boolean)
+    .slice(0, AGENDA_MAX);
+}
+function agendaSet(items) {
+  LSN.agenda = agendaClean(items);
+  return LSN.agenda.length > 0;
+}
+function agendaNow() {
+  if (typeof LSN !== "undefined" && Array.isArray(LSN.agenda) && LSN.agenda.length) return LSN.agenda;
+  const b = (typeof LSN !== "undefined" && LSN.brief) || {};
+  return lessonAgenda(b.subject);
+}
 function uiAgenda(subject) {
   const list = document.getElementById("lobbyAgenda");
   if (!list) return;
-  list.innerHTML = lessonAgenda(subject)
-    .map((t) => `<li>${t.replace(/[<>&]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;" })[c])}</li>`)
+  const b = (typeof LSN !== "undefined" && LSN.brief) || {};
+  const fromServer = Array.isArray(b.agenda) && b.agenda.length;
+  if (fromServer && !(Array.isArray(LSN.agenda) && LSN.agenda.length)) agendaSet(b.agenda);
+  const items = fromServer || (Array.isArray(LSN.agenda) && LSN.agenda.length) ? agendaNow() : lessonAgenda(subject);
+  list.innerHTML = items
+    .map((t) => `<li>${String(t).replace(/[<>&]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;" })[c])}</li>`)
     .join("");
   list.hidden = false;
+  /* the tutor may edit the list here, before the call starts */
+  const edit = document.getElementById("agendaEditBtn");
+  if (edit) edit.hidden = !(typeof LSN !== "undefined" && LSN.role === "tutor");
+  const head = document.getElementById("agendaHead");
+  if (head) head.textContent = fromServer || (Array.isArray(LSN.agenda) && LSN.agenda.length) ? "Set by your tutor" : "What to get through";
 }
 
 /* ============================================================
@@ -676,27 +705,50 @@ const ROOM_AGENDA = [
   "Check exam technique & common traps",
   "Set homework target for next week"
 ];
+/* The room shows the same list as the lobby: the tutor's when they set one,
+   the subject's list when they have not. ROOM_AGENDA is the last fallback for
+   a lesson whose subject has no list at all. */
+function roomAgendaItems() {
+  const items = agendaNow();
+  return items && items.length ? items : ROOM_AGENDA;
+}
 function uiAgendaKey() {
   return "pf-lesson-agenda-" + ((typeof LSN !== "undefined" && LSN.bookingId) || "0");
 }
+function uiAgendaSig() {
+  return roomAgendaItems().join("\u0001");
+}
 function uiAgendaDone() {
   const v = readJSON(uiAgendaKey());
-  return Array.isArray(v) ? v : [];
+  const sig = uiAgendaSig();
+  /* the list is kept with the ticks: an edited agenda starts with a clean
+     slate rather than carrying yesterday's ticks onto new lines */
+  if (Array.isArray(v)) return v;
+  if (v && Array.isArray(v.done) && v.sig === sig) return v.done;
+  return [];
 }
 function uiRoomAgenda() {
   const list = document.getElementById("liveAgenda");
   if (!list) return;
   const done = uiAgendaDone();
-  list.innerHTML = ROOM_AGENDA.map(
-    (t, i) =>
-      '<li><button type="button" data-agenda="' +
-      i +
-      '" aria-pressed="' +
-      String(done.indexOf(i) >= 0) +
-      '"><svg><use href="#ms-check" /></svg><span>' +
-      esc(t) +
-      "</span></button></li>"
-  ).join("");
+  const items = roomAgendaItems();
+  /* the tutor may still adjust the list from here until the lesson ends */
+  const edit = document.getElementById("liveAgendaEdit");
+  if (edit) edit.hidden = !(typeof LSN !== "undefined" && LSN.role === "tutor");
+  const head = document.getElementById("liveAgendaHead");
+  if (head) head.textContent = items.length ? "What to get through" : "No agenda yet";
+  list.innerHTML = items
+    .map(
+      (t, i) =>
+        '<li><button type="button" data-agenda="' +
+        i +
+        '" aria-pressed="' +
+        String(done.indexOf(i) >= 0) +
+        '"><svg><use href="#ms-check" /></svg><span>' +
+        esc(t) +
+        "</span></button></li>"
+    )
+    .join("");
   if (list.dataset.wired === "1") return;
   list.dataset.wired = "1";
   list.addEventListener("click", (ev) => {
@@ -712,10 +764,78 @@ function uiAgendaTick(i, on) {
   const next = uiAgendaDone().filter((x) => x !== i);
   if (on) next.push(i);
   try {
-    localStorage.setItem(uiAgendaKey(), JSON.stringify(next));
+    localStorage.setItem(uiAgendaKey(), JSON.stringify({ sig: uiAgendaSig(), done: next }));
   } catch (e) {}
   const btn = document.querySelector('#liveAgenda [data-agenda="' + i + '"]');
   if (btn) btn.setAttribute("aria-pressed", String(on));
+}
+
+/* ---------- editing the agenda (the tutor, before or during the call) ----------
+   One sheet, one line per item: the same text the lobby prints. Saving repaints
+   both places, tells the other side on the fast path, and writes the lesson's
+   row. In a demo call there is no row to write — the list lives on this device
+   for this lesson only. */
+function agendaOpenEditor() {
+  const modal = document.getElementById("agendaModal");
+  const box = document.getElementById("agendaText");
+  if (!modal || !box) return;
+  modal.hidden = false;
+  /* start from the list that is already on screen — the tutor's own edits when
+     there are any, the subject's starting list otherwise — so saving untouched
+     keeps what the learner can already see */
+  box.value = agendaNow().join("\n");
+  setText("#agendaErr", "");
+  const err = document.getElementById("agendaErr");
+  if (err) err.hidden = true;
+  const first = document.getElementById("agendaSave");
+  if (first) first.disabled = false;
+  setTimeout(() => {
+    try {
+      box.focus();
+    } catch (e) {}
+  }, 30);
+}
+function agendaCloseEditor() {
+  const modal = document.getElementById("agendaModal");
+  if (modal) modal.hidden = true;
+}
+function agendaPickedSaved() {
+  const box = document.getElementById("agendaText");
+  const items = agendaClean(String((box && box.value) || "").split("\n"));
+  if (!items.length) {
+    const err = document.getElementById("agendaErr");
+    setText("#agendaErr", "Write at least one line — one thing per line.");
+    if (err) err.hidden = false;
+    return null;
+  }
+  agendaSet(items);
+  agendaCloseEditor();
+  /* both places that print it, on whichever screen is showing */
+  try {
+    uiAgenda((LSN.brief && LSN.brief.subject) || "");
+  } catch (e) {}
+  try {
+    uiRoomAgenda();
+  } catch (e) {}
+  if (typeof LSN !== "undefined" && LSN.brief) LSN.brief.agenda = LSN.agenda.slice();
+  /* the other side first (fast), the row after (the record) */
+  if (typeof roomSend === "function") roomSend({ t: "agenda_set", items: LSN.agenda.slice() });
+  if (typeof LSN !== "undefined" && !LSN.demo && typeof apiSaveAgenda === "function") {
+    apiSaveAgenda(LSN.bookingId, LSN.agenda).catch(() => {
+      if (typeof toast === "function") toast("The agenda is on this call only — it could not be saved.", "warn");
+    });
+  }
+  return items;
+}
+function agendaApplyRemote(items) {
+  if (!agendaSet(items)) return;
+  if (typeof LSN !== "undefined" && LSN.brief) LSN.brief.agenda = LSN.agenda.slice();
+  try {
+    uiAgenda((LSN.brief && LSN.brief.subject) || "");
+  } catch (e) {}
+  try {
+    uiRoomAgenda();
+  } catch (e) {}
 }
 
 /* ---------- clock ---------- */

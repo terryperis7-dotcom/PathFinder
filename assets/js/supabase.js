@@ -349,36 +349,58 @@ async function bookingPush(b) {
       await sb.patch("bookings", "id=eq." + encodeURIComponent(b.serverId), row);
       return true;
     }
-    let out;
-    try {
-      out = await sb.call("POST", "bookings", row, "return=representation");
-    } catch (e) {
-      /* a database that has not run the lifecycle migration has no fee_kes */
-      if (e && (e.status === 400 || !e.status)) out = await sb.call("POST", "bookings", lean(), "return=representation");
-      else throw e;
-    }
-    const id = Array.isArray(out) && out[0] ? out[0].id : null;
-    if (id) {
-      /* the row's id becomes the booking's id everywhere: the lesson link, the
-         chat key and every data-attribute are that number, and the server has
-         to recognise it. Local ids were timestamps, which the server never had. */
-      const was = b.id;
-      b.serverId = id;
-      if (String(was) !== String(id)) {
-        b.id = id;
-        S.msgs = S.msgs || {};
-        if (S.msgs[was] && !S.msgs[id]) {
-          S.msgs[id] = S.msgs[was];
-          delete S.msgs[was];
+    if (b._pushing) return b._pushing;
+    b._pushing = (async () => {
+      let out;
+      try {
+        out = await sb.call("POST", "bookings", row, "return=representation");
+      } catch (e) {
+        /* a database that has not run the lifecycle migration has no fee_kes */
+        if (e && (e.status === 400 || !e.status)) out = await sb.call("POST", "bookings", lean(), "return=representation");
+        else throw e;
+      }
+      const id = Array.isArray(out) && out[0] ? out[0].id : null;
+      if (id) {
+        /* the row's id becomes the booking's id everywhere: the lesson link, the
+           chat key and every data-attribute are that number, and the server has
+           to recognise it. Local ids were timestamps, which the server never had. */
+        const was = b.id;
+        b.serverId = id;
+        b.localPending = false;
+        if (String(was) !== String(id)) {
+          b.id = id;
+          S.msgs = S.msgs || {};
+          if (S.msgs[was] && !S.msgs[id]) {
+            S.msgs[id] = S.msgs[was];
+            delete S.msgs[was];
+          }
+          if (typeof PF_CHAT !== "undefined" && PF_CHAT && PF_CHAT.kind === "booking") {
+            if (String(PF_CHAT.bid) === String(was)) PF_CHAT.bid = id;
+            if (Array.isArray(PF_CHAT.bids)) {
+              PF_CHAT.bids = PF_CHAT.bids.map((x) => (String(x) === String(was) ? id : x));
+            }
+          }
+        }
+        const pending = Array.isArray(b._pendingMsgs) ? b._pendingMsgs.splice(0) : [];
+        delete b._pendingMsgs;
+        save();
+        for (const text of pending) {
+          push("message", { text }, id);
+        }
+        if (pending.length && typeof flushSync === "function") flushSync();
+        if (typeof pfSessSync === "function" && typeof renderMySessions === "function") {
+          try {
+            renderMySessions();
+          } catch (e) {}
         }
       }
-      if (typeof pfSessSync === "function" && typeof renderMySessions === "function") {
-        try {
-          renderMySessions();
-        } catch (e) {}
-      }
+      return !!id;
+    })();
+    try {
+      return await b._pushing;
+    } finally {
+      delete b._pushing;
     }
-    return !!id;
   } catch (e) {
     queueSync("bookings", [row], b.serverId ? "id=eq." + encodeURIComponent(b.serverId) : null);
     return false;
@@ -395,11 +417,20 @@ const BOARD_COLS =
   "learner_name,tutor_name";
 /* Ask 10: the two faces, when the view has them */
 const BOARD_COLS_AV = BOARD_COLS + ",learner_avatar,tutor_avatar";
+const BOARD_COLS_REFUND =
+  BOARD_COLS_AV +
+  ",rate_kes,refund_reason,refund_asked_at,refund_due_at,refund_decision,refund_note,refunded_at";
 
 async function sessionBoardLoad() {
   /* newest shape first. A database that has not run the latest file answers 400
      for a column it does not have, and the next shape down is asked for. */
-  const shapes = [BOARD_COLS_AV + ",rate_kes", BOARD_COLS_AV, BOARD_COLS, BOARD_COLS.replace(",fee_kes,paid_at", "")];
+  const shapes = [
+    BOARD_COLS_REFUND,
+    BOARD_COLS_AV + ",rate_kes",
+    BOARD_COLS_AV,
+    BOARD_COLS,
+    BOARD_COLS.replace(",fee_kes,paid_at", "")
+  ];
   let last = null;
   for (const cols of shapes) {
     try {
@@ -417,22 +448,61 @@ async function sessionBoardLoad() {
 let PF_CHAT_READ_WARNED = false;
 async function sessionMessagesLoad(bookingId) {
   if (!bookingId) return [];
+  const bid = encodeURIComponent(bookingId);
   try {
     const rows = await sb.select(
       "session_messages?booking_id=eq." +
-        encodeURIComponent(bookingId) +
+        bid +
         "&select=id,booking_id,sender_id,sender_name,from_learner,body,created_at,sender_avatar&order=created_at.asc"
     );
     return rows || [];
   } catch (e) {
-    if (e && e.status === 404 && !PF_CHAT_READ_WARNED) {
-      PF_CHAT_READ_WARNED = true;
-      if (typeof toast === "function")
-        toast(
-          "Messages cannot be read on this deployment: the session_messages view is missing. Apply supabase/migrations/20261119121500_session_board.sql.",
-          "i-info",
-          true
+    /* 400 means session_messages exists but lacks sender_avatar (pre-Ask-10 DB).
+       Retry without sender_avatar so live messages still arrive! */
+    if (e && e.status === 400) {
+      try {
+        const rows = await sb.select(
+          "session_messages?booking_id=eq." +
+            bid +
+            "&select=id,booking_id,sender_id,sender_name,from_learner,body,created_at&order=created_at.asc"
         );
+        return rows || [];
+      } catch (e2) {
+        e = e2;
+      }
+    }
+    /* 404 means session_messages view was never created — fall back to the
+       messages table directly (RLS "message read" permits both participants). */
+    if (e && e.status === 404) {
+      try {
+        const raw = await sb.select(
+          "messages?booking_id=eq." +
+            bid +
+            "&select=id,booking_id,sender_id,body,created_at&order=created_at.asc"
+        );
+        const me = (typeof SESSION !== "undefined" && SESSION && SESSION.id) || "";
+        const meLearner = !SESSION || SESSION.role !== "tutor";
+        return (raw || []).map((r) => ({
+          id: r.id,
+          booking_id: r.booking_id,
+          sender_id: r.sender_id,
+          sender_name: "",
+          from_learner: me ? (meLearner ? r.sender_id === me : r.sender_id !== me) : true,
+          body: r.body,
+          created_at: r.created_at,
+          sender_avatar: ""
+        }));
+      } catch (e3) {
+        if (!PF_CHAT_READ_WARNED) {
+          PF_CHAT_READ_WARNED = true;
+          if (typeof toast === "function")
+            toast(
+              "Messages cannot be read on this deployment: the session_messages view is missing. Apply supabase/migrations/20261119121500_session_board.sql.",
+              "i-info",
+              true
+            );
+        }
+      }
     }
     return [];
   }
@@ -441,14 +511,29 @@ async function sessionMessagesLoad(bookingId) {
 /* ---------- the picture, on the account ----------
    Ask 10: the picker wrote S.profile.avatar and nothing else, so signing in on
    another phone brought the initials back. The server copy is one text column
-   (profiles.avatar_url). Only a photo is sent: an illustrated face or an
-   initials monogram is drawn from the id locally on every device already, and
-   sending eighteen colour variants of nothing would be noise in the row. */
+   (profiles.avatar_url). Uploaded photos go as data URLs; chosen illustrated
+   faces go as their canonical https asset URL so every card, thread and chat
+   header shows the exact picture the account chose. */
 async function pfAvatarPush(avatar) {
   if (!SESSION || !SESSION.id || SESSION.demo) return false;
   if (typeof sb === "undefined" || !sb.live()) return false;
   const a = avatar && typeof avatar === "object" ? avatar : null;
-  const url = a && a.kind === "upload" && /^data:image\//i.test(String(a.data || "")) ? String(a.data) : null;
+  let url = null;
+  if (a && a.kind === "upload" && /^(data:image\/|https:\/\/)/i.test(String(a.data || ""))) {
+    url = String(a.data);
+  } else if (a && a.kind === "art" && a.art) {
+    const id = typeof avatarArtId === "function" ? avatarArtId(a) : String(a.art);
+    url = "https://pathfinder-blond-iota.vercel.app/assets/avatars/" + id + ".jpg";
+  }
+  /* mirror onto in-memory live tutor records right away so cards in this tab update */
+  if (typeof PF_LIVE_SELF_TUTOR !== "undefined" && PF_LIVE_SELF_TUTOR) {
+    PF_LIVE_SELF_TUTOR.avatarUrl = url || "";
+  }
+  if (typeof PF_LIVE_TUTORS !== "undefined" && Array.isArray(PF_LIVE_TUTORS)) {
+    PF_LIVE_TUTORS.forEach((t) => {
+      if (t && String(t.profileId) === String(SESSION.id)) t.avatarUrl = url || "";
+    });
+  }
   try {
     await sb.patch("profiles", "id=eq." + encodeURIComponent(SESSION.id), { avatar_url: url });
     return true;
@@ -463,6 +548,8 @@ async function pfAvatarPush(avatar) {
 function pfAvatarFromRow(row) {
   const url = row && typeof row.avatar_url === "string" ? row.avatar_url : "";
   if (!/^(data:image\/(png|jpeg|jpg|webp);base64,|https:\/\/)/i.test(url)) return null;
+  const artMatch = url.match(/\/assets\/avatars\/(a(?:10|[1-9]))\.jpg$/i);
+  if (artMatch) return { kind: "art", art: artMatch[1].toLowerCase() };
   return { kind: "upload", data: url };
 }
 
@@ -490,6 +577,20 @@ async function tutorSelfLoad() {
     return null;
   }
   PF_LIVE_SELF_TUTOR = pfTutorRecord(row, { name: SESSION.name || "", county: SESSION.county || "" });
+  /* backfill any locally saved tutor PFP to profiles.avatar_url so learners see it */
+  try {
+    const av = typeof S !== "undefined" && S && S.profile ? S.profile.avatar : null;
+    if (!SESSION.demo && av && (av.kind === "upload" || av.kind === "art") && !S.profile._avatarSynced) {
+      pfAvatarPush(av)
+        .then((ok) => {
+          if (ok && S && S.profile) {
+            S.profile._avatarSynced = true;
+            save();
+          }
+        })
+        .catch(() => {});
+    }
+  } catch (e) {}
   /* the sidebar's badge counts and the "TSC tutor" label are painted from this
      record, so they are repainted the moment it lands */
   if (typeof renderShell === "function") {
@@ -655,9 +756,18 @@ async function pfAvailabilitySync(tutorId, keys) {
    Reads every profile (RLS lets only role = admin do that) and swaps the
    device-local account list for it. Nothing here is written to localStorage. */
 async function adminHydrate() {
-  const rows = await sb.select(
-    "profiles?select=id,name,email,role,county,demo,suspended,created_at,stage&order=created_at.desc"
-  );
+  let rows;
+  try {
+    rows = await sb.select(
+      "profiles?select=id,name,email,role,county,demo,suspended,created_at,stage,avatar_url&order=created_at.desc"
+    );
+  } catch (e) {
+    if (e && e.status === 400) {
+      rows = await sb.select(
+        "profiles?select=id,name,email,role,county,demo,suspended,created_at,stage&order=created_at.desc"
+      );
+    } else throw e;
+  }
   /* the tutor half: which of these people has a directory row, and how many of
      the four checks a reviewer has recorded. Without this the console showed
      "—" against every real tutor, because it was looking them up in the sample

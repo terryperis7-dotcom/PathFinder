@@ -196,6 +196,34 @@ body.lsn.is-live {
 .lsn-agenda[hidden] {
   display: none;
 }
+/* the row above the lobby's agenda: a label the tutor can read, and (for the
+   tutor only) the one control that opens the editor before the call starts */
+.lsn-agenda-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 14px 0 6px;
+}
+.lsn-agenda-edit {
+  flex: 0 0 auto;
+  min-height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--lsn-line);
+  border-radius: 999px;
+  background: var(--lsn-white);
+  color: var(--lsn-green-d);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.lsn-agenda-edit:hover {
+  border-color: var(--lsn-green);
+}
+.lsn-agenda-edit[hidden] {
+  display: none;
+}
 
 .lsn-btn {
   display: inline-flex;

@@ -192,44 +192,165 @@ function tutorFaceId(t) {
   return AVATAR_ART[h % AVATAR_ART.length].id;
 }
 
-/* A real photograph, when the directory actually carries one. A tutor who
-   uploaded a picture to their own profile keeps it; everybody else gets the
-   illustration rather than a grey monogram — a card with no picture reads as a
-   placeholder, which is how a real, verified tutor ends up looking fake. */
+/* Is this tutor record the signed-in tutor themselves? */
+function pfIsOwnTutor(t) {
+  if (!t || typeof SESSION === "undefined" || !SESSION || SESSION.role !== "tutor") return false;
+  const same = (a, b) => String(a || "") !== "" && String(a) === String(b);
+  return (
+    String(t.id || "").indexOf("tx-") === 0 ||
+    same(t.id, SESSION.tutorId) ||
+    same(t.profileId, SESSION.id) ||
+    same(t.profile_id, SESSION.id) ||
+    same(t.name, typeof S !== "undefined" && S && S.profile ? S.profile.name : "") ||
+    same(t.name, SESSION.name)
+  );
+}
+
+function pfAvatarUrlFromPref(pref) {
+  if (!pref || typeof pref !== "object") return "";
+  if (pref.kind === "upload" && pref.data && /^(data:image\/|https?:\/\/)/i.test(pref.data)) return pref.data;
+  if (pref.kind === "art" && pref.art) return avatarRoot() + "assets/avatars/" + avatarArtId(pref) + ".jpg";
+  return "";
+}
+
+/* Resolve a tutor's real picture from every honest source:
+   1. explicit avatar/url on the tutor object (`avatarUrl`, `avatar_url`, `photo`, `avatar`)
+   2. the signed-in tutor's own profile preference
+   3. PF_LIVE_TUTORS directory entry (matched by id, profileId or name)
+   4. S.bookings `tutorAvatar` from session_board
+   5. PF_LIVE_ACCOUNTS (`avatar_url`) or same-device profile shelf (`pf-prof-v1`) */
 function tutorPhoto(t) {
-  const a = (t && t.avatar) || {};
-  if (a.kind === "upload" && a.data) return a.data;
-  const url = (t && (t.photo || t.photoUrl || t.photo_url || t.avatarUrl || t.avatar_url)) || "";
-  return /^https?:\/\//.test(url) || /^data:image\//.test(url) ? url : "";
+  if (!t) return "";
+  const directPref = pfAvatarUrlFromPref(t.avatar);
+  if (directPref) return directPref;
+  const raw = String(t.photo || t.photoUrl || t.photo_url || t.avatarUrl || t.avatar_url || "");
+  if (/^(https?:\/\/|data:image\/|\.\.?\/assets\/avatars\/|assets\/avatars\/)/i.test(raw)) return raw;
+  if (pfIsOwnTutor(t) && typeof S !== "undefined" && S && S.profile) {
+    const ownUrl = pfAvatarUrlFromPref(S.profile.avatar);
+    if (ownUrl) return ownUrl;
+  }
+  const tid = String(t.id || "");
+  const pid = String(t.profileId || t.profile_id || "");
+  const tname = String(t.name || "").trim().toLowerCase();
+  if (typeof PF_LIVE_TUTORS !== "undefined" && Array.isArray(PF_LIVE_TUTORS)) {
+    const lt = PF_LIVE_TUTORS.find(
+      (x) =>
+        x &&
+        ((tid && String(x.id) === tid) ||
+          (pid && String(x.profileId) === pid) ||
+          (tname && String(x.name || "").trim().toLowerCase() === tname))
+    );
+    const lurl = lt && String(lt.avatarUrl || lt.avatar_url || "");
+    if (lurl && /^(https?:\/\/|data:image\/)/i.test(lurl)) return lurl;
+  }
+  if (typeof S !== "undefined" && S && Array.isArray(S.bookings)) {
+    const bk = S.bookings.find(
+      (b) =>
+        b &&
+        b.tutorAvatar &&
+        ((tid && String(b.tutorId) === tid) || (tname && String(b.tutorName || "").trim().toLowerCase() === tname))
+    );
+    if (bk && /^(https?:\/\/|data:image\/)/i.test(String(bk.tutorAvatar))) return bk.tutorAvatar;
+  }
+  if (typeof PF_LIVE_ACCOUNTS !== "undefined" && Array.isArray(PF_LIVE_ACCOUNTS)) {
+    const ac = PF_LIVE_ACCOUNTS.find(
+      (a) =>
+        a &&
+        a.avatar_url &&
+        ((pid && String(a.id) === pid) ||
+          (tid && String(a.tutorId) === tid) ||
+          (tname && String(a.name || "").trim().toLowerCase() === tname))
+    );
+    if (ac && /^(https?:\/\/|data:image\/)/i.test(String(ac.avatar_url))) return ac.avatar_url;
+  }
+  try {
+    const shelf = Object.assign(
+      {},
+      typeof pfProfileShelf === "function" ? pfProfileShelf() : {},
+      (typeof S !== "undefined" && S && S.profiles) || {}
+    );
+    const keys = [];
+    if (pid) keys.push(pid);
+    if (tid) keys.push(tid);
+    if (typeof ACCOUNTS !== "undefined" && Array.isArray(ACCOUNTS)) {
+      ACCOUNTS.forEach((a) => {
+        if (!a) return;
+        if ((tid && String(a.tutorId) === tid) || (tname && String(a.name || "").trim().toLowerCase() === tname)) {
+          if (a.id) keys.push(String(a.id));
+        }
+      });
+    }
+    for (const k of keys) {
+      const prof = shelf[k];
+      const u = prof && pfAvatarUrlFromPref(prof.avatar);
+      if (u) return u;
+    }
+    if (tname) {
+      for (const k of Object.keys(shelf)) {
+        const prof = shelf[k];
+        if (prof && String(prof.name || "").trim().toLowerCase() === tname) {
+          const u = pfAvatarUrlFromPref(prof.avatar);
+          if (u) return u;
+        }
+      }
+    }
+  } catch (e) {}
+  return "";
+}
+
+function pfLearnerPhotoOf(name, booking) {
+  if (booking && booking.learnerAvatar && /^(https?:\/\/|data:image\/)/i.test(String(booking.learnerAvatar))) {
+    return String(booking.learnerAvatar);
+  }
+  const lname = String(name || (booking && booking.learner) || "").trim().toLowerCase();
+  if (!lname) return "";
+  if (typeof S !== "undefined" && S && Array.isArray(S.bookings)) {
+    const bk = S.bookings.find(
+      (b) => b && b.learnerAvatar && String(b.learner || "").trim().toLowerCase() === lname
+    );
+    if (bk && /^(https?:\/\/|data:image\/)/i.test(String(bk.learnerAvatar))) return String(bk.learnerAvatar);
+  }
+  if (typeof PF_LIVE_ACCOUNTS !== "undefined" && Array.isArray(PF_LIVE_ACCOUNTS)) {
+    const ac = PF_LIVE_ACCOUNTS.find(
+      (a) => a && a.avatar_url && String(a.name || "").trim().toLowerCase() === lname
+    );
+    if (ac && /^(https?:\/\/|data:image\/)/i.test(String(ac.avatar_url))) return String(ac.avatar_url);
+  }
+  try {
+    const shelf = Object.assign(
+      {},
+      typeof pfProfileShelf === "function" ? pfProfileShelf() : {},
+      (typeof S !== "undefined" && S && S.profiles) || {}
+    );
+    for (const k of Object.keys(shelf)) {
+      const prof = shelf[k];
+      if (prof && String(prof.name || "").trim().toLowerCase() === lname) {
+        const u = pfAvatarUrlFromPref(prof.avatar);
+        if (u) return u;
+      }
+    }
+  } catch (e) {}
+  return "";
+}
+
+function pfMonogramColors(seed, c1, c2) {
+  if (c1 && c2) return { c1, c2 };
+  let h = 0;
+  const s = String(seed || "user");
+  for (const ch of s) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  const sw = AVATAR_COLOURS[h % AVATAR_COLOURS.length] || { c1: "#0e7357", c2: "#34d399" };
+  return { c1: c1 || sw.c1, c2: c2 || sw.c2 };
 }
 
 function tutorAvatar(t, size = 46) {
   const px = Number(size) || 46;
-  /* "Is this me?" — a live tutor's own record arrives from the database with a
-     uuid id, not the sample list's "tx-…", and `S.profile.name` can still be
-     empty at the moment the workspace paints. So it was answered "no", and the
-     tutor saw somebody else's illustrated face in the very card headed "How
-     learners see you", while their own photograph sat in the header. Four
-     honest ways to recognise the same person. */
-  const same = (a, b) => String(a || "") !== "" && String(a) === String(b);
-  const own =
-    t &&
-    typeof SESSION !== "undefined" &&
-    SESSION &&
-    SESSION.role === "tutor" &&
-    (String(t.id).indexOf("tx-") === 0 ||
-      same(t.id, SESSION.tutorId) ||
-      same(t.profileId, SESSION.id) ||
-      same(t.profile_id, SESSION.id) ||
-      same(t.name, (S.profile || {}).name) ||
-      same(t.name, SESSION.name));
-  if (own) {
-    /* the signed-in tutor sees the picture they chose for themselves */
-    const pref = (S.profile || {}).avatar;
+  const who = String((t && t.name) || "Tutor");
+  if (pfIsOwnTutor(t)) {
+    const pref = (typeof S !== "undefined" && S && S.profile && S.profile.avatar) || null;
     const chosen = pref && pref.kind && pref.kind !== "initials";
     if (chosen) {
       return `<span class="avatar" style="width:${px}px;height:${px}px;flex-basis:${px}px;overflow:hidden;border-radius:50%;display:grid">${genAvatar(
-        t.name,
+        who,
         px
       )}</span>`;
     }
@@ -237,15 +358,21 @@ function tutorAvatar(t, size = 46) {
   const round = `width:${px}px;height:${px}px;border-radius:50%;display:block;object-fit:cover`;
   const photo = tutorPhoto(t);
   if (photo) {
-    return `<span class="avatar" style="width:${px}px;height:${px}px;flex-basis:${px}px;overflow:hidden"><img src="${esc(
+    return `<span class="avatar" style="width:${px}px;height:${px}px;flex-basis:${px}px;overflow:hidden;border-radius:50%;display:grid"><img src="${esc(
       photo
-    )}" alt="${esc(t.name)}" width="${px}" height="${px}" class="av-img" style="${round}" loading="lazy" decoding="async"></span>`;
+    )}" alt="${esc(who)}" width="${px}" height="${px}" class="av-img" style="${round}" loading="lazy" decoding="async"></span>`;
   }
-  const pref = (t && t.avatar) || {};
-  const id = pref.kind === "art" ? avatarArtId(pref) : tutorFaceId(t);
-  return `<span class="avatar" style="width:${px}px;height:${px}px;flex-basis:${px}px;overflow:hidden"><img src="${avatarRoot()}assets/avatars/${id}.jpg" alt="${esc(
-    t.name
-  )}" width="${px}" height="${px}" class="av-img" style="${round}" loading="lazy" decoding="async"></span>`;
+  const cols = pfMonogramColors((t && (t.id || t.name)) || who, t && t.c1, t && t.c2);
+  const gid = "tav-" + px + "-" + String((t && t.id) || who).replace(/[^a-z0-9]/gi, "");
+  return `<span class="avatar" style="width:${px}px;height:${px}px;flex-basis:${px}px;overflow:hidden;border-radius:50%;display:grid"><svg width="${px}" height="${px}" viewBox="0 0 64 64" style="${round}" role="img" aria-label="${esc(
+    who
+  )}"><defs><linearGradient id="${esc(gid)}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${esc(
+    cols.c1
+  )}"/><stop offset="1" stop-color="${esc(cols.c2)}"/></linearGradient></defs><rect width="64" height="64" fill="url(#${esc(
+    gid
+  )})"/><circle cx="24" cy="22" r="16" fill="#fff" opacity=".14"/><text x="32" y="40" text-anchor="middle" font-family="Manrope,DM Sans,sans-serif" font-weight="800" font-size="22" fill="#fff">${esc(
+    initials(who)
+  )}</text></svg></span>`;
 }
 
 /* A face for somebody who is not the signed-in person and whose picture came
@@ -255,7 +382,9 @@ function tutorAvatar(t, size = 46) {
    showing are kept — a broken <img> with alt text is worse than a monogram. */
 function pfFaceHTML(name, url, px) {
   const size = Number(px) || 38;
-  const ok = /^(data:image\/(png|jpeg|jpg|webp);base64,|https:\/\/)/i.test(String(url || ""));
+  const ok = /^(data:image\/(png|jpeg|jpg|webp);base64,|https:\/\/|\.\.?\/assets\/avatars\/|assets\/avatars\/)/i.test(
+    String(url || "")
+  );
   if (!ok) return esc(initials(name || "?"));
   return `<img src="${esc(url)}" alt="${esc(name || "")}" width="${size}" height="${size}" class="av-img" style="width:${size}px;height:${size}px;border-radius:50%;object-fit:cover;display:block" loading="lazy" decoding="async">`;
 }
@@ -267,12 +396,13 @@ function pfFaceHTML(name, url, px) {
    actually does: the fee is paid once the tutor confirms, and that payment is
    what opens the room. */
 function pfTutorTile(t) {
-  const c1 = (t && t.c1) || "#0e7357";
-  const c2 = (t && t.c2) || "#5eead4";
-  const photo = t && /^(data:image\/|https:\/\/)/.test(t.avatarUrl || "") ? t.avatarUrl : "";
-  return `<span class="px-tile" style="background:linear-gradient(135deg,${esc(c1)},${esc(c2)})">${
-    photo ? `<img src="${esc(photo)}" alt="">` : ""
-  }<span>${esc(initials((t && t.name) || "?"))}</span></span>`;
+  const cols = pfMonogramColors((t && (t.id || t.name)) || "tutor", t && t.c1, t && t.c2);
+  const photo = tutorPhoto(t);
+  return `<span class="px-tile${photo ? " has-photo" : ""}" style="background:linear-gradient(135deg,${esc(
+    cols.c1
+  )},${esc(cols.c2)})">${photo ? `<img src="${esc(photo)}" alt="${esc((t && t.name) || "")}">` : ""}<span>${esc(
+    initials((t && t.name) || "?")
+  )}</span></span>`;
 }
 function pfTutorCardHTML(t, opts) {
   const o = opts || {};
@@ -527,6 +657,9 @@ function openAvatarPicker() {
     closeModal();
     if (typeof renderShell === "function") renderShell();
     if (typeof renderProfile === "function") renderProfile();
+    if (typeof renderTspace === "function" && document.getElementById("tspaceBox")) renderTspace();
+    if (typeof renderTutors === "function" && document.getElementById("tutorBox")) renderTutors();
+    if (typeof renderInbox === "function" && document.getElementById("inboxBox")) renderInbox();
     if (typeof pfCardRefresh === "function") pfCardRefresh();
     /* Ask 10: the picture also goes on the account, not only this device, so
        signing in on another phone shows the same face. Nothing waits on it and
@@ -534,7 +667,15 @@ function openAvatarPicker() {
        on-device copy, which is where it was before. */
     if (kept && typeof pfAvatarPush === "function") {
       try {
-        Promise.resolve(pfAvatarPush(next)).catch(() => {});
+        if (S && S.profile) S.profile._avatarSynced = false;
+        Promise.resolve(pfAvatarPush(S.profile ? S.profile.avatar : next))
+          .then((ok) => {
+            if (ok && S && S.profile) {
+              S.profile._avatarSynced = true;
+              save();
+            }
+          })
+          .catch(() => {});
       } catch (e) {}
     }
     if (kept) toast("Picture saved", "i-check");

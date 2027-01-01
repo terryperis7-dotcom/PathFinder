@@ -1294,6 +1294,54 @@ const fire = (w, el) => el && el.dispatchEvent(new w.MouseEvent("click", { bubbl
     );
   }
 
+  /* ---- v47: tutor PFP in directory card, inbox row, chat header and bubble + messaging 400 fallback ---- */
+  {
+    const PIC = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwcJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPDY0NDP/wgALCAABAAEBAREA/8QAFBABAQAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPwA=";
+    const bk = {
+      id: 4401,
+      serverId: 4401,
+      tutorId: "uuid-tut-em",
+      tutorName: "Emmanuel Mwangi",
+      tutorAvatar: PIC,
+      subject: "English",
+      slot: "Mon · 2–4 PM",
+      status: "Confirmed",
+      minutes: 30,
+      learner: "Wanjiku Muthoni",
+      mine: true,
+      ts: now - 6e4
+    };
+    const { w } = await load("student/messages.html", STUDENT, {
+      bookings: [bk],
+      msgs: {
+        4401: [
+          { from: "tutor", text: "Karibu to English!", ts: now - 3e4 },
+          { from: "sys", text: "Session completed.", ts: now - 2e4 },
+          { from: "sys", text: "Session completed.", ts: now - 1e4 }
+        ]
+      }
+    });
+    click(w, $(w, ".ms-row"));
+    await wait(120);
+    check(
+      "pfp · inbox list: tutor row renders tutor photo, not bare initials",
+      Boolean($(w, ".ms-row .ms-av img[src^='data:image/jpeg']"))
+    );
+    check(
+      "pfp · chat header: conversation header renders tutor photo, not random illustration",
+      Boolean($(w, "#msConvo .ms-head .ms-av img[src^='data:image/jpeg']"))
+    );
+    check(
+      "pfp · chat bubble: tutor message carries tutor photo beside bubble",
+      Boolean($(w, "#chatMsgs .msg.has-face .msg-face img[src^='data:image/jpeg']"))
+    );
+    check(
+      "chat · stream: consecutive identical system pills are collapsed",
+      $$(w, "#chatMsgs .msg.sys").length === 1,
+      String($$(w, "#chatMsgs .msg.sys").length)
+    );
+  }
+
   for (const r of results) {
     if (r.ok) console.log("  ok   " + r.name);
     else {

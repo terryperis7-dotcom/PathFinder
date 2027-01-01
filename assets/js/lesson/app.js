@@ -622,6 +622,7 @@ async function lessonJoin() {
     } catch (e) {}
 
     try {
+      if (Array.isArray(state.agenda) && state.agenda.length) agendaSet(state.agenda);
       uiChatLoad(state.chat || []);
       uiNotesSet(state.notes || "");
       const mine = (state.hands || []).find((h) => String(h.person_id) === String(LSN.brief.my_id));
@@ -851,6 +852,11 @@ function lessonRoomHandlers() {
     stroke: (p) => boardUpsert(p.s, true),
     undraw: (p) => boardUndraw(p.ids),
     agenda: (p) => uiAgendaTick(Number(p.i), Boolean(p.done)),
+    /* the tutor edited the list: the room and the lobby follow */
+    agenda_set: (p) => {
+      agendaApplyRemote(p.items || []);
+      toast("Your tutor updated the agenda");
+    },
     clear: () => {
       if (LSN.role === "tutor") return;
       boardClear(false);
@@ -1035,6 +1041,34 @@ function lessonWireLobbyControls() {
     btn.dataset.wired = "1";
     btn.addEventListener("click", () => lessonSetView(btn.dataset.view));
   });
+  lessonWireAgenda();
+}
+
+/* ---------- the agenda editor ----------
+   Two ways in (the lobby row and the room's Agenda column), one sheet, one save.
+   Wired once; the buttons stay hidden for everyone but the tutor. */
+function lessonWireAgenda() {
+  const wire = (sel, fn) => {
+    const el = document.getElementById(sel);
+    if (!el || el.dataset.wired === "1") return;
+    el.dataset.wired = "1";
+    el.addEventListener("click", fn);
+  };
+  wire("agendaEditBtn", () => agendaOpenEditor());
+  wire("liveAgendaEdit", () => agendaOpenEditor());
+  wire("agendaSave", () => agendaPickedSaved());
+  wire("agendaClose", () => agendaCloseEditor());
+  wire("agendaCancel", () => agendaCloseEditor());
+  const modal = document.getElementById("agendaModal");
+  if (modal && modal.dataset.wired !== "1") {
+    modal.dataset.wired = "1";
+    modal.addEventListener("click", (ev) => {
+      if (ev.target === modal) agendaCloseEditor();
+    });
+    document.addEventListener("keydown", (ev) => {
+      if (ev.key === "Escape" && !modal.hidden) agendaCloseEditor();
+    });
+  }
 }
 
 /* ---------- group lessons ----------

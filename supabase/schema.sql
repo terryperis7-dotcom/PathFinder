@@ -536,6 +536,7 @@ grant select on public.tutor_directory to authenticated;
 -- from the browser, because a row carries two ids and `profiles` is private, so
 -- neither side could put a name on the other. These two views carry the names
 -- and are filtered to the participants (and an admin) inside the view itself.
+drop view if exists public.session_board;
 create or replace view public.session_board
 with (security_invoker = false) as
 select
@@ -549,7 +550,13 @@ select
   tp.name                            as tutor_name,
   lp.avatar_url                      as learner_avatar,
   tp.avatar_url                      as tutor_avatar,
-  b.rate_kes
+  b.rate_kes,
+  b.refund_reason,
+  b.refund_asked_at,
+  b.refund_due_at,
+  b.refund_decision,
+  b.refund_note,
+  b.refunded_at
 from public.bookings b
 join public.profiles lp       on lp.id = b.learner_id
 join public.tutor_profiles t  on t.id  = b.tutor_id
@@ -1533,6 +1540,18 @@ create table if not exists public.lesson_notes (
   updated_at  timestamptz not null default now()
 );
 
+/* What the tutor means to get through. It belongs to the lesson, it is set
+   before the call starts, and only the tutor may write it (the function below
+   is the door; the table itself is read-only to everyone). */
+create table if not exists public.lesson_agendas (
+  booking_id  bigint primary key references public.bookings on delete cascade,
+  items       jsonb not null default '[]'::jsonb,
+  updated_by  uuid references public.profiles on delete set null,
+  updated_at  timestamptz not null default now(),
+  constraint lesson_agendas_is_list check (jsonb_typeof(items) = 'array'),
+  constraint lesson_agendas_size check (jsonb_array_length(items) <= 8)
+);
+
 create table if not exists public.lesson_boards (
   booking_id  bigint primary key references public.bookings on delete cascade,
   strokes     jsonb not null default '[]'::jsonb,
@@ -1648,6 +1667,7 @@ begin
     'people_total', 2,
     'fee_label',    'KSh ' || to_char(fee, 'FM999,999'),
     'paid',         b.paid_at is not null,
+    'agenda',       coalesce((select items from public.lesson_agendas where booking_id = p_booking), '[]'::jsonb),
     'settlement',   case when st.booking_id is null then null
                     else jsonb_build_object(
                       'amount_kes', st.amount_kes,
@@ -1683,6 +1703,7 @@ begin
                where booking_id = p_booking
                order by created_at desc limit 200) m), '[]'::jsonb),
     'notes', coalesce((select body from public.lesson_notes where booking_id = p_booking), ''),
+    'agenda', coalesce((select items from public.lesson_agendas where booking_id = p_booking), '[]'::jsonb),
     'strokes', coalesce((select strokes from public.lesson_boards where booking_id = p_booking), '[]'::jsonb),
     'hands', coalesce((
       select jsonb_agg(jsonb_build_object('person_id', h.person_id, 'raised', h.raised))
@@ -1798,6 +1819,44 @@ begin
   return jsonb_build_object('person_id', me, 'raised', coalesce(p_raised, true));
 end $$;
 
+-- The agenda: one row per lesson, written by the tutor and by nobody else.
+-- Lines are trimmed, emptied ones dropped, capped at eight of 120 characters, so
+-- the lobby and the board column can print it without measuring anything first.
+create or replace function public.lesson_agenda_save(p_booking bigint, p_items jsonb) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare
+  me      uuid := auth.uid();
+  r       text;
+  clean   jsonb;
+  out_row jsonb;
+begin
+  if me is null then raise exception 'Sign in first' using errcode = '42501'; end if;
+  r := public.lesson_role(p_booking);
+  if r is null then raise exception 'That lesson is not yours' using errcode = '42501'; end if;
+  if r <> 'tutor' then
+    raise exception 'Only the tutor sets the agenda' using errcode = '42501';
+  end if;
+  if p_items is null or jsonb_typeof(p_items) <> 'array' then
+    raise exception 'The agenda must be a list of lines';
+  end if;
+  if jsonb_array_length(p_items) > 8 then
+    raise exception 'An agenda has at most eight lines';
+  end if;
+
+  select coalesce(jsonb_agg(left(btrim(t.x), 120) order by t.i), '[]'::jsonb)
+    into clean
+    from jsonb_array_elements_text(p_items) with ordinality as t(x, i)
+   where btrim(t.x) <> '';
+
+  insert into public.lesson_agendas (booking_id, items, updated_by, updated_at)
+  values (p_booking, clean, me, now())
+  on conflict (booking_id) do update
+    set items = excluded.items, updated_by = excluded.updated_by, updated_at = now()
+  returning jsonb_build_object('items', items, 'updated_at', updated_at) into out_row;
+
+  return out_row;
+end $$;
+
 -- Saving the board. Bounded, so one lesson cannot fill the database with a
 -- scribble, and validated, so the canvas cannot be handed something it will
 -- choke on when it repaints.
@@ -1856,6 +1915,7 @@ end $$;
 -- functions above are the only door, and they are granted to signed-in users.
 alter table public.lesson_messages enable row level security;
 alter table public.lesson_notes    enable row level security;
+alter table public.lesson_agendas  enable row level security;
 alter table public.lesson_boards   enable row level security;
 alter table public.lesson_hands    enable row level security;
 
@@ -1865,6 +1925,10 @@ create policy "lesson messages read" on public.lesson_messages for select
 
 drop policy if exists "lesson notes read" on public.lesson_notes;
 create policy "lesson notes read" on public.lesson_notes for select
+  using (public.lesson_role(booking_id) is not null);
+
+drop policy if exists "lesson agenda read" on public.lesson_agendas;
+create policy "lesson agenda read" on public.lesson_agendas for select
   using (public.lesson_role(booking_id) is not null);
 
 drop policy if exists "lesson board read" on public.lesson_boards;
@@ -1877,16 +1941,18 @@ create policy "lesson hands read" on public.lesson_hands for select
 
 revoke insert, update, delete on public.lesson_messages from anon, authenticated;
 revoke insert, update, delete on public.lesson_notes    from anon, authenticated;
+revoke insert, update, delete on public.lesson_agendas  from anon, authenticated;
 revoke insert, update, delete on public.lesson_boards   from anon, authenticated;
 revoke insert, update, delete on public.lesson_hands    from anon, authenticated;
 
-grant select on public.lesson_messages, public.lesson_notes, public.lesson_boards, public.lesson_hands to authenticated;
+grant select on public.lesson_messages, public.lesson_notes, public.lesson_boards, public.lesson_hands, public.lesson_agendas to authenticated;
 
 grant execute on function public.lesson_role(bigint)         to authenticated;
 grant execute on function public.lesson_brief(bigint)        to authenticated;
 grant execute on function public.lesson_state(bigint)        to authenticated;
 grant execute on function public.lesson_chat(bigint, text)   to authenticated;
 grant execute on function public.lesson_notes_save(bigint, text) to authenticated;
+grant execute on function public.lesson_agenda_save(bigint, jsonb) to authenticated;
 grant execute on function public.lesson_hand(bigint, boolean) to authenticated;
 grant execute on function public.lesson_board_save(bigint, jsonb) to authenticated;
 grant execute on function public.lesson_board_clear(bigint)  to authenticated;

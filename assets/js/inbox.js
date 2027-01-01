@@ -78,12 +78,21 @@ function myThreads() {
      id of a real tutor row, so looking them up there found nothing and every
      live booking was dropped on the floor — which is why a tutor with sessions
      was told "No conversations yet", and why there was nothing to send into. */
-  const tutorFor = (b) =>
-    (typeof findTutor === "function" ? findTutor(b.tutorId) : null) ||
-    (PF_TUTORS || []).find((x) => String(x.id) === String(b.tutorId)) ||
-    (b.tutorName ? { id: b.tutorId, name: b.tutorName, subjects: [b.subject] } : null) ||
+  const tutorFor = (b) => {
+    const found =
+      (typeof findTutor === "function" ? findTutor(b.tutorId) : null) ||
+      (PF_TUTORS || []).find((x) => String(x.id) === String(b.tutorId));
+    if (found) {
+      return b.tutorAvatar && !found.avatarUrl ? Object.assign({}, found, { avatarUrl: b.tutorAvatar }) : found;
+    }
+    if (b.tutorName) {
+      return { id: b.tutorId, name: b.tutorName, subjects: [b.subject], avatarUrl: b.tutorAvatar || "" };
+    }
     /* the tutor looking at their own inbox always has a record: themselves */
-    (role === "tutor" ? { id: b.tutorId, name: b.tutorName || meName(), subjects: [b.subject] } : null);
+    return role === "tutor"
+      ? { id: b.tutorId, name: b.tutorName || meName(), subjects: [b.subject], avatarUrl: b.tutorAvatar || "" }
+      : null;
+  };
 
   myBookings().forEach((b) => {
     const t = tutorFor(b);
@@ -91,7 +100,11 @@ function myThreads() {
     const name = role === "tutor" ? b.learner || "Learner" : t.name;
     const key = role === "tutor" ? "n-" + personKeyOf(name) : "t-" + t.id;
     if (!byPerson.has(key)) byPerson.set(key, { key, name, tutorId: t.id, tutor: t, bookings: [] });
-    byPerson.get(key).bookings.push(b);
+    const entry = byPerson.get(key);
+    if (b.tutorAvatar && entry.tutor && !entry.tutor.avatarUrl) {
+      entry.tutor = Object.assign({}, entry.tutor, { avatarUrl: b.tutorAvatar });
+    }
+    entry.bookings.push(b);
   });
 
   byPerson.forEach((entry) => {
@@ -102,7 +115,11 @@ function myThreads() {
     });
     msgs.sort((x, y) => (x.ts || 0) - (y.ts || 0));
     const current = pfCurrentBooking(bookings);
-    const mine = role === "tutor" ? "me" : "tutor";
+    const isUnreadFromOther = (m) =>
+      m &&
+      m.from !== "sys" &&
+      !m.read &&
+      (role === "tutor" ? m.from === "me" || m.from === "learner" : m.from === "tutor");
     rows.push({
       id: "p" + entry.key,
       kind: "person",
@@ -118,7 +135,7 @@ function myThreads() {
       phase: current ? pfPhase(current) : "",
       status: current ? pfPhase(current) : "",
       msgs,
-      unread: msgs.filter((m) => m.from === mine && !m.read && m.from !== "sys").length,
+      unread: msgs.filter(isUnreadFromOther).length,
       ts: msgs.length ? msgs[msgs.length - 1].ts : (current && current.ts) || 0
     });
   });
@@ -327,6 +344,25 @@ function msWhen(ts) {
    case file does: a face, a name, the last thing that was said, when, and a
    count if it is waiting for you. The session this thread is about is on the
    header of the conversation, where it belongs, not stapled to every row. */
+function msRowAvatarHTML(t) {
+  if (t.kind === "team") return `<span class="ms-av ms-av-team">${ic("i-shield", "sm")}</span>`;
+  if (meRole() === "tutor") {
+    const lPhoto =
+      typeof pfLearnerPhotoOf === "function"
+        ? pfLearnerPhotoOf(t.name, t.current)
+        : (t.current && t.current.learnerAvatar) || "";
+    if (lPhoto && typeof pfFaceHTML === "function") {
+      return `<span class="ms-av has-img">${pfFaceHTML(t.name, lPhoto, 48)}</span>`;
+    }
+    return `<span class="ms-av">${esc(initials(t.name))}</span>`;
+  }
+  const tut = t.tutor || { id: t.tutorId, name: t.name };
+  if (typeof tutorAvatar === "function") {
+    return `<span class="ms-av has-img">${tutorAvatar(tut, 48)}</span>`;
+  }
+  return `<span class="ms-av">${esc(initials(t.name))}</span>`;
+}
+
 function msRowHTML(t) {
   const last = lastOf(t);
   const label = t.kind === "team" ? "the PathFinder team" : t.name;
@@ -334,9 +370,7 @@ function msRowHTML(t) {
   return `<article class="ms-row${n ? " unread" : ""}${PF_MS_OPEN === t.id ? " sel" : ""}" data-thread-open="${esc(
     t.id
   )}" role="button" tabindex="0" aria-label="Open the conversation with ${esc(label)}${n ? ", " + n + " unread" : ""}">
-      <span class="ms-av${t.kind === "team" ? " ms-av-team" : ""}">${
-        t.kind === "team" ? ic("i-shield", "sm") : esc(initials(t.name))
-      }</span>
+      ${msRowAvatarHTML(t)}
       <span class="ms-row-mid">
         <span class="ms-row-top"><b>${esc(t.name)}</b><time class="ms-when">${esc(msWhen(last.ts))}</time></span>
         <span class="ms-row-bottom">
@@ -392,12 +426,101 @@ function inboxHTML() {
       <section class="ms-convo" id="msConvo" aria-label="Conversation">${msConvoHTML()}</section>
     </div>`;
 }
+function msRefreshRows() {
+  const sub = $(".ms-list-sub");
+  if (sub) sub.textContent = msListSub();
+  const rowsEl = $("#msRows");
+  if (!rowsEl) return;
+  const rows = myThreads();
+  rowsEl.innerHTML = rows.length
+    ? rows.map(msRowHTML).join("")
+    : `<p class="ms-hint"><span>${ic("i-chat", "sm")}</span> No conversations yet.</p>`;
+  const search = $("#msSearch");
+  const q = search ? search.value.trim().toLowerCase() : "";
+  $$(".ms-row", rowsEl).forEach((r) => {
+    r.classList.toggle("sel", Boolean(PF_MS_OPEN) && r.dataset.threadOpen === PF_MS_OPEN);
+    r.hidden = !!q && !r.textContent.toLowerCase().includes(q);
+  });
+}
+
+let PF_MS_PRELOADED = false;
+async function msPreloadLive() {
+  if (PF_MS_PRELOADED) return;
+  if (typeof sb === "undefined" || !sb.live || !sb.live() || !SESSION || SESSION.demo) return;
+  PF_MS_PRELOADED = true;
+  try {
+    if (
+      meRole() !== "tutor" &&
+      typeof tutorDirectoryLoad === "function" &&
+      typeof PF_LIVE_TUTORS !== "undefined" &&
+      !PF_LIVE_TUTORS.loadedAt &&
+      !PF_LIVE_TUTORS.loading
+    ) {
+      PF_LIVE_TUTORS.loading = true;
+      tutorDirectoryLoad()
+        .catch(() => {})
+        .then(() => {
+          PF_LIVE_TUTORS.loading = false;
+          msRefreshRows();
+          if (typeof pfChatRefreshHead === "function") pfChatRefreshHead();
+        });
+    }
+    if (typeof pfLiveRefresh === "function") await pfLiveRefresh();
+    if (typeof sessionMessagesLoad === "function") {
+      const threads = myThreads().filter((t) => t.kind === "person" && t.current);
+      let any = false;
+      for (const th of threads.slice(0, 12)) {
+        const bid = th.current.serverId || th.current.id;
+        if (!bid || th.current.localPending) continue;
+        const rows = await sessionMessagesLoad(bid).catch(() => []);
+        if (!rows.length) continue;
+        S.msgs = S.msgs || {};
+        const list = (S.msgs[th.current.id] = S.msgs[th.current.id] || []);
+        rows.forEach((r) => {
+          if (list.some((m) => m.sid === r.id)) return;
+          const from = r.from_learner ? "me" : "tutor";
+          const ts = Date.parse(r.created_at) || Date.now();
+          const twin = list.find((m) => !m.sid && m.text === r.body && Math.abs((m.ts || 0) - ts) < 12e4);
+          if (twin) {
+            twin.sid = r.id;
+            return;
+          }
+          const mine = meRole() === "tutor" ? !r.from_learner : !!r.from_learner;
+          list.push({
+            sid: r.id,
+            from,
+            text: r.body,
+            ts,
+            read: mine || PF_MS_OPEN === th.id,
+            avatar: r.sender_avatar || ""
+          });
+          any = true;
+        });
+        list.sort((a, b) => (a.ts || 0) - (b.ts || 0));
+      }
+      if (any) {
+        save();
+        msRefreshRows();
+        if (typeof pfChatPaint === "function" && $("#chatMsgs")) pfChatPaint();
+        if (typeof renderShell === "function") renderShell();
+      }
+    }
+  } catch (e) {}
+}
+
 function renderInbox() {
   const box = $("#inboxBox");
   if (!box) return;
+  /* Do not destroy an open conversation (or wipe what the user is typing in
+     #chatText) when background session refresh repaints the inbox! */
+  if ($("#msWrap", box) && PF_MS_OPEN && $("#msConvo #chatMsgs", box)) {
+    msRefreshRows();
+    return;
+  }
   box.innerHTML = inboxHTML();
   wireInbox(box);
   msDeepLink();
+  msPreloadLive();
   reveal();
 }
 /* one delegated handler, so repainting rows never leaves a dead button */
@@ -477,15 +600,16 @@ function openMyThread(th) {
     const side = meRole() === "tutor" ? "tutor" : "learner";
     const b = th.current || th.bookings[th.bookings.length - 1];
     if (!b) return;
+    const isOther = (m) => (side === "tutor" ? m.from === "me" || m.from === "learner" : m.from === "tutor");
     /* the thread is the person, so opening it reads everything they ever sent —
        not only the rows that happen to belong to the session on the table */
     (th.bookings || []).forEach((bk) => {
       ((S.msgs && S.msgs[bk.id]) || []).forEach((m) => {
-        if (m.from === (side === "tutor" ? "me" : "tutor")) m.read = true;
+        if (isOther(m)) m.read = true;
       });
     });
     th.msgs.forEach((m) => {
-      if (m.from === (side === "tutor" ? "me" : "tutor")) m.read = true;
+      if (isOther(m)) m.read = true;
     });
     save();
     return openChat(b.id, side, host);
@@ -519,13 +643,21 @@ function msDeepLink() {
    want: the conversation, a new slot, a rating, a report. */
 function sessCardHTML(b) {
   const role = meRole();
-  const t = (PF_TUTORS || []).find((x) => x.id === b.tutorId) || { name: b.tutor || "Tutor", rate: 450 };
+  const foundTut =
+    (typeof findTutor === "function" ? findTutor(b.tutorId) : null) ||
+    (PF_TUTORS || []).find((x) => String(x.id) === String(b.tutorId));
+  const t = foundTut
+    ? b.tutorAvatar && !foundTut.avatarUrl
+      ? Object.assign({}, foundTut, { avatarUrl: b.tutorAvatar })
+      : foundTut
+    : { id: b.tutorId, name: b.tutorName || b.tutor || "Tutor", rate: b.rateKes || 450, avatarUrl: b.tutorAvatar || "" };
   const phase = pfPhase(b);
   const tone = pfPhaseTone(phase);
   const other = role === "tutor" ? b.learner || "Learner" : t.name;
   const msgs = (S.msgs && S.msgs[b.id]) || [];
   const unread = msgs.filter(
-    (m) => (role === "tutor" ? m.from === "me" : m.from === "tutor") && !m.read && m.from !== "sys"
+    (m) =>
+      (role === "tutor" ? m.from === "me" || m.from === "learner" : m.from === "tutor") && !m.read && m.from !== "sys"
   ).length;
   const review = (S.reviews || []).find((r) => r.bookingId === b.id);
   const st = pfSessState(b);

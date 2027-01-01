@@ -380,13 +380,14 @@ function adCoverage() {
 function adTodayBar() {
   const live = sb.enabled();
   const d = new Date();
-  const when = d.toLocaleDateString("en-KE", { weekday: "long", day: "numeric", month: "long" });
-  return `<div class="ac-today">
+  const when = d.toLocaleDateString("en-KE", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+  return `<div class="ac-today ov-today">
     <div class="ac-today-l"><span class="eyebrow">${esc(when)}</span>
       <b>Signed in as ${esc((SESSION && SESSION.name) || "an admin")}</b></div>
     <div class="ac-today-r">
       <span class="chip ${live ? "green" : "amber"}">${live ? "Supabase connected" : "Local demo"}</span>
       <span class="chip">${ic("i-shield", "sm")} Admin only</span>
+      <a class="btn btn-dark btn-sm" href="${adHref("admin-payments")}">${ic("i-coins", "sm")} Payouts &amp; refunds</a>
     </div>
   </div>`;
 }
@@ -394,99 +395,308 @@ function adDash() {
   const open = adOpenReports().length,
     pend = adPending().length,
     susp = adSuspendedIds().length;
-  const live = sb.enabled();
   const app = S.tutorApp && !S.tutorApp.reviewed ? 1 : 0;
   const thin = adUnverified().length;
   const requestsTotal = adBookings().length;
-  const refunds = typeof pfRefundRows === "function" ? pfRefundRows() : [];
+  const disputes = typeof adDisputeRows === "function" ? adDisputeRows() : [];
+  const refundDue = typeof adRefundRows === "function" ? adRefundRows() : [];
+  const refundSent = typeof adRefundSentRows === "function" ? adRefundSentRows() : [];
   const docs = PF_TUTORS.reduce((n, t) => n + (typeof docsAwaiting === "function" ? docsAwaiting(t.id) : 0), 0);
-  /* money, from the session rows that carry a settled fee */
-  const paidRows = adBookings().filter((b) => pfIs(b, ["Paid", "Completed", "Refunded"]));
-  const collected = paidRows.reduce((sum, b) => sum + (Number(b.fee) || 0), 0);
-  const owed = adBookings()
-    .filter((b) => pfIs(b, ["Ended"]))
-    .reduce((sum, b) => sum + (Number(b.fee) || 0), 0);
+
+  /* Exact reconciled cashflow: money in from M-Pesa, money owed back to learners,
+     money owed out to tutors, and net commission + fees kept by PathFinder. */
+  const payAll = typeof adPayRows === "function" ? adPayRows() : [];
+  const settledPays = payAll.filter((r) => r.status === "success");
+  const bookingCollected = adBookings()
+    .filter((b) => pfIs(b, ["Paid", "Completed", "Refunded"]))
+    .reduce((sum, b) => sum + (Number(b.feeDue) || Number(b.fee) || (typeof pfSessFee === "function" ? pfSessFee(b) : 0)), 0);
+  const collected = settledPays.length ? settledPays.reduce((s, r) => s + r.amount, 0) : bookingCollected;
+
+  const sheetRows = sb.live() && window.__adSheet ? adSheetTutors(window.__adSheet).filter((r) => r.due > 0) : [];
+  const localPayouts = typeof adPayouts === "function" ? adPayouts() : [];
+  const tutorRows = sheetRows.length
+    ? sheetRows.map((r) => ({
+        tutor: r.name,
+        tutorId: r.tutorId,
+        lessonsCount: r.sessions,
+        minutes: r.minutes,
+        gross: r.gross,
+        commission: r.commission,
+        send: r.due,
+        isSheet: true
+      }))
+    : localPayouts.map((g) => ({
+        tutor: g.tutor,
+        tutorObj: g.tutorObj || null,
+        contact: g.contact || "",
+        lessonsCount: g.ids.length,
+        minutes: g.minutes || 0,
+        gross: g.gross,
+        commission: g.commission,
+        send: g.send,
+        isSheet: false
+      }));
+  const tutorOwedTotal = tutorRows.reduce((s, r) => s + r.send, 0);
+  const refundDueTotal = refundDue.reduce((s, r) => s + r.send, 0);
+  const disputeHoldTotal = disputes.reduce((s, d) => s + d.paid, 0);
   const cutPc = pfCommissionPct();
-  const cut = Math.round((collected * cutPc) / 100);
+  const refundFeePc = typeof pfRefundFeePct === "function" ? pfRefundFeePct() : 15;
+  const keptFees = refundDue.reduce((s, r) => s + r.fee, 0) + refundSent.reduce((s, r) => s + r.fee, 0);
+  const commissionKept = tutorRows.length
+    ? tutorRows.reduce((s, r) => s + r.commission, 0) +
+      (Array.isArray(S.payouts) ? S.payouts.reduce((s, p) => s + (Number(p.commission) || 0), 0) : 0)
+    : Math.round((Math.max(0, collected - refundDueTotal - disputeHoldTotal) * cutPc) / 100);
+  const netPlatform = commissionKept + keptFees;
+
+  const acctCount = adIsLive() && Array.isArray(ACCOUNTS) && ACCOUNTS.length ? ACCOUNTS.length : SESSION ? 1 : 0;
+  const stuCount = Array.isArray(ACCOUNTS) ? ACCOUNTS.filter((a) => a.role === "student").length : 0;
+  const tutCount = Array.isArray(ACCOUNTS) ? ACCOUNTS.filter((a) => a.role === "tutor").length : 0;
+  const acctSub =
+    adIsLive() && ACCOUNTS.length
+      ? `${stuCount} learners · ${tutCount} tutors`
+      : SESSION
+        ? esc(SESSION.name)
+        : "No session";
+
   const act = adActivity();
+  const waitingTotal = pend + open + disputes.length + refundDue.length;
   const queueRow = (icon, tone, label, count, href, todo) =>
     `<div class="ac-li"><span class="ac-dot ${count ? tone : "green"}">${ic(count ? icon : "i-check")}</span>
       <div class="ac-mid"><b>${esc(label)}</b><span>${esc(todo)}</span></div>
       <a class="btn ${count ? "btn-dark" : "btn-ghost"} btn-sm" href="${href}">${count ? "Open" : "View"}</a></div>`;
 
-  return `${adSection("dash")}
+  const refundQuickRows = [
+    ...disputes.slice(0, 4).map(
+      (d) => `<div class="ov-person-row is-warn">
+        <div class="ov-person-av">${
+          d.learnerAvatar && typeof pfFaceHTML === "function"
+            ? pfFaceHTML(d.learner, d.learnerAvatar, 36)
+            : esc(initials(d.learner))
+        }</div>
+        <div class="ov-person-mid">
+          <b>${esc(d.learner)} <span class="chip ${d.late ? "red" : "amber"}" style="font-size:9.5px">${
+            d.late ? "Overdue" : d.hoursLeft + "h left"
+          }</span></b>
+          <span>${esc(d.subject)} · Tutor: ${esc(d.tutor)}${d.masked ? " · " + esc(d.masked) : ""}</span>
+          <small>Paid ${adPayMoney(d.paid)} · Pro-rata refund: <b>${adPayMoney(d.quoteTutor.net)}</b>–<b>${adPayMoney(
+            d.paid
+          )}</b></small>
+        </div>
+        <div class="ov-person-act">
+          <b class="ov-amt warn">${adPayMoney(d.paid)}</b>
+          <button class="btn btn-dark btn-sm" type="button" data-adact="refund-decide:${esc(String(d.id))}">Decide</button>
+        </div>
+      </div>`
+    ),
+    ...refundDue.slice(0, 5).map(
+      (r) => `<div class="ov-person-row">
+        <div class="ov-person-av">${
+          r.learnerAvatar && typeof pfFaceHTML === "function"
+            ? pfFaceHTML(r.learner, r.learnerAvatar, 36)
+            : esc(initials(r.learner))
+        }</div>
+        <div class="ov-person-mid">
+          <b>${esc(r.learner)} <span class="chip rose" style="font-size:9.5px">Send refund</span></b>
+          <span>${esc(r.subject)} · ${esc(r.byLabel)}${r.masked ? " · " + esc(r.masked) : ""}</span>
+          <small>Paid ${adPayMoney(r.gross)}${r.earned ? " · Tutor earned " + adPayMoney(r.earned) : ""}${
+            r.fee ? " · Kept " + adPayMoney(r.fee) : ""
+          }${r.receipt ? " · Ref " + esc(r.receipt) : ""}</small>
+        </div>
+        <div class="ov-person-act">
+          <b class="ov-amt rose">${adPayMoney(r.send)}</b>
+          <button class="btn btn-dark btn-sm" type="button" data-adact="refund-sent:${esc(String(r.id))}">Record</button>
+        </div>
+      </div>`
+    )
+  ].join("");
+
+  const tutorQuickRows = tutorRows
+    .slice(0, 6)
+    .map((g) => {
+      const enc = esc(encodeURIComponent(g.tutor));
+      const av =
+        g.tutorObj && typeof tutorAvatar === "function"
+          ? tutorAvatar(g.tutorObj, 36)
+          : `<span class="avatar" style="width:36px;height:36px;font-size:12px">${esc(initials(g.tutor))}</span>`;
+      return `<div class="ov-person-row">
+        <div class="ov-person-av has-img">${av}</div>
+        <div class="ov-person-mid">
+          <b>${esc(g.tutor)}</b>
+          <span>${g.lessonsCount} session${g.lessonsCount === 1 ? "" : "s"}${
+            g.minutes ? " · " + g.minutes + " min" : ""
+          }${g.contact ? " · " + esc(g.contact) : ""}</span>
+          <small>Collected ${adPayMoney(g.gross)} − ${cutPc}% (${adPayMoney(g.commission)})</small>
+        </div>
+        <div class="ov-person-act">
+          <b class="ov-amt good">${adPayMoney(g.send)}</b>
+          ${
+            g.isSheet
+              ? `<button class="btn btn-dark btn-sm" type="button" data-adact="sheet-pay:${esc(String(g.tutorId))}">Pay</button>`
+              : `<div style="display:flex;gap:4px"><button class="btn btn-ghost btn-sm" type="button" data-adact="payout-statement:${enc}">Details</button><button class="btn btn-dark btn-sm" type="button" data-adact="payout-tutor:${enc}">Pay</button></div>`
+          }
+        </div>
+      </div>`;
+    })
+    .join("");
+
+  return `<div class="ov-dash">
+  ${adSection("dash")}
   ${adTodayBar()}
-  <div class="ac-kpis">
-    ${adKpi(SESSION ? 1 : 0, "Signed-in accounts", SESSION ? esc(SESSION.name) : "No session", SESSION ? "" : "warn")}
+
+  <div class="ac-kpis ov-kpis">
+    ${adKpi(acctCount, "Signed-in accounts", acctSub, SESSION ? "" : "warn")}
     ${adKpi(requestsTotal, "Learner requests", pend ? pend + " awaiting a decision" : "Queue clear", pend ? "warn" : "good")}
     ${adKpi(open, "Open reports", open ? "Safety queue" : "Nothing to review", open ? "warn" : "good")}
     ${adKpi(susp, "Blocks", susp ? "Tutors hidden from learners" : "No tutor blocked", susp ? "warn" : "good")}
   </div>
 
-  <div class="ac-grid two">
+  <section class="ac-panel ov-ledger-card" aria-label="Payouts and refunds">
+    <div class="ov-ledger-head">
+      <div>
+        <span class="ov-eyebrow">Settlement &amp; reconciliation</span>
+        <h2>Who to refund &amp; who to pay</h2>
+        <p>Every shilling collected from learners is tracked to either a tutor payout, a learner refund, or platform commission.</p>
+      </div>
+      <div class="ov-ledger-head-acts">
+        <a class="btn btn-ghost btn-sm" href="${adHref("admin-sessions")}">${ic("i-clock", "sm")} Sessions diary</a>
+        <a class="btn btn-lime btn-sm" href="${adHref("admin-payments")}">${ic("i-coins", "sm")} Full payments ledger</a>
+      </div>
+    </div>
+
+    <div class="ov-cash-grid">
+      <div class="ov-cash-tile is-in">
+        <span>M-Pesa collected</span>
+        <b>${adPayMoney(collected)}</b>
+        <small>${settledPays.length ? settledPays.length + " settled payment" + (settledPays.length === 1 ? "" : "s") : "From settled sessions"}</small>
+      </div>
+      <div class="ov-cash-tile ${refundDueTotal + disputeHoldTotal > 0 ? "is-refund" : ""}">
+        <span>Refunds to learners</span>
+        <b>${adPayMoney(refundDueTotal)}</b>
+        <small>${
+          refundDue.length || disputes.length
+            ? refundDue.length + " ready to send" + (disputes.length ? " · " + disputes.length + " dispute" + (disputes.length === 1 ? "" : "s") + " (" + adPayMoney(disputeHoldTotal) + " held)" : "")
+            : "0 learners waiting on a refund"
+        }</small>
+      </div>
+      <div class="ov-cash-tile ${tutorOwedTotal > 0 ? "is-pay" : ""}">
+        <span>Owed to tutors</span>
+        <b>${adPayMoney(tutorOwedTotal)}</b>
+        <small>${
+          tutorRows.length
+            ? tutorRows.length + " tutor" + (tutorRows.length === 1 ? "" : "s") + " · run " + adPayDay(adPayRun(Date.now()))
+            : "All settled lessons paid out"
+        }</small>
+      </div>
+      <div class="ov-cash-tile">
+        <span>Platform commission &amp; fees</span>
+        <b>${adPayMoney(netPlatform)}</b>
+        <small>${cutPc}% commission · ${refundFeePc}% cancel fee</small>
+      </div>
+    </div>
+
+    <div class="ov-split">
+      <div class="ov-col">
+        <div class="ov-col-head">
+          <div>
+            <h3>${ic("i-refresh", "sm")} Learners to refund</h3>
+            <span>Disputes within 72h &amp; cancelled paid sessions</span>
+          </div>
+          <span class="chip ${disputes.length + refundDue.length ? "amber" : "green"}">${
+            disputes.length + refundDue.length ? disputes.length + refundDue.length + " pending" : "0 due"
+          }</span>
+        </div>
+        ${
+          refundQuickRows
+            ? `<div class="ov-person-list">${refundQuickRows}</div>`
+            : `<div class="ov-clear">${ic("i-check", "sm")} <span>No learner needs a refund right now. Cancelled or disputed paid lessons appear here with the exact KES to send back.</span></div>`
+        }
+      </div>
+
+      <div class="ov-col">
+        <div class="ov-col-head">
+          <div>
+            <h3>${ic("i-coins", "sm")} Tutors to pay</h3>
+            <span>Net payout after ${cutPc}% commission (excludes refunds)</span>
+          </div>
+          <span class="chip ${tutorRows.length ? "green" : ""}">${
+            tutorRows.length ? tutorRows.length + " to pay" : "0 due"
+          }</span>
+        </div>
+        ${
+          tutorQuickRows
+            ? `<div class="ov-person-list">${tutorQuickRows}</div>`
+            : `<div class="ov-clear">${ic("i-check", "sm")} <span>No tutor payouts pending. Once a learner pays for a lesson, the tutor's net share appears here automatically.</span></div>`
+        }
+      </div>
+    </div>
+  </section>
+
+  <div class="ac-grid two" style="margin-top:14px">
     <div class="ac-panel">
-      <div class="ac-sec" style="margin:0 0 6px"><div><h2 style="font-size:15px">What needs a decision</h2>
-        <p>Counted from this browser, in the order they cost somebody time or money.</p></div>
-        <span class="chip ${pend + open + refunds.length ? "amber" : "green"}" style="font-size:10px">${pend + open + refunds.length ? pend + open + refunds.length + " waiting" : "All clear"}</span></div>
+      <div class="ac-sec" style="margin:0 0 8px"><div><h2 style="font-size:16px">What needs a decision</h2>
+        <p>Ordered by urgency — refunds &amp; safety first, then requests and verification.</p></div>
+        <span class="chip ${waitingTotal ? "amber" : "green"}" style="font-size:10px">${waitingTotal ? waitingTotal + " waiting" : "All clear"}</span></div>
       <div class="ac-list">
-        ${queueRow("i-coins", "rose", "Refund decisions", refunds.length, adHref("admin-sessions"), refunds.length ? refunds.length + " learner" + (refunds.length === 1 ? "" : "s") + " waiting inside 72 hours" : "No learner is waiting on a refund")}
+        ${queueRow("i-coins", "rose", "Refund decisions", disputes.length + refundDue.length, adHref("admin-payments"), disputes.length ? disputes.length + " learner" + (disputes.length === 1 ? "" : "s") + " waiting inside 72 hours" + (refundDue.length ? " · " + refundDue.length + " ready to send" : "") : refundDue.length ? refundDue.length + " approved refund" + (refundDue.length === 1 ? "" : "s") + " to send via M-Pesa" : "No learner is waiting on a refund")}
         ${queueRow("i-cal", "amber", "Learning requests", pend, adHref("admin-requests"), pend + " awaiting a decision")}
         ${queueRow("i-flag", "rose", "Safety reports", open, adHref("admin-safety"), open + " open")}
         ${queueRow("i-clock", "amber", "Tutor applications", app, adHref("admin-users"), app + " to review")}
         ${queueRow("i-file", "sky", "Documents to review", docs, adHref("admin-users"), docs ? docs + " uploaded and waiting" : "No uploads waiting")}
         <div class="ac-li"><span class="ac-dot sky">${ic("i-file")}</span><div class="ac-mid"><b>Institution directory</b><span>${PF_INST.length} listings · ${Object.keys(S.instEdit || {}).length} edited · ${PF_INST.filter((i) => !i.photo).length} without a photo</span></div><a class="btn btn-ghost btn-sm" href="${adHref("admin-institutions")}">Edit</a></div>
-        <div class="ac-li"><span class="ac-dot amber">${ic("i-shield")}</span><div class="ac-mid"><b>Live verification</b><span>not built · ${thin} pending checks</span></div><a class="btn btn-ghost btn-sm" href="${adHref("admin-deployment")}">Inspect</a></div>
+        <div class="ac-li"><span class="ac-dot amber">${ic("i-shield")}</span><div class="ac-mid"><b>Live verification</b><span>manual 4-check review · ${thin} pending checks</span></div><a class="btn btn-ghost btn-sm" href="${adHref("admin-users")}">Inspect</a></div>
       </div>
-      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px">
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
         ${adSeedBtn("seed-request", "Seed request")}
         ${adSeedBtn("seed-report", "Seed report", "i-flag")}
-        <a class="btn btn-ghost btn-sm" href="${adHref("admin-payments")}">${ic("i-coins", "sm")} Payments</a>
+        <a class="btn btn-ghost btn-sm" href="${adHref("admin-deployment")}">${ic("i-server", "sm")} Deployment status</a>
       </div>
     </div>
 
     <div class="stack">
-      <div class="ac-panel">
-        <div class="ac-sec" style="margin:0 0 8px"><div><h2 style="font-size:15px">Money</h2><p>From settled sessions on this device.</p></div></div>
-        <div class="ac-money">
-          <div><span>Collected</span><b>KES ${collected.toLocaleString()}</b></div>
-          <div><span>Owed to tutors</span><b>KES ${(owed - Math.round((owed * cutPc) / 100)).toLocaleString()}</b></div>
-          <div><span>Platform commission</span><b>KES ${cut.toLocaleString()}</b></div>
-          <div><span>Commission rate</span><b>${cutPc}%</b></div>
+      <div class="ac-panel" id="adRules">
+        <div class="ac-sec" style="margin:0 0 10px"><div><h2 style="font-size:16px">Platform rules &amp; rates</h2>
+          <p>The two percentages that govern tutor payouts and learner cancellation refunds.</p></div></div>
+        <div class="ov-rules-dual">
+          <div class="ov-rule-box">
+            <label class="flab" for="adCommission">Tutor commission (%)</label>
+            <div class="ac-rule-row">
+              <input class="input" id="adCommission" type="number" min="5" max="35" step="0.5" value="${cutPc}" style="max-width:96px">
+              <button class="btn btn-lime btn-sm" data-adact="commission-inline" id="adCommissionSave" type="button">${ic("i-check", "sm")} Save</button>
+            </div>
+            <span class="tiny muted">Deducted from tutor earnings (5–35%).</span>
+          </div>
+          <div class="ov-rule-box">
+            <label class="flab" for="adDashRefundFee">Learner cancel fee (%)</label>
+            <div class="ac-rule-row">
+              <input class="input" id="adDashRefundFee" type="number" min="0" max="50" step="0.5" value="${refundFeePc}" style="max-width:96px">
+              <button class="btn btn-ghost btn-sm" data-adact="refund-fee-inline" type="button">${ic("i-check", "sm")} Save</button>
+            </div>
+            <span class="tiny muted">Kept on unused time if learner leaves first (0% if tutor leaves).</span>
+          </div>
         </div>
-        <a class="btn btn-ghost btn-sm" href="${adHref("admin-payments")}" style="margin-top:10px">${ic("i-coins", "sm")} Payments &amp; payouts</a>
+        <div class="ac-rule-grid" style="margin-top:12px">
+          <div><span>Tutor rate bounds</span><b>KES 300 – 2,500 /hr</b></div>
+          <div><span>Rate lock</span><b>Frozen when booked</b></div>
+          <div><span>Refund SLA</span><b>72 hours after session</b></div>
+          <div><span>Weekly payout run</span><b>Fridays · 6:00 PM</b></div>
+        </div>
       </div>
 
-      <div class="ac-panel" id="adRules">
-        <div class="ac-sec" style="margin:0 0 8px"><div><h2 style="font-size:15px">Platform rules</h2>
-          <p>The two numbers that change what every tutor and every session costs.</p></div></div>
-        <label class="flab" for="adCommission">Commission you keep (%)</label>
-        <div class="ac-rule-row">
-          <input class="input" id="adCommission" type="number" min="5" max="35" step="0.5" value="${cutPc}" style="max-width:110px">
-          <button class="btn btn-lime btn-sm" data-adact="commission-inline" id="adCommissionSave">${ic("i-check", "sm")} Save rate</button>
-          <span class="tiny muted">Tutors see this on every session and in their earnings.</span>
-        </div>
-        <div class="ac-rule-grid">
-          <div><span>Tutor rate range</span><b>KES 300 – 2,500 /hr</b></div>
-          <div><span>Suspension lengths</span><b>24h · 72h · 7d · 30d · review</b></div>
-          <div><span>Refund window</span><b>72 hours after a session</b></div>
-          <div><span>Payout delay</span><b>3 days, then paid</b></div>
-        </div>
-        <p class="tiny muted" style="margin-top:8px">${ic("i-info", "sm")} A session's price is the tutor's own rate × the minutes used; the commission is taken from that, never added on top.</p>
+      <div class="ac-panel">
+        <div class="ac-sec" style="margin:0 0 6px"><div><h2 style="font-size:16px">Pathway coverage</h2><p>Institution listings per pathway — coverage across ${PF_INST.length} campuses.</p></div><span class="chip" style="font-size:10px">Directory</span></div>
+        ${adCoverage()}
       </div>
     </div>
   </div>
 
-  <div class="ac-grid two" style="margin-top:10px">
-    <div class="ac-panel"><div class="ac-sec" style="margin:0 0 6px"><div><h2 style="font-size:15px">Pathway coverage</h2><p>Institution listings per pathway — coverage, not available seats.</p></div><span class="chip" style="font-size:10px">Directory</span></div>${adCoverage()}</div>
-    <div class="stack">
-    ${adTrail()}
-    <div class="ac-panel"><h3>Recent activity on this device</h3>${
+  <div class="ac-grid two" style="margin-top:14px">
+    <div>${adTrail()}</div>
+    <div class="ac-panel"><h3 style="margin-bottom:8px">Recent activity</h3>${
       act.length
         ? `<div class="ac-list">${act.map((e) => `<div class="ac-li"><span class="ac-dot ${e.tone}">${ic(e.icon)}</span><div class="ac-mid"><b>${esc(e.title)}</b><span>${esc(e.text)}</span></div><span class="chip" style="font-size:10px">${esc(adWhen(e.ts))}</span></div>`).join("")}</div>`
         : adEmpty("Nothing has happened yet", "Reports, requests and blocked messages appear here as they occur.")
     }</div>
-    </div>
-    </div>
+  </div>
   </div>`;
 }
 
@@ -587,9 +797,21 @@ function adUsers() {
         const liveChecks = tp ? [tp.check_tsc, tp.check_id, tp.check_conduct, tp.check_safe].filter(Boolean).length : 0;
         const checks = tp ? liveChecks : tutor ? checksOf(tutor).filter(Boolean).length : 0;
         const tutorRef = tp ? tp.id : tutor ? tutor.id : null;
+        const avHTML =
+          a.avatar_url && typeof pfFaceHTML === "function"
+            ? `<div class="avatar" style="width:36px;height:36px;flex-basis:36px;padding:0;overflow:hidden">${pfFaceHTML(
+                a.name,
+                a.avatar_url,
+                36
+              )}</div>`
+            : tutor && typeof tutorAvatar === "function"
+              ? tutorAvatar(tutor, 36)
+              : `<div class="avatar" style="width:36px;height:36px;flex-basis:36px;font-size:12px">${esc(
+                  initials(a.name)
+                )}</div>`;
         return `<tr>
       <td><div style="display:flex;gap:10px;align-items:center;min-width:0">
-        <div class="avatar" style="width:36px;height:36px;flex-basis:36px;font-size:12px">${esc(initials(a.name))}</div>
+        ${avHTML}
         <div style="min-width:0"><b style="font-size:14px;display:block;color:var(--pine3)">${esc(a.name)}${self ? " (you)" : ""}</b><span class="tiny muted">${esc(a.email)}</span></div>
       </div></td>
       <td><span class="chip role-chip role-${esc(a.role)}" title="An admin can change this. Every change is logged with who made it.">${ic(a.role === "tutor" ? "i-shield" : a.role === "admin" ? "i-lock" : "i-users", "sm")} ${esc(a.role)}</span></td>
@@ -1464,13 +1686,22 @@ async function adPaymentsLoad() {
    device knows it, otherwise the learner id from the row. */
 function adPayRows() {
   const money = (r) => r && r.mode !== "demo" && !/^DEMO/i.test(String(r.receipt || r.mpesa_receipt || ""));
+  const findBk = (bid) =>
+    adBookings().find((x) => String(x.serverId || x.id) === String(bid) || String(x.id) === String(bid)) || {};
+  const findTutName = (tid, bk) => {
+    const t =
+      (typeof findTutor === "function" && tid ? findTutor(tid) : null) ||
+      (PF_TUTORS || []).find((x) => String(x.id) === String(tid || bk.tutorId));
+    return (t && t.name) || bk.tutorName || bk.tutor || "";
+  };
   const local = (Array.isArray(S.payments) ? S.payments : []).filter(money).map((r) => {
-    const b = adBookings().find((x) => String(x.id) === String(r.bookingId)) || {};
+    const b = findBk(r.bookingId);
     return {
       id: r.id,
       bookingId: r.bookingId,
       learner: r.learner || b.learner || "Learner",
-      tutor: r.tutor || "",
+      tutor: r.tutor || findTutName(r.tutorId, b),
+      tutorId: r.tutorId || b.tutorId || "",
       subject: r.subject || b.subject || "Session",
       amount: Math.round(Number(r.amount) || 0),
       status: r.status || "success",
@@ -1478,25 +1709,30 @@ function adPayRows() {
       masked: r.masked || "",
       receipt: r.receipt || "",
       at: r.ts || Date.now(),
-      minutes: r.minutes || 0,
+      minutes: r.minutes || b.minutes || 0,
       source: "device"
     };
   });
-  const server = ((window.__adPay && window.__adPay.rows) || []).filter(money).map((r) => ({
-    id: r.id,
-    bookingId: r.booking_id,
-    learner: r.learner_id ? "Learner " + String(r.learner_id).slice(0, 6) : "Learner",
-    tutor: "",
-    subject: "Session #" + r.booking_id,
-    amount: Math.round(Number(r.amount_kes) || 0),
-    status: r.status || "pending",
-    mode: "mpesa",
-    masked: r.msisdn_masked || "",
-    receipt: r.mpesa_receipt || "",
-    at: r.created_at ? Date.parse(r.created_at) : Date.now(),
-    minutes: 0,
-    source: "database"
-  }));
+  const server = ((window.__adPay && window.__adPay.rows) || []).filter(money).map((r) => {
+    const b = findBk(r.booking_id);
+    const lAcc = (ACCOUNTS || []).find((a) => r.learner_id && String(a.id) === String(r.learner_id));
+    return {
+      id: r.id,
+      bookingId: r.booking_id,
+      learner: b.learner || (lAcc && lAcc.name) || (r.learner_id ? "Learner " + String(r.learner_id).slice(0, 6) : "Learner"),
+      tutor: findTutName(r.tutor_id, b),
+      tutorId: r.tutor_id || b.tutorId || "",
+      subject: b.subject || "Session #" + r.booking_id,
+      amount: Math.round(Number(r.amount_kes) || 0),
+      status: r.status || "pending",
+      mode: "mpesa",
+      masked: r.msisdn_masked || "",
+      receipt: r.mpesa_receipt || "",
+      at: r.created_at ? Date.parse(r.created_at) : Date.now(),
+      minutes: Number(b.minutes) || 0,
+      source: "database"
+    };
+  });
   /* the same payment can be on both: the device row wins, it carries the name */
   const seen = {};
   local.forEach((r) => {
@@ -1504,6 +1740,19 @@ function adPayRows() {
   });
   const merged = local.concat(server.filter((r) => !seen[String(r.bookingId) + ":" + (r.receipt || "")]));
   return merged.sort((a, b) => (b.at || 0) - (a.at || 0));
+}
+
+function adPaymentForBooking(b) {
+  if (!b) return null;
+  const bid = String(b.serverId || b.id);
+  const lid = String(b.id);
+  return (
+    adPayRows().find(
+      (r) =>
+        r.status === "success" &&
+        (String(r.bookingId) === bid || String(r.bookingId) === lid)
+    ) || null
+  );
 }
 
 function adPayShown() {
@@ -1530,8 +1779,8 @@ function adPayTotals(rows) {
 }
 
 /* What is still owed, per tutor: money that came in and has not been recorded
-   as sent. A payout row stores the ids it covered, so paying twice is caught by
-   the reconciliation rather than by memory. */
+   as sent — excluding refunded, cancelled and disputed sessions, and using only
+   the pro-rated earned portion when a lesson ended early with a partial refund. */
 function adPayouts() {
   const settled = {};
   (Array.isArray(S.payouts) ? S.payouts : []).forEach((p) =>
@@ -1543,12 +1792,50 @@ function adPayouts() {
   adPayRows()
     .filter((r) => r.status === "success" && !settled[String(r.id)])
     .forEach((r) => {
+      const b = adBookings().find(
+        (x) => String(x.serverId || x.id) === String(r.bookingId) || String(x.id) === String(r.bookingId)
+      );
+      if (b) {
+        const phase = typeof pfPhase === "function" ? pfPhase(b) : b.status;
+        if (phase === "Refund requested" || phase === "Declined") return;
+        if (phase === "Refunded" || phase === "Cancelled" || b.cancel) {
+          const earned = b.cancel ? Math.max(0, Math.round(Number(b.cancel.earned) || 0)) : 0;
+          if (earned <= 0) return;
+          r = Object.assign({}, r, { amount: earned });
+        }
+      }
       const name = r.tutor || "Unassigned";
       const key = name.toLowerCase();
-      if (!groups.has(key)) groups.set(key, { tutor: name, ids: [], lessons: [], gross: 0 });
+      if (!groups.has(key)) {
+        const byName =
+          (typeof PF_LIVE_TUTORS !== "undefined" && Array.isArray(PF_LIVE_TUTORS)
+            ? PF_LIVE_TUTORS.find((x) => x && String(x.name || "").toLowerCase() === key)
+            : null) || (PF_TUTORS || []).find((x) => String(x.name || "").toLowerCase() === key);
+        const byId =
+          !r.tutor && r.tutorId
+            ? (typeof findTutor === "function" ? findTutor(r.tutorId) : null) ||
+              (PF_TUTORS || []).find((x) => String(x.id) === String(r.tutorId))
+            : null;
+        const tutObj = byName || byId || { id: r.tutorId || key, name };
+        const acc = (ACCOUNTS || []).find(
+          (a) =>
+            (r.tutorId && String(a.tutorId) === String(r.tutorId)) ||
+            String(a.name || "").toLowerCase() === key
+        );
+        groups.set(key, {
+          tutor: name,
+          tutorObj: tutObj,
+          contact: (acc && acc.email) || (tutObj && (tutObj.area || tutObj.county)) || "",
+          ids: [],
+          lessons: [],
+          minutes: 0,
+          gross: 0
+        });
+      }
       const g = groups.get(key);
       g.ids.push(String(r.id));
       g.lessons.push(r);
+      g.minutes += Number(r.minutes) || 0;
       g.gross += r.amount;
     });
   return Array.from(groups.values())
@@ -1557,8 +1844,11 @@ function adPayouts() {
       const fee = AD_PAY_FEE;
       return {
         tutor: g.tutor,
+        tutorObj: g.tutorObj,
+        contact: g.contact,
         ids: g.ids,
         lessons: g.lessons,
+        minutes: g.minutes,
         gross: g.gross,
         commission: commission,
         fee: fee,
@@ -1900,9 +2190,15 @@ function adPayments() {
     ? outs
         .map((g) => {
           const enc = esc(encodeURIComponent(g.tutor));
+          const av =
+            g.tutorObj && typeof tutorAvatar === "function"
+              ? tutorAvatar(g.tutorObj, 34)
+              : `<span class="avatar" style="width:34px;height:34px;font-size:11px">${esc(initials(g.tutor))}</span>`;
           return `<tr data-payout="${esc(g.tutor)}">
-            <td class="pay-n"><b>${esc(g.tutor)}</b></td>
-            <td class="num" data-l="Lessons">${g.ids.length}</td>
+            <td class="pay-n"><div style="display:flex;align-items:center;gap:10px">${av}<div><b>${esc(
+              g.tutor
+            )}</b>${g.contact ? `<span class="pay-sub">${esc(g.contact)}</span>` : ""}</div></div></td>
+            <td class="num" data-l="Lessons">${g.ids.length}${g.minutes ? `<span class="pay-sub">${g.minutes} min</span>` : ""}</td>
             <td class="num" data-l="Collected">${adPayMoney(g.gross)}</td>
             <td class="num" data-l="Our ${pfCommissionPct()}%">${adPayMoney(g.commission)}</td>
             <td class="num muted pay-fee" data-l="M-Pesa fee">${adPayMoney(g.fee)}</td>
@@ -1920,7 +2216,7 @@ function adPayments() {
   const payouts = `<div class="ac-panel" style="margin-bottom:12px">
     <div class="ac-sec" style="margin-top:0">
       <div><h2>To pay tutors</h2><p>${outs.length} tutor${outs.length === 1 ? "" : "s"} · ${adPayMoney(owedAll)} · run ${adPayDay(run)}</p></div>
-      <div style="display:flex;gap:8px;align-items:center">
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
         <button class="btn btn-ghost btn-sm" data-adact="commission-edit" type="button">${ic("i-percent", "sm")} Commission ${pfCommissionPct()}%</button>
         <button class="btn btn-ghost btn-sm" data-act="payout-export" type="button">${ic("i-download", "sm")} Export</button>
       </div>
@@ -1975,37 +2271,227 @@ function adPayments() {
      the database. The on-device ledger below it stays as the demo build's view,
      and both say which one is which. */
   const sheetLive = sb.live() ? adSheetBlock() : "";
-  return head + sheetLive + adRefunds() + payouts + histBlock + unpaidBlock + (all.length ? ledger : nothingYet);
+  return (
+    head +
+    sheetLive +
+    adDisputesBlock() +
+    adRefunds() +
+    adRefundSentBlock() +
+    payouts +
+    histBlock +
+    unpaidBlock +
+    (all.length ? ledger : nothingYet)
+  );
 }
 
 /* ============================================================
-   Refunds — the other direction of the same question
-   ------------------------------------------------------------
-   "To pay tutors" is money going out; this is money going back. A learner who
-   cancels does not get all of it: the tutor held the window, so a slice stays.
-   That slice is the refund fee, it is editable here, and it is a different
-   number from the commission on purpose — one is the platform's cut of a lesson
-   that ran, the other is the fee on a lesson that did not.
-
-   The row records what was decided when the learner cancelled (feePct, fee,
-   net). Changing the percentage now changes the next refund, never this one.
+   Refunds & Disputes — Who to refund, how much, and why
    ============================================================ */
+function adDisputeRows() {
+  return adBookings()
+    .filter((b) => (typeof pfPhase === "function" ? pfPhase(b) : b.status) === "Refund requested")
+    .map((b) => {
+      const pay = adPaymentForBooking(b);
+      const paid =
+        (pay && pay.amount) ||
+        (typeof pfSessPaidAmount === "function" ? pfSessPaidAmount(b) : 0) ||
+        Number(b.feeDue) ||
+        (typeof pfSessFee === "function" ? pfSessFee(b) : 0);
+      const synthetic = Object.assign({}, b, { paidAt: b.paidAt || Date.now(), feeDue: paid });
+      const quoteTutor =
+        typeof pfRefundQuote === "function"
+          ? pfRefundQuote(synthetic, "tutor")
+          : { paid, used: 0, earned: 0, tutorNet: 0, unearned: paid, feePct: 0, fee: 0, net: paid };
+      const quoteLearner =
+        typeof pfRefundQuote === "function"
+          ? pfRefundQuote(synthetic, "learner")
+          : { paid, used: 0, earned: 0, tutorNet: 0, unearned: paid, feePct: 15, fee: Math.round(paid * 0.15), net: Math.round(paid * 0.85) };
+      const t =
+        (typeof findTutor === "function" ? findTutor(b.tutorId) : null) ||
+        (PF_TUTORS || []).find((x) => String(x.id) === String(b.tutorId)) ||
+        {};
+      const leftHrs = b.refundDueAt ? Math.round((b.refundDueAt - Date.now()) / 3600000) : 72;
+      return {
+        id: b.id,
+        booking: b,
+        learner: b.learner || "Learner",
+        learnerAvatar: typeof pfLearnerPhotoOf === "function" ? pfLearnerPhotoOf(b.learner, b) : b.learnerAvatar || "",
+        tutor: t.name || b.tutorName || b.tutor || "Tutor",
+        subject: b.subject || "Session",
+        slot: b.slot || "",
+        paid: paid,
+        used: typeof pfSessUsedMin === "function" ? pfSessUsedMin(b) : 0,
+        agreed: typeof pfAgreedMinutes === "function" ? pfAgreedMinutes(b) : Number(b.minutes) || 60,
+        masked: (pay && pay.masked) || "",
+        receipt: (pay && pay.receipt) || b.receipt || "",
+        reason: b.refundReason || "No reason provided",
+        askedAt: b.refundAskedAt || b.ts || Date.now(),
+        hoursLeft: Math.max(0, leftHrs),
+        late: leftHrs <= 0,
+        quoteTutor,
+        quoteLearner
+      };
+    });
+}
+
+function adDisputesBlock() {
+  const list = adDisputeRows();
+  if (!list.length) return "";
+  const totalHeld = list.reduce((s, d) => s + d.paid, 0);
+  return `<div class="ac-panel" style="margin-bottom:12px" id="adDisputes">
+    <div class="ac-sec" style="margin-top:0">
+      <div><h2>Refund requests to decide (72h window)</h2>
+        <p>${list.length} learner${list.length === 1 ? "" : "s"} waiting · ${adPayMoney(totalHeld)} held out of tutor payouts until decided</p></div>
+      <span class="chip amber">${list.length} open</span>
+    </div>
+    <div class="table-scroll"><table class="tbl pay-out" style="min-width:820px">
+      <thead><tr><th>Learner &amp; M-Pesa</th><th>Lesson &amp; reason</th><th class="num">Time used</th><th class="num">Paid</th><th class="num">Pro-rata refund</th><th class="num">SLA</th><th></th></tr></thead>
+      <tbody>${list
+        .map(
+          (d) => `<tr data-dispute="${esc(String(d.id))}">
+            <td class="pay-n"><b>${esc(d.learner)}</b><span class="pay-sub">${
+              d.masked ? esc(d.masked) : "M-Pesa payer"
+            }${d.receipt ? " · " + esc(d.receipt) : ""}</span></td>
+            <td><b>${esc(d.subject)}</b> · ${esc(d.tutor)}<span class="pay-sub">“${esc(d.reason.slice(0, 70))}”</span></td>
+            <td class="num">${d.used} / ${d.agreed} min</td>
+            <td class="num">${adPayMoney(d.paid)}</td>
+            <td class="num pay-send">${adPayMoney(d.quoteTutor.net)}${
+              d.quoteLearner.net !== d.quoteTutor.net ? `<span class="pay-sub">${adPayMoney(d.quoteLearner.net)} if learner left</span>` : ""
+            }</td>
+            <td class="num"><span class="chip ${d.late ? "red" : "amber"}" style="font-size:9.5px">${
+              d.late ? "late" : d.hoursLeft + "h left"
+            }</span></td>
+            <td class="num pay-act" style="white-space:nowrap">
+              <button class="btn btn-dark btn-sm" type="button" data-adact="refund-decide:${esc(String(d.id))}">Calculate &amp; decide</button>
+            </td>
+          </tr>`
+        )
+        .join("")}</tbody>
+    </table></div>
+  </div>`;
+}
+
+function adRefundDecideModal(id) {
+  const d = adDisputeRows().find((x) => String(x.id) === String(id));
+  if (!d) return toast("That refund request is no longer waiting.", "i-info");
+  const fullTutorPay = typeof pfTutorNet === "function" ? pfTutorNet(d.paid) : Math.round(d.paid * (1 - pfCommission()));
+  openModal(`<div style="display:flex;align-items:center;gap:10px;margin-bottom:10px">
+      <span class="ac-dot amber">${ic("i-coins")}</span>
+      <div class="ac-mid"><b>Decide refund · ${esc(d.learner)}</b>
+        <span style="display:block;font-size:12px;color:var(--muted)">${esc(d.subject)} with ${esc(d.tutor)}${
+          d.masked ? " · " + esc(d.masked) : ""
+        }${d.receipt ? " · Receipt " + esc(d.receipt) : ""}</span></div>
+      <button class="modal-x" data-close type="button" aria-label="Close">${ic("i-x")}</button>
+    </div>
+    <div class="alert-violet" style="margin-bottom:10px;font-size:12.5px"><b>Learner's reason:</b> “${esc(d.reason)}”</div>
+    <div class="pay-total" style="margin-bottom:12px">
+      <div><span>Paid by learner</span><b>${adPayMoney(d.paid)}</b></div>
+      <div><span>Time recorded on call</span><b>${d.used} of ${d.agreed} min</b></div>
+      <div><span>If tutor left early (${d.used}m taught)</span><b>Refund ${adPayMoney(d.quoteTutor.net)} · Pay tutor ${adPayMoney(d.quoteTutor.tutorNet)}</b></div>
+      <div><span>If learner left early (${d.quoteLearner.feePct}% fee on unused)</span><b>Refund ${adPayMoney(d.quoteLearner.net)} · Pay tutor ${adPayMoney(d.quoteLearner.tutorNet)}</b></div>
+      <div class="strong"><span>If 100% full refund</span><b>Refund ${adPayMoney(d.paid)} · Pay tutor KES 0</b></div>
+    </div>
+    <label class="flab" for="adDecideNote">Admin decision note (shared with learner)</label>
+    <input class="input" id="adDecideNote" placeholder="e.g. Verified call timestamps — refunding unused time." autocomplete="off" />
+    <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:14px">
+      <button class="btn btn-lime btn-sm" type="button" data-adact="refund-yes:${esc(String(d.id))}">${ic("i-refresh", "sm")} Full refund (${adPayMoney(d.paid)})</button>
+      ${
+        d.used > 0 && d.quoteTutor.net < d.paid
+          ? `<button class="btn btn-dark btn-sm" type="button" data-adact="refund-prorata-tutor:${esc(String(d.id))}">Pro-rata · tutor left (${adPayMoney(d.quoteTutor.net)})</button>
+             <button class="btn btn-ghost btn-sm" type="button" data-adact="refund-prorata-learner:${esc(String(d.id))}">Pro-rata · learner left (${adPayMoney(d.quoteLearner.net)})</button>`
+          : ""
+      }
+      <button class="btn btn-ghost btn-sm" type="button" data-adact="refund-pay:${esc(String(d.id))}" style="margin-left:auto">${ic("i-check", "sm")} Tutor taught it (Pay ${adPayMoney(fullTutorPay)})</button>
+    </div>`);
+}
+
 function adRefundRows() {
   const due = typeof pfRefundsDue === "function" ? pfRefundsDue() : [];
-  return due.map((b) => ({
-    id: b.id,
-    learner: b.learner || "Learner",
-    subject: b.subject || "Session",
-    slot: b.slot || "",
-    tutor: (PF_TUTORS.find((t) => t.id === b.tutorId) || {}).name || b.tutor || "—",
-    gross: Number(b.cancel.gross) || 0,
-    feePct: Number(b.cancel.feePct) || 0,
-    fee: Number(b.cancel.fee) || 0,
-    send: Number(b.cancel.refund) || 0,
-    at: b.cancel.at || 0,
-    why: b.cancel.reason || ""
-  }));
+  return due.map((b) => {
+    const pay = adPaymentForBooking(b);
+    const t =
+      (typeof findTutor === "function" ? findTutor(b.tutorId) : null) ||
+      (PF_TUTORS || []).find((x) => String(x.id) === String(b.tutorId)) ||
+      {};
+    const feePct = Number(b.cancel.feePct) || 0;
+    const by = b.cancel.by || "learner";
+    const byLabel =
+      by === "tutor"
+        ? "Tutor cancelled (0% fee)"
+        : by === "admin"
+          ? "Dispute refund approved"
+          : "Learner cancelled (" + feePct + "% fee)";
+    return {
+      id: b.id,
+      learner: b.learner || "Learner",
+      learnerAvatar: typeof pfLearnerPhotoOf === "function" ? pfLearnerPhotoOf(b.learner, b) : b.learnerAvatar || "",
+      masked: (pay && pay.masked) || "",
+      receipt: (pay && pay.receipt) || b.receipt || "",
+      subject: b.subject || "Session",
+      slot: b.slot || "",
+      tutor: t.name || b.tutorName || b.tutor || "—",
+      gross: Number(b.cancel.gross) || 0,
+      used: Number(b.cancel.used) || 0,
+      earned: Number(b.cancel.earned) || 0,
+      feePct: feePct,
+      fee: Number(b.cancel.fee) || 0,
+      send: Number(b.cancel.refund) || 0,
+      by: by,
+      byLabel: byLabel,
+      at: b.cancel.at || 0,
+      why: b.cancel.reason || ""
+    };
+  });
 }
+
+function adRefundSentRows() {
+  const list = typeof pfRefundsSent === "function" ? pfRefundsSent() : [];
+  return list.map((b) => {
+    const t =
+      (typeof findTutor === "function" ? findTutor(b.tutorId) : null) ||
+      (PF_TUTORS || []).find((x) => String(x.id) === String(b.tutorId)) ||
+      {};
+    return {
+      id: b.id,
+      learner: b.learner || "Learner",
+      subject: b.subject || "Session",
+      tutor: t.name || b.tutorName || b.tutor || "—",
+      gross: Number(b.cancel.gross) || 0,
+      fee: Number(b.cancel.fee) || 0,
+      send: Number(b.cancel.refund) || 0,
+      sentAt: b.cancel.sentAt || b.cancel.at || Date.now(),
+      reference: b.cancel.reference || ""
+    };
+  });
+}
+
+function adRefundSentBlock() {
+  const rows = adRefundSentRows();
+  if (!rows.length) return "";
+  return `<div class="ac-panel" style="margin-bottom:12px">
+    <div class="ac-sec" style="margin-top:0">
+      <div><h2>Refunds sent</h2><p>${rows.length} completed refund${rows.length === 1 ? "" : "s"} · ${adPayMoney(
+        rows.reduce((s, r) => s + r.send, 0)
+      )} returned to learners</p></div>
+    </div>
+    <div class="table-scroll"><table class="tbl pay-unpaid" style="min-width:600px">
+      <thead><tr><th>Date</th><th>Learner</th><th>Session</th><th class="num">Refunded</th><th>M-Pesa code</th></tr></thead>
+      <tbody>${rows
+        .slice(0, 10)
+        .map(
+          (r) => `<tr data-refundrec="${esc(String(r.id))}">
+            <td>${adPayDay(r.sentAt)}<span class="pay-sub">${adPayWhen(r.sentAt)}</span></td>
+            <td><b>${esc(r.learner)}</b></td>
+            <td>${esc(r.subject)} · ${esc(r.tutor)}</td>
+            <td class="num pay-send">${adPayMoney(r.send)}</td>
+            <td class="mono">${r.reference ? esc(r.reference) : `<span class="muted">—</span>`}</td>
+          </tr>`
+        )
+        .join("")}</tbody>
+    </table></div>
+  </div>`;
+}
+
 function adRefunds() {
   const rows = adRefundRows();
   const send = rows.reduce((a, r) => a + r.send, 0);
@@ -2014,9 +2500,14 @@ function adRefunds() {
   const money = (n) => adPayMoney(n) + "";
   return `<div class="ac-panel" style="margin-bottom:12px" id="adRefunds">
     <div class="ac-sec" style="margin-top:0">
-      <div><h2>To refund learners</h2><p>${rows.length} cancellation${
+      <div><h2>To refund learners</h2><p>${rows.length} refund${
         rows.length === 1 ? "" : "s"
       } ${rows.length ? "· " + money(send) + " to send · " + money(kept) + " kept" : "· nothing owed"}</p></div>
+      ${
+        rows.length
+          ? `<button class="btn btn-ghost btn-sm" data-act="refund-export" type="button">${ic("i-download", "sm")} Export</button>`
+          : ""
+      }
     </div>
     <div class="ac-rule-row" style="margin-bottom:10px">
       <label class="flab" for="adRefundFee" style="margin:0">Refund fee (% kept when a learner cancels)</label>
@@ -2026,15 +2517,19 @@ function adRefunds() {
     </div>
     ${
       rows.length
-        ? `<div class="table-scroll"><table class="tbl pay-out" style="min-width:760px">
-            <thead><tr><th>Learner</th><th>Session</th><th>Tutor</th><th class="num">Paid</th><th class="num">Kept · ${pct}%</th><th class="num">Send back</th><th></th></tr></thead>
+        ? `<div class="table-scroll"><table class="tbl pay-out" style="min-width:780px">
+            <thead><tr><th>Learner</th><th>Session &amp; who left</th><th>Tutor</th><th class="num">Paid</th><th class="num">Kept · ${pct}%</th><th class="num">Send back</th><th></th></tr></thead>
             <tbody>${rows
               .map(
                 (r) => `<tr data-refund="${esc(String(r.id))}">
-                  <td class="pay-n"><b>${esc(r.learner)}</b><span class="pay-sub">${esc(new Date(r.at).toLocaleDateString("en-GB", { day: "numeric", month: "short" }))}${
-                    r.why ? " · " + esc(r.why.slice(0, 40)) : ""
+                  <td class="pay-n"><b>${esc(r.learner)}</b><span class="pay-sub">${
+                    r.masked ? esc(r.masked) + " · " : ""
+                  }${r.receipt ? "Ref " + esc(r.receipt) + " · " : ""}${esc(
+                    new Date(r.at).toLocaleDateString("en-GB", { day: "numeric", month: "short" })
+                  )}${r.why ? " · " + esc(r.why.slice(0, 38)) : ""}</span></td>
+                  <td>${esc(r.subject)}<span class="pay-sub">${esc(r.byLabel)}${
+                    r.earned ? " · Tutor earned " + money(r.earned) : r.slot ? " · " + esc(r.slot) : ""
                   }</span></td>
-                  <td>${esc(r.subject)}<span class="pay-sub">${esc(r.slot)}</span></td>
                   <td>${esc(r.tutor)}</td>
                   <td class="num" data-l="Paid">${money(r.gross)}</td>
                   <td class="num muted" data-l="Kept ${r.feePct}%">${money(r.fee)}</td>
@@ -2048,15 +2543,15 @@ function adRefunds() {
             <tfoot><tr><td colspan="3">Total</td><td class="num">${money(rows.reduce((a, r) => a + r.gross, 0))}</td>
               <td class="num muted">${money(kept)}</td><td class="num pay-send">${money(send)}</td><td></td></tr></tfoot>
           </table></div>
-          <p class="tiny muted" style="margin:8px 0 0">The money is sent from the M-Pesa portal — nothing here moves it. Recording it here is what closes the row for the learner.</p>`
-        : `<p class="tiny muted" style="margin:0">Nothing to refund. A learner who cancels appears here with what goes back and what stays, at the fee in force at the moment they cancelled.</p>`
+          <p class="tiny muted" style="margin:8px 0 0">Send the exact <b>Send back</b> figure to the learner's M-Pesa number, then record the M-Pesa transfer code here so the row closes and tutor payouts stay reconciled.</p>`
+        : `<p class="tiny muted" style="margin:0">Nothing to refund. A learner who cancels or has a dispute approved appears here with what goes back and what stays.</p>`
     }
   </div>`;
 }
 /* The fee itself: one number, saved in one place, read by the learner's sheet,
    the cancellation record and this panel. */
-function adRefundFeeSave() {
-  const el = document.getElementById("adRefundFee");
+function adRefundFeeSave(inputId) {
+  const el = document.getElementById(inputId || "adRefundFee");
   const pct = Number(el && el.value);
   if (!Number.isFinite(pct) || pct < 0 || pct > 50)
     return toast("Enter a percentage between 0 and 50.", "i-info", true);
@@ -2072,19 +2567,25 @@ function adRefundFeeSave() {
 function adRefundSent(id) {
   const b = (S.bookings || []).find((x) => String(x.id) === String(id));
   if (!b || !b.cancel || b.cancel.state !== "due") return toast("That refund is already recorded.", "i-info");
+  const pay = adPaymentForBooking(b);
   openModal(`<div style="display:flex;align-items:center;gap:10px;margin-bottom:10px">
       <span class="ac-dot green">${ic("i-coins")}</span>
       <div class="ac-mid"><b>Refund ${esc(b.learner || "the learner")}</b>
-        <span style="display:block;font-size:12px;color:var(--muted)">${esc(b.subject || "Session")} · ${esc(b.slot || "")}</span></div>
+        <span style="display:block;font-size:12px;color:var(--muted)">${esc(b.subject || "Session")} · ${esc(b.slot || "")}${
+          pay && pay.masked ? " · " + esc(pay.masked) : ""
+        }</span></div>
     </div>
     <div class="pay-total">
-      <div><span>They paid</span><b>${adPayMoney(b.cancel.gross)}</b></div>
+      <div><span>They paid${pay && pay.receipt ? " (" + esc(pay.receipt) + ")" : ""}</span><b>${adPayMoney(b.cancel.gross)}</b></div>
+      ${b.cancel.earned ? `<div><span>Tutor earned (${b.cancel.used || 0} min taught)</span><b>${adPayMoney(b.cancel.earned)}</b></div>` : ""}
       <div><span>Kept · ${b.cancel.feePct}%</span><b>${adPayMoney(b.cancel.fee)}</b></div>
       <div class="tot"><span>Send back</span><b>${adPayMoney(b.cancel.refund)}</b></div>
     </div>
     <label class="flab" for="adRefundRef" style="margin-top:10px">M-Pesa code or reference</label>
     <input class="input" id="adRefundRef" placeholder="e.g. SFJ7K2LQ9M" autocomplete="off">
-    <p class="tiny muted" style="margin-top:8px">Send ${adPayMoney(b.cancel.refund)} to the number on their profile first. This only records that it was done.</p>
+    <p class="tiny muted" style="margin-top:8px">Send ${adPayMoney(b.cancel.refund)} to ${
+      pay && pay.masked ? esc(pay.masked) : "the M-Pesa number that paid"
+    } first. This records the transfer code and closes the refund.</p>
     <div style="display:flex;gap:8px;margin-top:12px">
       <button class="btn btn-dark btn-sm" data-adact="refund-sent-yes:${esc(String(b.id))}">${ic("i-check", "sm")} Record it</button>
       <button class="btn btn-ghost btn-sm" data-close>Cancel</button>
@@ -2143,8 +2644,9 @@ function adCommissionInlineSave() {
   const now = Math.round(pfSetCommission(pct / 100) * 1000) / 10;
   if (now === was) return toast("That is already the rate: " + now + "%", "i-info");
   save();
+  if (typeof adLog === "function") adLog("Commission changed", was + "% → " + now + "%", "sky");
   toast("Commission now " + now + "% — tutors see it on every session", "i-check");
-  adRender();
+  renderAdmin();
 }
 function adPayCommissionSave() {
   const el = document.getElementById("commissionPct");
@@ -3221,14 +3723,14 @@ function renderAdmin() {
       if (adTab() === "deploy") renderAdmin();
     });
   }
-  if (k === "payments" && sb.live() && !window.__adPay) {
+  if ((k === "payments" || (k === "dash" && !(SESSION && SESSION.demo))) && sb.live() && !window.__adPay) {
     adPaymentsLoad().then(() => {
-      if (adTab() === "payments") renderAdmin();
+      if (adTab() === "payments" || adTab() === "dash") renderAdmin();
     });
   }
-  if (k === "payments" && sb.live() && !window.__adSheet) {
+  if ((k === "payments" || (k === "dash" && !(SESSION && SESSION.demo))) && sb.live() && !window.__adSheet) {
     adSheetLoad().then(() => {
-      if (adTab() === "payments") renderAdmin();
+      if (adTab() === "payments" || adTab() === "dash") renderAdmin();
     });
   }
   if (k === "deploy" && !window.__adSignals) {
@@ -3538,6 +4040,26 @@ function adClick(e) {
       "pathfinder-tutor-payouts.csv"
     );
   }
+  const refundCsv = e.target.closest("[data-act='refund-export']");
+  if (refundCsv) {
+    const rRows = adRefundRows();
+    if (!rRows.length) return toast("No refunds waiting to export.", "i-info");
+    return adExport(
+      rRows.map((r) => ({
+        learner: r.learner,
+        mpesa_phone: r.masked || "",
+        mpesa_receipt: r.receipt || "",
+        session: r.subject,
+        tutor: r.tutor,
+        reason: r.byLabel + (r.why ? " · " + r.why : ""),
+        paid_kes: r.gross,
+        tutor_earned_kes: r.earned,
+        fee_kept_kes: r.fee,
+        refund_to_send_kes: r.send
+      })),
+      "pathfinder-learner-refunds.csv"
+    );
+  }
   const csv = e.target.closest("[data-act='pay-export']");
   if (csv) {
     const rows = adPayShown();
@@ -3562,7 +4084,9 @@ function adClick(e) {
   if (!el) return;
   const [verb, a, b] = el.dataset.adact.split(":");
   if (verb === "commission-edit") return adPayCommission();
-  if (verb === "refund-fee") return adRefundFeeSave();
+  if (verb === "refund-fee") return adRefundFeeSave("adRefundFee");
+  if (verb === "refund-fee-inline") return adRefundFeeSave("adDashRefundFee");
+  if (verb === "refund-decide") return adRefundDecideModal(a);
   if (verb === "refund-sent") return adRefundSent(a);
   if (verb === "refund-sent-yes") return adRefundSentYes(a);
   if (verb === "commission-inline") return adCommissionInlineSave();
@@ -3596,18 +4120,40 @@ function adClick(e) {
   if (verb === "restrict") return adRestrict(a);
   if (verb === "unrestrict") return adUnrestrict(a);
   if (verb === "reach") return adReach(b, a);
-  if (verb === "refund-yes" || verb === "refund-pay") {
+  if (
+    verb === "refund-yes" ||
+    verb === "refund-pay" ||
+    verb === "refund-prorata-tutor" ||
+    verb === "refund-prorata-learner"
+  ) {
     const bk = (S.bookings || []).find((x) => String(x.id) === String(a));
     if (!bk) return;
-    const decision = verb === "refund-yes" ? "refund" : "pay";
+    const noteEl = document.getElementById("adDecideNote");
+    const customNote = noteEl && noteEl.value.trim() ? noteEl.value.trim() : "";
+    const isProrata = verb === "refund-prorata-tutor" || verb === "refund-prorata-learner";
+    const leaver = verb === "refund-prorata-learner" ? "learner" : "tutor";
+    const decision = verb === "refund-pay" ? "pay" : "refund";
+    const note =
+      customNote ||
+      (decision === "refund"
+        ? isProrata
+          ? "Pro-rated refund approved (" + (leaver === "learner" ? "learner left early" : "tutor left early") + ")."
+          : "Full refund approved after review."
+        : "Confirmed with the tutor that the lesson ran.");
     adLog(
-      decision === "refund" ? "Refunded a session" : "Backed the tutor on a refund",
+      decision === "refund" ? "Approved session refund" : "Backed the tutor on a refund",
       (bk.learner || "Learner") + " · " + (bk.subject || ""),
       decision === "refund" ? "green" : "amber"
     );
-    pfResolveRefund(bk, decision, decision === "refund" ? "Approved after review." : "Confirmed with the tutor that the lesson ran.");
+    pfResolveRefund(bk, decision, note, { prorata: isProrata, leaver });
+    closeModal();
     renderAdmin();
-    toast(decision === "refund" ? "Refund approved — the reversal runs on the server" : "Session backed — the tutor is paid", decision === "refund" ? "i-refresh" : "i-check");
+    toast(
+      decision === "refund"
+        ? "Refund approved — added to 'To refund learners' so you can send & record the M-Pesa code"
+        : "Session backed — released to the tutor's payout balance",
+      decision === "refund" ? "i-refresh" : "i-check"
+    );
     return;
   }
   if (verb === "thread-new") return newThread();

@@ -282,6 +282,19 @@ body.is-live {
   gap: 16px;
   min-height: 0;
 }
+/* A wide monitor is not a lesson: past 1400px the picture and the board only
+   get a longer diagonal to stare across. The stage keeps painting edge to edge
+   (the room is still the window) while the header and the two panes stop
+   growing and sit centred. */
+@media (min-width: 1280px) {
+  .fc-top,
+  .fc-main {
+    width: 100%;
+    max-width: 1400px;
+    margin-left: auto;
+    margin-right: auto;
+  }
+}
 .fc-stage {
   position: relative;
   flex: 1 1 auto;
@@ -627,6 +640,94 @@ body.is-live {
   font: 500 13px/18px var(--fc-font);
   pointer-events: none;
 }
+/* the pens, the straight-edge tools and the eraser, on the paper itself */
+.fc-tray {
+  position: absolute;
+  z-index: 2;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  max-width: calc(100% - 24px);
+  white-space: nowrap;
+  padding: 5px 7px;
+  border: 1px solid rgba(15, 23, 42, 0.11);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.93);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.1), 0 8px 22px rgba(15, 23, 42, 0.12);
+}
+.fc-tray-group {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.fc-tray-group + .fc-tray-group,
+.fc-tray-group + .fc-tool {
+  padding-left: 7px;
+  border-left: 1px solid rgba(15, 23, 42, 0.11);
+}
+.fc-well {
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px rgba(15, 23, 42, 0.18);
+}
+.fc-well[data-color="#059669"] {
+  background: #059669;
+}
+.fc-well[data-color="#d97706"] {
+  background: #d97706;
+}
+.fc-well[data-color="#1d4ed8"] {
+  background: #1d4ed8;
+}
+.fc-well[data-color="#b91c1c"] {
+  background: #b91c1c;
+}
+.fc-well[data-color="#0f172a"] {
+  background: #0f172a;
+}
+.fc-well[data-color="#7c3aed"] {
+  background: #7c3aed;
+}
+.fc-well.is-on {
+  box-shadow: 0 0 0 2px #0f172a;
+}
+.fc-tool {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: #475569;
+}
+.fc-tool svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.fc-tool:hover {
+  background: rgba(15, 23, 42, 0.07);
+}
+.fc-tool.is-on {
+  background: #0f172a;
+  color: #fff;
+}
+.fc-tool-eraser {
+  margin-left: 0;
+}
 .fc[data-view="gallery"] .fc-view {
   grid-template-columns: minmax(0, 1fr);
 }
@@ -838,6 +939,17 @@ body.is-live {
 .fc-agenda-h {
   color: var(--fc-muted);
   font: 700 14px/20px var(--fc-font);
+}
+.fc-agenda-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.fc-agenda-edit {
+  flex: 0 0 auto;
+  height: 28px;
+  padding: 0 12px;
 }
 .fc-agenda {
   display: flex;
@@ -1616,6 +1728,16 @@ body.is-live {
   }
   .fc-board-hint {
     bottom: 120px;
+  }
+  /* the board fills the glass under the tools bar: the tray sits just inside its
+     top edge, centred, clear of the dock at the bottom */
+  .fc-tray {
+    top: 8px;
+    max-width: calc(100% - 16px);
+    overflow-x: auto;
+  }
+  .fc-tray::-webkit-scrollbar {
+    display: none;
   }
 
   /* chat, notes and the agenda come up from the bottom edge */

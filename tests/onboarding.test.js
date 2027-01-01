@@ -312,7 +312,7 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     );
     click(w, $(w, "#onbNext"));
 
-    $(w, "#onbDob").value = "01012009";
+    $(w, "#onbDob").value = "05052011";
     fire(w, $(w, "#onbDob"), "input");
     $(w, "#onbName").value = "Kevin Otieno";
     fire(w, $(w, "#onbName"), "input");
