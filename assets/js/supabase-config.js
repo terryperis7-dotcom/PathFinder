@@ -4,8 +4,8 @@
    decided by the row level security policies in supabase/schema.sql, not by
    keeping the key secret. NEVER put the service_role or secret key here.
 
-   Leave both values empty to run in local demo mode: accounts and progress
-   stay in this browser and no request leaves the device. */
+   Leave both values empty to run with no server: accounts and progress stay
+   in this browser and no request leaves the device. */
 
 const SUPABASE = {
   url: "https://wldyjursbrdfdhtcrorc.supabase.co",

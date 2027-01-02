@@ -33,130 +33,18 @@ function roomAvailable() {
   return Boolean(window.supabase && typeof window.supabase.createClient === "function");
 }
 
-/* ---------- the room on one device ----------
-   A demo call has no server channel, so nobody could ever be counted in it. This
-   is the same small surface Supabase gives a channel — on, subscribe, send,
-   track, untrack, presenceState — carried between the tabs of one browser. Open
-   the lesson as the tutor in one tab and as the learner in another and the two
-   see each other: the headcount, the chat, the board and the hand all move. */
-const ROOM_STALE_MS = 7000;
-function roomLocalChannel(name, key) {
-  const store = "pf-room-" + String(name).replace(/[^0-9a-z]+/gi, "-");
-  const subs = { broadcast: [], presence: [] };
-  let bc = null;
-  let beat = 0;
-  let meta = null;
-  let last = "";
-
-  const read = () => {
-    let all = {};
-    try {
-      all = JSON.parse(localStorage.getItem(store) || "{}") || {};
-    } catch (e) {
-      all = {};
-    }
-    const now = Date.now();
-    Object.keys(all).forEach((k) => {
-      if (!all[k] || now - Number(all[k].seen || 0) > ROOM_STALE_MS) delete all[k];
-    });
-    return all;
-  };
-  const write = (all) => {
-    try {
-      localStorage.setItem(store, JSON.stringify(all));
-    } catch (e) {}
-  };
-  const tell = () => {
-    const now = JSON.stringify(Object.entries(read()).map(([k, v]) => [k, v.meta]));
-    if (now === last) return;
-    last = now;
-    subs.presence.forEach((fn) => fn());
-  };
-  const stamp = () => {
-    const all = read();
-    all[key] = { seen: Date.now(), meta: meta };
-    write(all);
-  };
-  const post = (body) => {
-    try {
-      if (bc) bc.postMessage(body);
-    } catch (e) {}
-  };
-  const heard = (ev) => {
-    if (ev.key === store) tell();
-  };
-
-  const self = {
-    on(type, filter, fn) {
-      if (subs[type]) subs[type].push(fn);
-      return self;
-    },
-    subscribe(cb) {
-      try {
-        bc = new BroadcastChannel(store);
-        bc.onmessage = (ev) => {
-          const d = (ev && ev.data) || {};
-          if (d.k === "event") subs.broadcast.forEach((fn) => fn({ payload: d.payload }));
-          else tell();
-        };
-      } catch (e) {
-        bc = null;
-      }
-      window.addEventListener("storage", heard);
-      beat = setInterval(() => {
-        if (meta) stamp();
-        tell();
-      }, 2000);
-      setTimeout(() => {
-        cb("SUBSCRIBED");
-        last = "";
-        tell();
-      }, 0);
-      return self;
-    },
-    send(msg) {
-      post({ k: "event", payload: msg && msg.payload });
-    },
-    track(next) {
-      meta = next;
-      stamp();
-      post({ k: "presence" });
-      tell();
-    },
-    untrack() {
-      meta = null;
-      const all = read();
-      delete all[key];
-      write(all);
-      post({ k: "presence" });
-    },
-    presenceState() {
-      const out = {};
-      Object.entries(read()).forEach(([k, v]) => {
-        if (v.meta) out[k] = [v.meta];
-      });
-      return out;
-    },
-    close() {
-      if (beat) clearInterval(beat);
-      window.removeEventListener("storage", heard);
-      try {
-        if (bc) bc.close();
-      } catch (e) {}
-      bc = null;
-    }
-  };
-  return self;
-}
-
 /* ---------- opening the channel ----------
    One subscription per person per lesson, and it opens in the lobby. Subscribing
    is not joining: presence only counts who has called track(), so a person who is
    still choosing a camera can see the headcount without being in it. Pressing
-   Join takes the seat on the channel that is already open. */
+   Join takes the seat on the channel that is already open.
+
+   There is one kind of channel: the server's. It used to have a second, local
+   carrier for the demonstration call — BroadcastChannel between two tabs of one
+   browser — and a room with nobody else in it is not a lesson (Ask 7). */
 function roomOpen(cfg) {
   const c = cfg || {};
-  if (!c.local && !roomAvailable()) throw new Error("The realtime library did not load. Reload the page.");
+  if (!roomAvailable()) throw new Error("The realtime library did not load. Reload the page.");
   if (Room.channel) roomLeave();
   Room.me = c.me || { id: "unknown", name: "Someone", role: "learner" };
   Room.on = c.on || {};
@@ -164,23 +52,17 @@ function roomOpen(cfg) {
   Room.seen = new Set();
   Room.seated = false;
 
-  let channel;
-  if (c.local) {
-    channel = roomLocalChannel(c.channel, String(Room.me.id));
-    Room.client = { removeChannel: (ch) => ch.close() };
-  } else {
-    Room.client = window.supabase.createClient(c.url, c.key, {
-      auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
-      global: { headers: c.jwt ? { Authorization: "Bearer " + c.jwt } : {} },
-      realtime: { params: { eventsPerSecond: 20 } }
-    });
-    channel = Room.client.channel(c.channel, {
-      config: {
-        broadcast: { self: false, ack: false },
-        presence: { key: String(Room.me.id) }
-      }
-    });
-  }
+  Room.client = window.supabase.createClient(c.url, c.key, {
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    global: { headers: c.jwt ? { Authorization: "Bearer " + c.jwt } : {} },
+    realtime: { params: { eventsPerSecond: 20 } }
+  });
+  const channel = Room.client.channel(c.channel, {
+    config: {
+      broadcast: { self: false, ack: false },
+      presence: { key: String(Room.me.id) }
+    }
+  });
 
   channel.on("broadcast", { event: "lesson" }, (msg) => roomReceive(msg && msg.payload));
   channel.on("presence", { event: "sync" }, () => roomPeopleChanged());

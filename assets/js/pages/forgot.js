@@ -6,10 +6,11 @@
      sent whether or not the address has an account, because answering
      differently would turn this box into a way of finding out who is enrolled.
 
-   • this device (demo mode) — accounts live in this browser's storage, so there
-     is no inbox to send to. The owner can set a new password here, with the
-     trade-off stated on the page: whoever holds the device can do the same,
-     which is exactly why demo accounts are not for real learners. */
+   • this device (no server configured) — accounts live in this browser's
+     storage, so there is no inbox to send to. The owner can set a new password
+     here, with the trade-off stated on the page: whoever holds the device can
+     do the same, which is exactly why accounts on a device with no server are
+     not for real learners. */
 
 const fgCard = $("#fgCard");
 
@@ -29,7 +30,7 @@ function fgForm() {
   fgPaint(`<h3 style="font-size: 22px; margin-bottom: 6px">${local ? "Set a new password" : "Email me a reset link"}</h3>
     <p class="tiny muted" style="margin: 0 0 14px">${
       local
-        ? "This build is running without a server, so the account is in this browser and we can reset it right here."
+        ? "This copy of PathFinder is running without a server, so the account is in this browser and we can reset it right here."
         : "We send one link, good for an hour. Nothing is said about whether the address is registered."
     }</p>
     <label class="flab" for="fgEmail">Email</label>
@@ -44,7 +45,7 @@ function fgForm() {
     <div class="alert-violet" style="margin-top: 14px; font-size: 12.5px">
       ${ic("i-info", "sm")} ${
         local
-          ? "Accounts created while this build was in demo mode are the only ones reachable from here."
+          ? "Only accounts created on this device are reachable from here."
           : "No confirmation email is involved — this only opens the reset link."
       }
     </div>`);
@@ -73,11 +74,13 @@ async function fgSubmit() {
         (a) => a.email.toLowerCase() === email.toLowerCase()
       );
       if (!acc) {
-        fgError("No account with that email on this device. Create one, or use a demo button on the sign-in page.");
+        fgError("No account with that email on this device. Create one from the sign-in page.");
         return;
       }
+      /* a row left by an older build that opened with no password at all:
+         there is no password here to change, and the page says so */
       if (acc.demo) {
-        fgError("That is a demo account — it opens from the demo buttons, so it has no password to reset.");
+        fgError("That account has no password on this device, so there is nothing to reset.");
         return;
       }
       fgLocalForm(email, acc);
@@ -110,7 +113,7 @@ function fgSent(email) {
 
 function fgLocalForm(email, acc) {
   fgPaint(`<h3 style="font-size: 22px; margin-bottom: 6px">New password for ${esc(acc.name || email)}</h3>
-    <p class="tiny muted" style="margin: 0 0 14px">${esc(email)} · this account lives in this browser.</p>
+    <p class="tiny muted" style="margin: 0 0 14px">${esc(email)} · this account is stored in this browser.</p>
     <label class="flab" for="fgPw">New password</label>
     <input class="input" id="fgPw" type="password" autocomplete="new-password" placeholder="At least 8 characters" />
     <label class="flab" for="fgPw2" style="margin-top: 12px">Again</label>
@@ -121,8 +124,8 @@ function fgLocalForm(email, acc) {
       <a href="signin.html" style="font-weight: 700">Back to sign in</a>
     </div>
     <div class="alert-violet" style="margin-top: 14px; font-size: 12.5px">
-      ${ic("i-shield", "sm")} Anyone holding this device can do this too. That is fine for a demo account and not fine
-      for a real one — real accounts get the emailed link instead.
+      ${ic("i-shield", "sm")} Anyone holding this device can do this too. That is fine for a practice
+      account on a phone with no server and not fine for a real one — real accounts get the emailed link instead.
     </div>`);
   const save = async () => {
     const a = $("#fgPw").value;

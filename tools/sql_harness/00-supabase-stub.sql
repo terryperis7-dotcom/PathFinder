@@ -40,3 +40,30 @@ language sql stable as $$
 $$;
 
 grant usage on schema public, auth to anon, authenticated, service_role;
+
+/* ---------- Storage, as much of it as the schema leans on ----------
+   Supabase keeps objects in `storage.objects` and mints signed URLs from the
+   Storage API, not from SQL. A function that returns a signed URL cannot work
+   on a hosted project either — it can only describe the object and let the
+   browser ask Storage for the URL. So the harness carries the same table and
+   the same helper the hosting API would call: a definition-only stand-in, so a
+   migration can be applied and read here, and nothing pretends to sign. */
+create schema if not exists storage;
+
+create table if not exists storage.buckets (
+  id                 text primary key,
+  name               text not null,
+  public             boolean not null default false,
+  file_size_limit    bigint,
+  allowed_mime_types text[]
+);
+
+create table if not exists storage.objects (
+  id         uuid primary key default gen_random_uuid(),
+  bucket_id  text not null references storage.buckets (id) on delete cascade,
+  name       text not null,
+  owner      uuid,
+  created_at timestamptz not null default now(),
+  unique (bucket_id, name)
+);
+alter table storage.objects enable row level security;

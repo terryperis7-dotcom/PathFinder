@@ -1,11 +1,10 @@
-/* M-Pesa (Daraja) in the page, and the simulator that stands in for it.
+/* M-Pesa (Daraja) in the page.
  *
- * Two modes, one shape:
- *   live   the Daraja functions answer; the learner gets a real STK prompt and
- *          the receipt is the one Safaricom returns
- *   demo   no Daraja secrets (or no Supabase at all); the same card, the same
- *          waiting state, the same success screen, no receipt and a
- *          DEMO label everywhere. No money moves, and nothing pretends it did.
+ * One mode: live. The Daraja functions answer, the learner gets a real STK
+ * prompt and the receipt is the one Safaricom returns. There is no simulator
+ * any more (Ask 7): a deployment without Daraja keys says payments are not
+ * switched on and offers no button, because a "Pay · demo" that moves a session
+ * to Paid without money is a demonstration of a payment, not a payment.
  *
  * Either way the browser never decides the amount. The price comes from the
  * session (rate × minutes used), the row is written server-side, and the card
@@ -39,7 +38,7 @@ function pfPayMask(msisdn) {
    see pfSessFee() in session.js and amountForSession() in _shared/rules.ts. */
 function pfPayAmount(b) {
   if (typeof pfSessFee === "function") return pfSessFee(b);
-  const t = (PF_TUTORS || []).find((x) => x.id === (b && b.tutorId)) || {};
+  const t = (typeof findTutor === "function" ? findTutor(b && b.tutorId) : null) || {};
   const n = Math.round(Number(t.rate));
   return Number.isFinite(n) && n > 0 ? n : 0;
 }
@@ -54,24 +53,24 @@ function pfPaySet(bid, patch) {
 }
 
 function pfPayTutorName(b) {
-  const t = (PF_TUTORS || []).find((x) => x.id === (b && b.tutorId)) || {};
+  const t = (typeof findTutor === "function" ? findTutor(b && b.tutorId) : null) || {};
   return t.name || (b && b.tutor) || "Tutor";
 }
 
-/* live | demo | asking | unreachable — the deployment's answer, not the page's.
+/* live | unconfigured | asking | unreachable — the deployment's answer, not
+   the page's.
 
-   `unreachable` is its own answer on purpose. It used to fall through to
-   "demo", so one failed call to the payment function — a cold start, a phone
-   that had not finished signing in, a page opened before the network came back
-   — put a "Pay · demo" button on a session that was wired to real Daraja. The
-   learner pressed it, got a DEMO receipt, and a real deployment looked broken.
-   A check that did not arrive must never be read as "no Daraja keys". */
+   `unreachable` is its own answer on purpose. It used to fall through to a
+   simulator, so one failed call to the payment function put a demo button on a
+   session that was wired to real Daraja. A check that did not arrive must never
+   be read as "no Daraja keys", and `unconfigured` is a statement only the
+   server can make: it answered, and it has no keys. */
 function pfPayMode() {
-  if (!sb.enabled()) return "demo"; /* no backend at all: this is the simulator */
+  if (!sb.enabled()) return "unconfigured"; /* no backend at all: nothing can be charged */
   const cfg = PF_PAY.cfg;
   if (!cfg) return "asking";
   if (cfg.mode === "unreachable" || cfg.mode === "unknown") return "unreachable";
-  return cfg.configured ? "live" : "demo";
+  return cfg.configured ? "live" : "unconfigured";
 }
 /* Safaricom's test system or the real one. The two behave the same and charge
    differently, and a screen that says "live" on a sandbox is a screen that makes
@@ -81,10 +80,9 @@ function pfPayEnv() {
   const cfg = PF_PAY.cfg;
   return cfg && cfg.mode === "production" ? "production" : "sandbox";
 }
-/* A receipt is something Safaricom issues. The simulator used to print one of its
-   own ("DEMO260101ABCD"), keep it in a ledger, and have the admin console add it
-   up — KES 560 of receipts for money that never existed. It walks the same three
-   beats now and leaves nothing behind but the session's own state. */
+/* A receipt is something Safaricom issues, and nothing else prints one. A
+   receipt an older build made up ("DEMO260101ABCD") is not a receipt: it is
+   ignored here and removed from the device on sight (core.js). */
 function pfHasReceipt(b) {
   const code = b ? pfReceiptFor(b).code : "";
   return Boolean(code) || (Boolean(b) && pfPayMode() === "live");
@@ -92,7 +90,7 @@ function pfHasReceipt(b) {
 
 /* One question per page visit: is this deployment able to take money? */
 async function pfPayConfig(force) {
-  if (!sb.enabled()) return { configured: false, mode: "demo" };
+  if (!sb.enabled()) return { configured: false, mode: "unconfigured" };
   if (!force && PF_PAY.cfg && Date.now() - PF_PAY.cfgAt < 60000) return PF_PAY.cfg;
   try {
     const cfg = await sb.fn("pay", { op: "health" });
@@ -129,7 +127,7 @@ function pfPayPanel(b) {
     const receipt = (row && row.receipt) || b.receipt || "";
     const inAdvance = !pfIsPaid(b);
     return `<div class="pay-line ok"><span class="chip green" style="font-size:9.5px">${ic("i-check", "sm")} ${inAdvance ? "Paid · room unlocked" : "Paid"}</span>
-      <span class="tiny">${esc(price)}${receipt ? " · receipt " + esc(receipt) : ""}${b.receipt && String(b.receipt).indexOf("DEMO") === 0 ? " · DEMO" : ""}${
+      <span class="tiny">${esc(price)}${receipt ? " · receipt " + esc(receipt) : ""}${
         inAdvance ? " · the call opens when you both join; PathFinder pays the tutor at the end of the week." : ""
       }</span></div>`;
   }
@@ -165,10 +163,13 @@ function pfPayPanel(b) {
       return `<div class="pay-line"><span class="chip lime" style="font-size:9.5px">${ic("i-coins", "sm")} ${esc(price)}</span>
         <span class="tiny">The tutor has accepted. Pay now and the room opens — PathFinder holds it and pays the tutor at the end of the week.</span>
         <button class="btn btn-lime btn-sm" data-pay-start="${b.id}">${ic("i-coins", "sm")} Pay ${esc(price)}</button></div>`;
-    if (mode === "demo")
-      return `<div class="pay-line"><span class="chip" style="font-size:9.5px">${ic("i-coins", "sm")} ${esc(price)} <b>DEMO</b></span>
-        <span class="tiny">The tutor has accepted. In this build the prompt is simulated — the same three beats, no money moving — and paying it is what unlocks the room.</span>
-        <button class="btn btn-lime btn-sm" data-pay-demo="${b.id}">${ic("i-coins", "sm")} Pay ${esc(price)} · demo</button></div>`;
+    if (mode === "unconfigured")
+      return `<div class="pay-line"><span class="chip amber" style="font-size:9.5px">${ic("i-info", "sm")} ${esc(price)}</span>
+        <span class="tiny">The tutor has accepted, but payments are not switched on for this deployment yet, so nothing can be paid here — and nothing has been charged.</span></div>`;
+    if (mode === "unreachable")
+      return `<div class="pay-line bad"><span class="chip amber" style="font-size:9.5px">${ic("i-info", "sm")} Payment service unreachable</span>
+        <span class="tiny">The payment function did not answer, so this card cannot offer a prompt yet. Nothing has been charged.</span>
+        <button class="btn btn-ghost btn-sm" data-pay-retry="${b.id}">${ic("i-refresh", "sm")} Retry</button></div>`;
     return `<div class="pay-line"><span class="chip" style="font-size:9.5px">${ic("i-coins", "sm")} ${esc(price)}</span>
       <span class="tiny">Checking how this deployment takes payments…</span></div>`;
   }
@@ -177,17 +178,16 @@ function pfPayPanel(b) {
      about the session they just sat through. Paying and signing are one press,
      because a signature on an unpaid session is a signature on nothing. */
   if (phase === "Ended") {
-    const demo = mode === "demo";
     const pay =
       mode === "live"
         ? `<button class="btn btn-lime btn-sm" data-pay-start="${b.id}">${ic("i-coins", "sm")} Pay ${esc(price)}</button>`
-        : demo
-          ? `<button class="btn btn-lime btn-sm" data-pay-demo="${b.id}">${ic("i-coins", "sm")} Pay ${esc(price)} · demo</button>`
-          : mode === "unreachable"
-            ? `<button class="btn btn-ghost btn-sm" data-pay-retry="${b.id}">${ic("i-refresh", "sm")} Retry the payment check</button>`
+        : mode === "unreachable"
+          ? `<button class="btn btn-ghost btn-sm" data-pay-retry="${b.id}">${ic("i-refresh", "sm")} Retry the payment check</button>`
+          : mode === "unconfigured"
+            ? ""
             : `<span class="chip" style="font-size:9.5px">${ic("i-clock", "sm")} Checking…</span>`;
-    return `<div class="pay-line"><span class="chip lime" style="font-size:9.5px">${ic("i-coins", "sm")} ${esc(price)}${demo ? " <b>DEMO</b>" : ""}</span>
-      <span class="tiny">The session has ended. Pay and sign it complete, or ask for a refund if the tutor was not teaching — an admin decides within 3 days.${demo ? " This is the simulator: it walks the same three beats. <b>No money moves.</b>" : mode === "unreachable" ? " The payment service did not answer, so nothing is being offered until it does — this is not a demo build. Check your connection and retry." : ""}</span>
+    return `<div class="pay-line"><span class="chip lime" style="font-size:9.5px">${ic("i-coins", "sm")} ${esc(price)}</span>
+      <span class="tiny">The session has ended. Pay and sign it complete, or ask for a refund if the tutor was not teaching — an admin decides within 3 days.${mode === "unconfigured" ? " Payments are not switched on for this deployment yet, so there is nothing to pay here. <b>Nothing has been charged.</b>" : mode === "unreachable" ? " The payment service did not answer, so nothing is being offered until it does. Check your connection and retry." : ""}</span>
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
         ${pay}
         <button class="btn btn-ghost btn-sm" data-sign-done="${b.id}">${ic("i-check", "sm")} Sign complete</button>
@@ -206,115 +206,8 @@ function pfPayPanel(b) {
     return `<div class="pay-line bad"><span class="chip amber" style="font-size:9.5px">${ic("i-info", "sm")} Payment service unreachable</span>
       <span class="tiny">The payment function did not answer, so this card cannot offer a prompt yet. Nothing has been charged.</span>
       <button class="btn btn-ghost btn-sm" data-pay-retry="${b.id}">${ic("i-refresh", "sm")} Retry</button></div>`;
-  return `<div class="pay-line"><span class="chip lime" style="font-size:9.5px">${ic("i-coins", "sm")} ${esc(price)} <b>DEMO</b></span>
-    <span class="tiny">The simulator walks the whole payment — asked, waiting, paid — so the flow can be seen end to end. No money moves.</span>
-    <button class="btn btn-lime btn-sm" data-pay-demo="${b.id}">${ic("i-coins", "sm")} Pay · demo</button></div>`;
-}
-
-/* ---------- the demo simulator ----------
-   Same three beats as Safaricom: ask, wait, answer. The wait is on a timer, no
-   receipt is made up, and the session moves Ended → Paid
-   through pfMove() — exactly the move the database makes on a real callback. */
-function pfPayDemoModal(b) {
-  const amount = pfPayAmount(b);
-  openModal(`<div style="display:flex;gap:12px;align-items:center;margin-bottom:8px">
-      <span class="tile lime">${ic("i-coins", "lg")}</span>
-      <div style="flex:1;min-width:0"><h3 style="font-size:18px">Pay ${esc(amount ? "KES " + amount : "the tutor's rate")} · demo</h3>
-        <p class="tiny muted">This deployment has no Daraja keys, so this is the simulator: the same screens, and no money moving anywhere.</p></div>
-      <button class="modal-x" data-close type="button" aria-label="Close">${ic("i-x")}</button></div>
-    <label class="flab" for="payPhone">Safaricom number</label>
-    <input class="input" id="payPhone" type="tel" inputmode="numeric" autocomplete="tel" placeholder="0712 345 678" value="" />
-    <div id="payErr" class="alert-red" style="display:none;margin-top:10px"></div>
-    <div class="alert-mock" style="margin-top:12px;font-size:12.5px">${ic("i-info", "sm")} <b>DEMO</b> — no prompt is sent, nothing is charged, and no receipt is issued.${
-      typeof sb !== "undefined" && sb.enabled()
-        ? " On this deployment a demo is kept on this device only: it does not pay a tutor and it does not unlock the lesson room."
-        : ""
-    }</div>
-    <div style="display:flex;gap:10px;margin-top:16px"><button class="btn btn-ghost" data-close>Cancel</button>
-      <button class="btn btn-lime" id="payDemoGo" style="margin-left:auto">${ic("i-send", "sm")} Send the demo prompt</button></div>`);
-  const go = () => pfPayDemoStart(b, ($("#payPhone") && $("#payPhone").value) || "");
-  if ($("#payDemoGo")) $("#payDemoGo").addEventListener("click", go);
-  if ($("#payPhone"))
-    $("#payPhone").addEventListener("keydown", (e) => {
-      if (e.key === "Enter") go();
-    });
-}
-
-/* The answer screen. It states what happened in the order a person reads it:
-   the amount, the session, and that it was a demo. */
-function pfPaySuccessHTML(b, amount) {
-  return `<div style="display:flex;gap:12px;align-items:center;margin-bottom:10px">
-      <span class="tile lime">${ic("i-check", "lg")}</span>
-      <div style="flex:1;min-width:0"><h3 style="font-size:19px">Payment successful</h3>
-        <p class="tiny muted">${esc(b.subject || "Session")} with ${esc(pfPayTutorName(b))} · ${esc(pfSessMinutesBilled ? pfSessMinutesBilled(b) : "")} minutes</p></div>
-      <button class="modal-x" data-close type="button" aria-label="Close">${ic("i-x")}</button></div>
-    <div class="ac-kpi" style="margin-bottom:10px"><b>KES ${esc(amount)}</b><span>paid</span><small>simulated — no receipt</small></div>
-    <div class="ac-list">
-      <div class="ac-li"><span class="ac-dot green">${ic("i-check")}</span><div class="ac-mid"><b>Session marked paid</b><span>The tutor sees it as Paid, and the room opens.</span></div></div>
-      <div class="ac-li"><span class="ac-dot amber">${ic("i-info")}</span><div class="ac-mid"><b>This was the demo</b><span>No M-Pesa prompt was sent and no money moved, so there is no receipt and nothing in the ledger. Add the Daraja secrets and the same button charges for real.</span></div></div>
-    </div>
-    <div style="display:flex;gap:10px;margin-top:16px">
-      <button class="btn btn-ghost" data-close>Done</button>
-      <a class="btn btn-lime" style="margin-left:auto" href="${typeof urlFor === "function" ? urlFor("sessions") : "../student/sessions.html"}">${ic("i-cal", "sm")} My sessions</a>
-    </div>`;
-}
-
-async function pfPayDemoStart(b, phoneRaw) {
-  const err = $("#payErr");
-  const say = (m) => {
-    if (err) {
-      err.textContent = m;
-      err.style.display = m ? "block" : "none";
-    } else toast(m, "i-info", true);
-  };
-  const msisdn = pfPayNormalise(phoneRaw);
-  if (!msisdn) return say("Enter a Safaricom number, for example 0712 345 678.");
-  /* Before the room opens the learner pays; after it closes they settle what the
-     clock says. Anything else has nothing to pay. */
-  const ph = pfPhase(b);
-  if (ph !== "Ended" && ph !== "Confirmed" && ph !== "Running")
-    return say("This session is " + pfPhaseWord(ph).toLowerCase() + " — there is nothing to pay on it yet.");
-  const amount = pfPayAmount(b);
-  if (!amount) return say("This session has no price yet: the tutor's rate is missing.");
-  const masked = pfPayMask(msisdn);
-  const btn = $("#payDemoGo");
-  if (btn) btn.disabled = true;
-
-  /* beat one: asked */
-  pfPaySet(b.id, {
-    status: "sent",
-    masked: masked,
-    amount: amount,
-    message: "Demo prompt sent. Enter your PIN on the phone…"
-  });
-  closeModal();
-  toast("Demo prompt sent to " + masked, "i-coins");
-  if (typeof renderMySessions === "function") renderMySessions();
-  if ($("#inboxBox") && typeof renderInbox === "function") renderInbox();
-
-  /* beat two: the wait, on a timer rather than on the reader's patience */
-  await new Promise((r) => setTimeout(r, 2200));
-
-  /* beat three: the answer */
-  pfPaySet(b.id, { status: "success", amount: amount, message: "Demo payment. No money moved." });
-  /* what a refund is worked out from; it is the session's own field, not a receipt */
-  b.paidAmount = amount;
-  pfPayMark(b, "");
-  if (typeof pfEvent === "function") pfEvent("payment_success", { amount: amount });
-  if (typeof pfNotify === "function")
-    pfNotify({
-      to: "tutor",
-      kind: "system",
-      from: "M-Pesa · demo",
-      title: "A session was paid for",
-      body: (b.subject || "Session") + " · KES " + amount + " (demo, no money moved)",
-      link: "sessions"
-    });
-  openModal(pfPaySuccessHTML(b, amount));
-  if (typeof renderMySessions === "function") renderMySessions();
-  if ($("#inboxBox") && typeof renderInbox === "function") renderInbox();
-  if (typeof pfSessionPageRepaint === "function") pfSessionPageRepaint();
-  if (typeof renderRoom === "function" && document.getElementById("roomBox")) renderRoom();
+  return `<div class="pay-line"><span class="chip" style="font-size:9.5px">${ic("i-info", "sm")} ${esc(price)}</span>
+    <span class="tiny">Payments are not switched on for this deployment yet, so there is nothing to pay here. <b>Nothing has been charged.</b></span></div>`;
 }
 
 /* ---------- asking for a refund ----------
@@ -377,11 +270,23 @@ function pfRefundModal(b) {
    "Does Daraja actually reach a phone?" is a question the person running this
    has to be able to answer before trusting anything else, and they may have no
    booking to hang it on. This sends KES 1 to a number you type, records that it
-   was a test, and never touches a session or a settlement. In demo mode it
-   simulates the same round trip so the interface can be tried without secrets. */
+   was a test, and never touches a session or a settlement. With no keys there is
+   nothing to test: the card says so and offers no button. */
 function pfPayTestPanel() {
-  const mode = typeof pfPayMode === "function" ? pfPayMode() : "demo";
+  const mode = typeof pfPayMode === "function" ? pfPayMode() : "unconfigured";
   const last = S.payTest || null;
+  if (mode !== "live") {
+    return `<section class="card" id="payTestCard">
+    <div class="sec-head"><div><h3>Test the M-Pesa connection</h3>
+      <p class="tiny muted">One shilling, no session attached. This is how you find out whether the prompt reaches a phone before trusting a real lesson payment.</p></div>
+      <span class="chip amber">Not configured</span></div>
+    <p class="tiny muted">${ic("i-info", "sm")} ${
+      mode === "unreachable" || mode === "asking"
+        ? "The payment service did not answer, so there is nothing to test yet. Check the connection and reload."
+        : "This deployment has no Daraja keys, so no prompt can be sent. Nothing is charged and nothing is simulated."
+    }</p>
+  </section>`;
+  }
   return `<section class="card" id="payTestCard">
     <div class="sec-head"><div><h3>Test the M-Pesa connection</h3>
       <p class="tiny muted">One shilling, no session attached. This is how you find out whether the prompt reaches a phone before trusting a real lesson payment.</p></div>
@@ -391,15 +296,13 @@ function pfPayTestPanel() {
     <div class="paytest-row">
       <input class="input" id="payTestPhone" type="tel" inputmode="numeric" placeholder="0712 345 678" aria-label="Safaricom number" style="max-width:220px">
       <button class="btn btn-lime" id="payTestGo">${ic("i-send", "sm")} Send KES 1</button>
-      ${last ? `<span class="tiny muted">Last: <b>${esc(last.masked || "masked")}</b> · ${esc(last.state)}${last.at ? " · " + esc(new Date(last.at).toLocaleTimeString()) : ""}</span>` : ""}
+      ${last && last.mode === "live" ? `<span class="tiny muted">Last: <b>${esc(last.masked || "masked")}</b> · ${esc(last.state)}${last.at ? " · " + esc(new Date(last.at).toLocaleTimeString()) : ""}</span>` : ""}
     </div>
     <div id="payTestOut" class="paytest-out" role="status"></div>
     <p class="tiny muted" style="margin-top:8px">${ic("i-shield", "sm")} ${
-      mode !== "live"
-        ? "Nothing is sent anywhere in this build — the same screens and the same words, driven by a simulator. Deploy the pay function and this button becomes a real prompt."
-        : pfPayEnv() === "sandbox"
-          ? "Safaricom's sandbox: no real money moves. The prompt does not ring a phone — approve it in the Daraja portal's simulator, and the callback comes back to this deployment exactly as it would in production. The amount is fixed at KES 1 on the server."
-          : "The amount is fixed at KES 1 on the server; this button cannot ask for any other figure."
+      pfPayEnv() === "sandbox"
+        ? "Safaricom's sandbox: no real money moves. The prompt does not ring a phone — approve it in the Daraja portal's simulator, and the callback comes back to this deployment exactly as it would in production. The amount is fixed at KES 1 on the server."
+        : "The amount is fixed at KES 1 on the server; this button cannot ask for any other figure."
     }</p>
   </section>`;
 }
@@ -417,21 +320,10 @@ async function pfPayTest() {
   const btn = $("#payTestGo");
   if (btn) btn.disabled = true;
   say("Asking Safaricom for a prompt to " + masked + "…");
-  const mode = typeof pfPayMode === "function" ? pfPayMode() : "demo";
+  const mode = typeof pfPayMode === "function" ? pfPayMode() : "unconfigured";
   if (mode !== "live") {
-    await new Promise((r) => setTimeout(r, 900));
-    S.payTest = { masked, state: "simulated", at: Date.now(), mode: "demo" };
-    save();
-    /* repaint the card so the "Last:" line updates, then speak into the new
-       node — the old one is gone the moment the page re-renders */
-    if (typeof renderCheckout === "function") renderCheckout();
-    const out2 = $("#payTestOut");
-    if (out2) {
-      out2.textContent =
-        "Simulated: a KES 1 prompt would have gone to " + masked + ". No request left this device, and nothing was charged.";
-      out2.className = "paytest-out";
-    }
-    return;
+    if (btn) btn.disabled = false;
+    return say("Payments are not switched on for this deployment yet — no prompt was sent and nothing was charged.", true);
   }
   try {
     const r = await sb.fn("pay", { phone: msisdn, test: true });
@@ -521,23 +413,6 @@ function pfPayModal(b) {
     });
 }
 
-/* The other half of a simulated prompt: the learner confirms the PIN. It is
-   written as a payment row with demo:true so nothing on the page can mistake it
-   for a receipt, and so the session shows the same "paid" state the live path
-   produces. */
-async function pfPayDemoConfirm(bid, amount) {
-  await new Promise((r) => setTimeout(r, 1400));
-  const key = String(bid);
-  pfPaySet(key, {
-    status: "success",
-    demo: true,
-    amount,
-    message: "Simulated payment — no money moved."
-  });
-  if (typeof renderMySessions === "function") renderMySessions();
-  toast("Simulated payment complete — nothing was charged", "i-check");
-}
-
 async function pfPayStart(b, phoneRaw) {
   const err = $("#payErr");
   const say = (m) => {
@@ -549,35 +424,10 @@ async function pfPayStart(b, phoneRaw) {
   const msisdn = pfPayNormalise(phoneRaw);
   if (!msisdn) return say("Enter a Safaricom number, for example 0712 345 678.");
   const bid = Number(b && b.id);
-  /* Demo is where the pay button gets tried, and a demo session is a row in a
-     browser, not a booking in a database. Refusing here was the reason nobody
-     could test the flow: the one place it had to work was the one place it
-     would not run. In demo the whole round trip is simulated and labelled; a
-     live build still refuses a session with no database row, because there is
-     genuinely nothing to charge. */
-  const demo = typeof pfPayMode === "function" ? pfPayMode() !== "live" : true;
-  if (!bid && !demo) return say("This session has no database row, so there is nothing to pay against.");
+  /* nothing can be charged against a session that is not a row on the server */
+  if (!bid) return say("This session has no database row, so there is nothing to pay against.");
   const btn = $("#payGo");
   if (btn) btn.disabled = true;
-  if (demo) {
-    const masked0 = pfPayMask(msisdn);
-    const amount0 = pfPayAmount(b) || 450;
-    say("");
-    pfPaySet(bid || "demo", { status: "pending", message: "Asking Safaricom…", masked: masked0, amount: amount0 });
-    if (typeof renderMySessions === "function") renderMySessions();
-    await new Promise((r) => setTimeout(r, 1100));
-    pfPaySet(bid || "demo", {
-      status: "sent",
-      masked: masked0,
-      amount: amount0,
-      message: "SIMULATED prompt. Enter any PIN in the demo — no money moves."
-    });
-    closeModal();
-    toast("Simulated prompt sent — this build charges nobody", "i-coins");
-    if (typeof pfEvent === "function") pfEvent("payment_started", { amount: amount0, demo: true });
-    if (typeof pfPayDemoConfirm === "function") pfPayDemoConfirm(bid || "demo", amount0);
-    return;
-  }
   pfPaySet(bid, { status: "pending", message: "Asking Safaricom…", masked: pfPayMask(msisdn) });
   if (typeof renderMySessions === "function") renderMySessions();
   try {
@@ -687,12 +537,6 @@ function markBookingPaid(bid, receipt) {
 
 function pfPayWire(root) {
   if (!root) return;
-  $$("[data-pay-demo]", root).forEach((btn) =>
-    btn.addEventListener("click", () => {
-      const b = (S.bookings || []).find((x) => String(x.id) === String(btn.dataset.payDemo));
-      if (b) pfPayDemoModal(b);
-    })
-  );
   $$("[data-pay-start]", root).forEach((btn) =>
     btn.addEventListener("click", () => {
       const b = (S.bookings || []).find((x) => String(x.id) === String(btn.dataset.payStart));
@@ -726,7 +570,7 @@ function pfPayWire(root) {
       if (typeof pfPayEnv === "function" && PF_PAY.cfg) {
         const m = pfPayMode();
         toast(
-          m === "live" ? "Payment service is up" : m === "unreachable" ? "Still no answer — try again in a moment" : "This build has no Daraja keys",
+          m === "live" ? "Payment service is up" : m === "unreachable" ? "Still no answer — try again in a moment" : "Payments are not switched on for this deployment",
           m === "live" ? "i-check" : "i-info",
           m !== "live"
         );
@@ -828,7 +672,7 @@ function pfReceiptHTML(b) {
 }
 function pfReceiptModal(b) {
   if (!b) return toast("That receipt is not on this device.", "i-info", true);
-  if (!pfHasReceipt(b)) return toast("This was a demo payment: no money moved, so there is no receipt.", "i-info");
+  if (!pfHasReceipt(b)) return toast("There is no receipt for this session: no M-Pesa payment was recorded against it.", "i-info");
   openModal(pfReceiptHTML(b));
   const pr = document.getElementById("rcptPrint");
   if (pr)
@@ -858,7 +702,7 @@ function pfReceiptWire() {
 /* Ask once per visit, then repaint so the button appears if it can work. */
 function pfPayBoot() {
   if (!sb.enabled()) {
-    PF_PAY.cfg = { configured: false, mode: "demo" };
+    PF_PAY.cfg = { configured: false, mode: "unconfigured" };
     return;
   }
   /* nothing to ask about: a tutor never pays, and a learner with no confirmed

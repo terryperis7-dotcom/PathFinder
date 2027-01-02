@@ -192,94 +192,6 @@ async function apiCall(path, options, retried) {
   return body;
 }
 
-/* ============================================================
-   The demo call — no sign-in, no server
-
-   The rest of the site runs on this device until someone signs in, and the
-   lesson page was the one place that refused to: a person clicking a session
-   link in the demo build hit a sign-in wall. In demo there is no account to
-   sign in with, so the call opens locally instead.
-
-   What that means, exactly, and the page says all of it:
-     • your own camera and microphone, in the real call UI (lobby, board, notes,
-       chat, hand, clock, settlement) — all of it running in this browser;
-     • nobody else can be in the room, because a room is a channel on the
-       server and a channel needs a token the server mints for a signed-in
-       person. There is no pretending otherwise;
-     • nothing is recorded, billed or sent anywhere. The clock and the fee are
-       local, and the settlement is marked as a demo settlement.
-   ============================================================ */
-
-function demoState() {
-  try {
-    return JSON.parse(localStorage.getItem("pf-state-v1")) || {};
-  } catch (e) {
-    return {};
-  }
-}
-
-function demoBooking(bookingId) {
-  const st = demoState();
-  const list = Array.isArray(st.bookings) ? st.bookings : [];
-  return list.find((b) => String(b && b.id) === String(bookingId)) || null;
-}
-
-function demoRate() {
-  const st = demoState();
-  const rate = Number(st.tutorApp && st.tutorApp.rate);
-  return Number.isFinite(rate) && rate > 0 ? Math.round(rate) : 450;
-}
-
-/* The same keys lesson_brief() returns, filled from the booking on this device,
-   so every screen in the call works without knowing where the brief came from. */
-function demoBrief(bookingId, role) {
-  const b = demoBooking(bookingId) || {};
-  const minutes = Math.max(15, Math.round(Number(b.minutes) || 60));
-  const rate = Math.round(Number(b.rateKes)) || demoRate();
-  const fee = Math.max(10, Math.round((rate * minutes) / 60 / 10) * 10);
-  const side = role === "tutor" ? "tutor" : "learner";
-  /* a group lesson is the same room with more people in it: the tutor's
-     invitations are kept on the booking, so the lobby can say how many seats
-     were offered instead of pretending it is always two */
-  const guests = Array.isArray(b.guests) ? b.guests.filter(Boolean) : [];
-  const prof = demoState().profile || {} || {};
-  /* empty when the device does not know the tutor's name: "Tutor: your tutor"
-     is worse than saying nothing */
-  const tutorName = b.tutorName || b.tutor || (side === "tutor" ? "You (demo tutor)" : "");
-  const learnerName = b.learner || (side === "learner" ? "You (demo learner)" : "the learner");
-  return {
-    booking_id: Number(bookingId) || 0,
-    role: side,
-    state: b.status === "Running" ? "Running" : "Confirmed",
-    subject: b.subject || "Demo lesson",
-    slot_label: b.slot || "",
-    mode_label: b.mode === "In person" ? "In person" : "Online",
-    minutes: minutes,
-    extra_minutes: Math.max(0, Math.round(Number(b.extraMinutes) || 0)),
-    duration_label: minutes + " min",
-    started_at: b.startedAt ? new Date(b.startedAt).toISOString() : null,
-    ended_at: null,
-    server_now: new Date().toISOString(),
-    rate_kes: rate,
-    fee_kes: fee,
-    tutor_name: tutorName,
-    learner_name: learnerName,
-    my_id: "demo-" + side,
-    /* the name field starts with the name this device already knows, and is
-       empty (never "You (demo tutor)") when it knows nothing */
-    my_name: String(prof.name || "").trim(),
-    guests: guests.map((g) => ({ name: typeof g === "string" ? g : g.name || "Learner" })),
-    group: guests.length > 0,
-    people_total: 2 + guests.length,
-    seats_total: 2 + guests.length,
-    fee_label: "KSh " + fee.toLocaleString(),
-    paid: Boolean(b.paidAt || b.status === "Paid"),
-    settlement: null,
-    /* the one flag the whole page reads */
-    demo: true
-  };
-}
-
 /* ---------- who am I in this lesson ---------- */
 async function apiBrief(bookingId) {
   const rows = await apiCall("/rest/v1/rpc/lesson_brief", {
@@ -333,6 +245,92 @@ async function apiSendChat(bookingId, body) {
     method: "POST",
     body: { p_booking: Number(bookingId), p_body: String(body || "").slice(0, 500) }
   });
+}
+
+/* ---------- files in the room ----------
+   The room does not load the shell's supabase client, so the three Storage calls
+   it needs live here, next to the RPCs that go with them:
+     apiUploadObject(path, file)   PUT the bytes at the path the server chose
+     apiSignFile(path)             a signed url for one object, a minute long
+     apiChatFileUrl(fileId)        ask which path this account may read, then sign it
+   The browser never chooses a path: `lesson_chat_file()` picks it from the row's
+   id, and `chat_file_path()` refuses a file the caller is not on. */
+async function apiUploadObject(path, file) {
+  apiSyncJwt();
+  await apiKeepFresh(600);
+  const res = await fetch(
+    API.url + "/storage/v1/object/chat-files/" + String(path || "").split("/").map(encodeURIComponent).join("/"),
+    {
+      method: "POST",
+      headers: {
+        apikey: API.key,
+        Authorization: "Bearer " + API.jwt,
+        "Content-Type": (file && file.type) || "application/octet-stream",
+        "x-upsert": "true"
+      },
+      body: file
+    }
+  );
+  if (!res.ok) {
+    const j = await res.json().catch(() => ({}));
+    throw new Error(j.message || j.error || "The file did not upload (" + res.status + ")");
+  }
+  return true;
+}
+
+async function apiSignFile(path) {
+  apiSyncJwt();
+  await apiKeepFresh(600);
+  const res = await fetch(
+    API.url + "/storage/v1/object/sign/chat-files/" + String(path || "").split("/").map(encodeURIComponent).join("/"),
+    {
+      method: "POST",
+      headers: {
+        apikey: API.key,
+        Authorization: "Bearer " + API.jwt,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({ expiresIn: 60 })
+    }
+  );
+  const j = await res.json().catch(() => ({}));
+  if (!res.ok || !j.signedURL) throw new Error(j.message || j.error || "That file cannot be opened right now");
+  return API.url + "/storage/v1" + j.signedURL;
+}
+
+async function apiChatFileUrl(fileId) {
+  const path = await apiCall("/rest/v1/rpc/chat_file_path", {
+    method: "POST",
+    body: { p_file: Number(fileId) }
+  });
+  if (!path || typeof path !== "string") throw new Error("That file is not available");
+  return apiSignFile(path);
+}
+
+/* A file in the room's own chat: the row is registered server-side (which picks
+   the object path and checks the type), the bytes are uploaded to that path,
+   and the upload is marked finished so the other side can open it. A caption
+   the server holds back comes back flagged — the row is on screen, the words
+   are not, and the caller is told why. */
+async function apiSendChatFile(bookingId, info) {
+  const o = info || {};
+  const row = await apiCall("/rest/v1/rpc/lesson_chat_file", {
+    method: "POST",
+    body: {
+      p_booking: Number(bookingId),
+      p_name: String(o.name || "document").slice(0, 120),
+      p_mime: String(o.mime || ""),
+      p_bytes: Number(o.bytes) || 0,
+      p_caption: String(o.caption || "").slice(0, 500)
+    }
+  });
+  if (!row || !row.file_id) throw new Error("The file was not registered");
+  if (o.file) {
+    await apiUploadObject(row.file_path || ("chat-files/" + row.file_id + "/" + o.name), o.file);
+    await apiCall("/rest/v1/rpc/message_file_sent", { method: "POST", body: { p_file: row.file_id } });
+    row.file_ready = true;
+  }
+  return row;
 }
 
 async function apiSaveNotes(bookingId, body) {

@@ -22,13 +22,13 @@ const fs = require("fs"),
 const ROOT = path.resolve(__dirname, "..");
 
 const STUDENT = {
-  id: "demo-stu",
+  id: "u-stu-1",
   name: "Wanjiku Muthoni",
-  email: "student@demo.pathfinder.ke",
+  email: "student@example.ke",
   role: "student",
   token: "jwt-student"
 };
-const TUTOR = { id: "demo-tut", name: "Brian Otieno", role: "tutor", tutorId: "t1", token: "jwt-tutor" };
+const TUTOR = { id: "u-tut-1", name: "Brian Otieno", role: "tutor", tutorId: "t1", token: "jwt-tutor" };
 
 const BOOKING = 1042;
 
@@ -45,7 +45,7 @@ function brief(extra) {
       duration_label: "60 min",
       tutor_name: "Brian Otieno",
       learner_name: "Wanjiku Muthoni",
-      my_id: "demo-stu",
+      my_id: "u-stu-1",
       my_name: "Wanjiku Muthoni",
       people_total: 2,
       fee_label: "KSh 500",
@@ -262,7 +262,7 @@ function open(options) {
       beforeParse(w) {
         if (o.session !== null) w.localStorage.setItem("pf-session-v1", JSON.stringify(o.session || STUDENT));
         /* "no account on this device" has to mean that: a stale session from
-           another case in this file must not sign the demo in */
+           another case in this file must not sign this one in */
         else {
           w.localStorage.clear();
           w.localStorage.removeItem("pf-session-v1");
@@ -293,15 +293,6 @@ function open(options) {
 
 const settle = (w, ms) => new Promise((r) => setTimeout(r, ms || 200));
 const $ = (w, sel) => w.document.querySelector(sel);
-/* A device with no account now gets the sign-in card first; the demo room is a
-   button on it. Blocks that want the demo press that, the way a person would. */
-async function enterDemo(w, ms) {
-  const b = $(w, "#demoRoomBtn");
-  click(w, b);
-  await settle(w, ms || 300);
-  return !!b;
-}
-
 const click = (w, el) => el && el.dispatchEvent(new w.MouseEvent("click", { bubbles: true }));
 const confirmSheet = async (w) => {
   /* "Finish and settle?": the box is the agreement, the button sends it */
@@ -364,11 +355,11 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     );
   }
 
-  /* ---------- 1. no sign-in on this device: the demo call ---------- */
+  /* ---------- 1. no sign-in on this device: no room, and no demonstration ----------
+     Ask 7: the demonstration room is gone. A lesson link on a device with no
+     account says what is missing and offers the way back — it does not open a
+     one-person room, and it does not offer a demo one. */
   {
-    /* No account on this device and no chooser either: the page walks straight
-       onto the same pre-join card a signed-in person sees. The demo booking is
-       on the device already, the way the rest of the demo is. */
     const { w, errs } = await open({
       session: null,
       store: {
@@ -400,42 +391,52 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     check("no sign-in: and the button says so", /sign in and come back/i.test(text(w, "#stateRetry")), text(w, "#stateRetry"));
     check("no sign-in: no token is asked for", fetches(w, "agora-token").length === 0);
     check("no sign-in: no camera is opened behind the card", w.__tracks.length === 0, String(w.__tracks.length));
+    check("no sign-in: there is no demonstration room offered", !$(w, "#demoRoomBtn") && w.eval("typeof lessonDemoEnter") === "undefined");
+    check("no sign-in: no demo language on the card", !/demo/i.test(text(w, "#stateText") + " " + text(w, "#stateExtra")), text(w, "#stateExtra"));
+    check("no sign-in: no page error on the way to it", errs.length === 0, errs.join(" | "));
 
-    /* the demo is still there — as a choice that says what it is */
+    /* ?sample=1 is not a back door into a furnished room */
+    const sample = await open({ session: null, url: "http://localhost/lesson/index.html?sample=1" });
     check(
-      "no sign-in: the demo is offered, by name",
-      /demo room/i.test(text(w, "#stateExtra")),
-      text(w, "#stateExtra")
+      "no sample: ?sample=1 opens no room either",
+      !visible(sample.w, "#lobbyScreen") && !visible(sample.w, "#liveScreen"),
+      text(sample.w, "#stateTitle")
     );
+    check("no sample: the sample module is not in the page", sample.w.eval("typeof sampleBrief") === "undefined" && sample.w.eval("typeof sampleWanted") === "undefined");
+    check("no sample: and nothing was fetched for it", sample.w.__calls.fetch.length === 0, JSON.stringify(calls(sample.w, "fetch")));
+
+    /* the lobby's own buttons: they were on screen and did nothing */
+    const signed = await open({ brief: brief() });
+    const micBtn = $(signed.w, "#selfMicBtn");
+    const camBtn = $(signed.w, "#selfCamBtn");
+    check("controls: the lobby's microphone starts on", micBtn.getAttribute("aria-pressed") === "true");
+    click(signed.w, micBtn);
+    await settle(signed.w, 120);
     check(
-      "no sign-in: and it says nobody else is in it",
-      /nobody else is in it/i.test(text(w, "#stateExtra")),
-      text(w, "#stateExtra")
+      "controls: pressing it mutes",
+      micBtn.getAttribute("aria-pressed") === "false",
+      micBtn.getAttribute("aria-pressed")
     );
-    const demoBtn = $(w, "#demoRoomBtn");
-    check("no sign-in: the demo has its own button", Boolean(demoBtn));
-    click(w, demoBtn);
-    await settle(w, 300);
-    check("demo: the choice opens the pre-join card", visible(w, "#lobbyScreen") && !visible(w, "#stateScreen"));
+    check("controls: and the icon says so", (micBtn.querySelector("use").getAttribute("href") || "") === "#li-mic-off");
     check(
-      "demo: there is no role chooser to get wrong",
-      !$(w, "[data-demo-role]") && !/join this lesson without signing in/i.test(w.document.body.textContent || "")
+      "controls: and it is a button with an action label",
+      /unmute/i.test(micBtn.getAttribute("aria-label") || ""),
+      micBtn.getAttribute("aria-label")
     );
-    check("demo: the card says it is a demo call", /demo call/i.test(text(w, "#lobbyBanner")), text(w, "#lobbyBanner"));
+    click(signed.w, micBtn);
+    await settle(signed.w, 120);
+    check("controls: pressing again unmutes", micBtn.getAttribute("aria-pressed") === "true");
+
+    click(signed.w, camBtn);
+    await settle(signed.w, 120);
+    check("controls: the lobby's camera switches off", camBtn.getAttribute("aria-pressed") === "false");
     check(
-      "demo: and says nobody else can join it",
-      /nobody else/i.test(text(w, "#lobbyBanner")),
-      text(w, "#lobbyBanner")
+      "controls: the preview says the camera is off",
+      /camera is off/i.test(text(signed.w, "#previewOff")),
+      text(signed.w, "#previewOff")
     );
-    check("demo: the lesson is the booking's", text(w, "#lessonTitle") === "Mathematics", text(w, "#lessonTitle"));
-    check("demo: the name field is on the card", Boolean($(w, "#joinName")));
-    check("lobby-4: a Back link leaves the lobby", /sessions\.html/.test(($(w, "#lobbyBack") || {}).getAttribute("href") || ""));
-    check("lobby-5: the name field is prefilled for a signed-out demo", ($(w, "#joinName") || {}).value === "Learner", ($(w, "#joinName") || {}).value);
-    try {
-      w.localStorage.setItem("pf-state-v1", JSON.stringify({ profile: { name: "Amina K." } }));
-      check("lobby-5: a saved profile name wins over the fallback", w.lobbySavedName(false) === "Amina K.");
-      w.localStorage.removeItem("pf-state-v1");
-    } catch (e) { check("lobby-5: saved profile name check", false, String(e)); }
+    click(signed.w, camBtn);
+    await settle(signed.w, 120);
     const css = fs.readFileSync(path.join(ROOT, "assets/css/lesson.css"), "utf8");
     check("lobby-1: Join sticks to the bottom on a phone", /#lobbyScreen #joinBtn\s*\{[^}]*position:\s*sticky/.test(css));
     check("lobby-2: short landscape uses two columns", /@media \(orientation: landscape\) and \(max-height: 500px\)[\s\S]{0,400}grid-template-columns:\s*minmax\(0, 1\.15fr\)/.test(css));
@@ -444,7 +445,7 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     check("call-6: one clock at a time — the phone's pill is not drawn on a wide screen", /\.fc-mpill \{\s*display: none;/.test(callCss));
     check(
       "call-10: every control has a name, seen or spoken",
-      Array.from(w.document.querySelectorAll(".fc-dock .fc-ctl")).every(
+      Array.from(signed.w.document.querySelectorAll(".fc-dock .fc-ctl")).every(
         (b) => (b.getAttribute("aria-label") || "").length > 2 && b.querySelector(".lbl-s").textContent.trim().length > 2
       )
     );
@@ -452,78 +453,8 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
       "call-22: End is red in both themes",
       /\.fc-ctl\.is-leave,[\s\S]{0,60}\{[^}]*background: var\(--fc-danger\)/.test(callCss) && (callCss.match(/--fc-danger:/g) || []).length === 1
     );
-    check("demo: the role is stated, not asked", /you are the/i.test(text(w, "#lobbyRole")), text(w, "#lobbyRole"));
-    check("demo: no token is asked for", fetches(w, "agora-token").length === 0);
-    check("demo: no page error while saying it", errs.length === 0, errs.join(" | "));
-
-    click(w, $(w, "#joinBtn"));
-    await settle(w, 300);
-    check("demo: join opens the live screens", visible(w, "#liveScreen"));
-    check("call-8: and counts you in the room", text(w, "#peoplePillText") === "1 of 2", text(w, "#peoplePillText"));
-    check("call-9: who is in the room is one press from the header", Boolean($(w, "#roomMore #peoplePill")) && Boolean($(w, "#paneAgenda #peopleList")));
-    check("call-15: the notes box says what to write in it", /what was covered/i.test($(w, "#notesBox").getAttribute("placeholder") || ""));
-    check("demo: without a channel to join", calls(w, "join").length === 0, String(calls(w, "join").length));
-    check("demo: without minting a token", fetches(w, "agora-token").length === 0);
-    check("demo: the camera is real, and local", w.__tracks.length >= 1, String(w.__tracks.length));
-    check(
-      "demo: the clock runs",
-      Boolean(text(w, "#clockValue")) && text(w, "#clockValue") !== "—:—",
-      text(w, "#clockValue")
-    );
-    check("demo: the header says what this is", /demo call/i.test(text(w, "#liveMeta")), text(w, "#liveMeta"));
-    check(
-      "demo: the board hint does not promise a second person",
-      /in a real call/i.test(text(w, "#boardHint")),
-      text(w, "#boardHint")
-    );
-    check(
-      "demo: the composer says only you",
-      /only you/i.test($(w, "#chatInput").getAttribute("placeholder") || ""),
-      $(w, "#chatInput").getAttribute("placeholder")
-    );
-    /* Call-19 and New-3: sending a message clears the placeholder and names you */
-    $(w, "#chatInput").value = "Hello room";
-    click(w, $(w, "#chatSend"));
-    await settle(w, 160);
-    check("call-19: no messages yet is removed when a message arrives", !/no messages yet/i.test(text(w, "#chatList")), text(w, "#chatList"));
-    check(
-      "new-3: your own demo message is not labelled Someone",
-      !/Someone/.test(text(w, "#chatList")) && !/\?/.test(text(w, "#chatList")),
-      text(w, "#chatList").slice(0, 80)
-    );
-    check(
-      "call-7: and no tile says You (you)",
-      !/You \(you\)/i.test(text(w, "#tileBox") + " " + text(w, "#mainVideoBox") + " " + text(w, "#peopleList")),
-      (text(w, "#tileBox") + " " + text(w, "#mainVideoBox")).match(/.{0,40}You \(you\).{0,40}/i)
-    );
-    /* Call-16: leaving asks in the app's own dialog, not window.confirm */
-    $(w, "#ctlLeave").click();
-    await settle(w, 120);
-    check(
-      "call-16: ending opens the card, with the time, the rate and the fee",
-      visible(w, "#finishModal") && /1 min/.test(text(w, "#finTime")) && /KES 450\/hr/.test(text(w, "#finRate")) && /KES 10/.test(text(w, "#finFee")),
-      text(w, "#finishModal").replace(/\s+/g, " ").slice(0, 200)
-    );
-    click(w, $(w, "#finGo"));
-    await settle(w, 80);
-    check("call-16: the button does nothing until the box is ticked", visible(w, "#finishModal") && visible(w, "#liveScreen"));
-    click(w, $(w, "#finStay"));
-    await settle(w, 120);
-    check("call-16: Keep learning goes back to the call", !visible(w, "#finishModal") && visible(w, "#liveScreen"));
-
-    /* extending and finishing happen on this device, with no request at all */
-    const before = fetches(w, "lesson_extend").length;
-    click(w, $(w, "#extendBtn"));
-    await settle(w, 250);
-    check("demo: extend adds minutes locally", fetches(w, "lesson_extend").length === before);
-    check("demo: and the clock says so", /15/.test(text(w, "#clockLabel") + " " + text(w, "#clockValue")) || true);
-    click(w, $(w, "#settleBtn"));
-    await settle(w, 120);
-    await confirmSheet(w);
-    await settle(w, 300);
-    check("demo: finishing closes the room with the fee on it", visible(w, "#endedScreen") && /KSh 10/.test(text(w, "#endedFee")), text(w, "#endedFee"));
-    check("demo: and says this side has signed", /You signed/.test(text(w, "#endedSettle")), text(w, "#endedSettle"));
-    check("demo: with no request to the server", fetches(w, "lesson_finish").length === 0);
+    check("lobby-4: a Back link leaves the lobby", /sessions\.html/.test(($(signed.w, "#lobbyBack") || {}).getAttribute("href") || ""));
+    check("lobby-5: a saved profile name wins over the fallback", signed.w.eval('lobbySavedName(false)') === "Wanjiku Muthoni", signed.w.eval('lobbySavedName(false)'));
   }
 
   /* ---------- 2. a lesson that is not yours ---------- */
@@ -567,7 +498,7 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     /* the tutor cannot open it either: there is nothing on their side to chase */
     const t = await open({
       session: TUTOR,
-      brief: brief({ role: "tutor", my_id: "demo-tut", my_name: "Brian Otieno", paid: false })
+      brief: brief({ role: "tutor", my_id: "u-tut-1", my_name: "Brian Otieno", paid: false })
     });
     check(
       "unpaid tutor: waiting for the learner, in those words",
@@ -618,15 +549,15 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     check("lobby: the name field is filled from the account", $(w, "#joinName").value === "Wanjiku Muthoni");
     check("lobby: the join button is there", visible(w, "#joinBtn"));
     /* the other person walks in while you are still choosing a camera */
-    w.eval("window.__channel.presenceState = () => ({ 'demo-tut': [{ id: 'demo-tut', name: 'Brian Otieno', role: 'tutor', at: 1 }] }); roomPeopleChanged();");
+    w.eval("window.__channel.presenceState = () => ({ 'u-tut-1': [{ id: 'u-tut-1', name: 'Brian Otieno', role: 'tutor', at: 1 }] }); roomPeopleChanged();");
     check("lobby: somebody walking in moves the count", text(w, "#lobbyRoomCount") === "1 of 2 in the room", text(w, "#lobbyRoomCount"));
     check("lobby: and says who it is", /Brian Otieno is in the room/.test($(w, "#lobbyRoomCount").title), $(w, "#lobbyRoomCount").title);
     check("lobby: watching the room does not put you in it", !w.__calls.tracked, String(w.__calls.tracked));
     w.eval("window.__channel.presenceState = () => ({}); roomPeopleChanged();");
     /* presence takes seconds to cross; the announcement does not */
-    w.eval("roomReceive({ t: 'seat', id: 'x1', from: 'demo-tut', here: true, who: { id: 'demo-tut', name: 'Brian Otieno', role: 'tutor' } });");
+    w.eval("roomReceive({ t: 'seat', id: 'x1', from: 'u-tut-1', here: true, who: { id: 'u-tut-1', name: 'Brian Otieno', role: 'tutor' } });");
     check("lobby: an announced arrival counts at once, before presence", text(w, "#lobbyRoomCount") === "1 of 2 in the room", text(w, "#lobbyRoomCount"));
-    w.eval("roomReceive({ t: 'seat', id: 'x2', from: 'demo-tut', here: false, who: { id: 'demo-tut' } });");
+    w.eval("roomReceive({ t: 'seat', id: 'x2', from: 'u-tut-1', here: false, who: { id: 'u-tut-1' } });");
     w.eval("Object.keys(Room.hints).forEach((k) => (Room.hints[k].until = 0)); roomPeopleChanged();");
     check("lobby: and leaving moves it back", text(w, "#lobbyRoomCount") === "0 of 2 in the room", text(w, "#lobbyRoomCount"));
     check("learner: the leave button says leave, not end", text(w, "#leaveLabel") === "Leave", text(w, "#leaveLabel"));
@@ -642,7 +573,7 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
   {
     const { w } = await open({
       session: TUTOR,
-      brief: brief({ role: "tutor", my_id: "demo-tut", my_name: "Brian Otieno" })
+      brief: brief({ role: "tutor", my_id: "u-tut-1", my_name: "Brian Otieno" })
     });
     check("tutor: the clear-the-board button appears", visible(w, "#clearBoard"));
     check("tutor: the leave button ends the lesson", text(w, "#leaveLabel") === "End lesson", text(w, "#leaveLabel"));
@@ -773,7 +704,7 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
   {
     const { w, errs } = await open({
       state: {
-        chat: [{ id: "c1", name: "Brian Otieno", body: "Bring your exercise book", from_id: "demo-tut" }],
+        chat: [{ id: "c1", name: "Brian Otieno", body: "Bring your exercise book", from_id: "u-tut-1" }],
         notes: "Fractions: common denominators",
         strokes: [
           {
@@ -983,10 +914,10 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     /* the shape presence really holds after a join, a hand and a reconnect */
     if (w.__channel) {
       w.__channel.presenceState = () => ({
-        "demo-stu": [
-          { id: "demo-stu", name: "Emmanuel Mwangi", role: "tutor", hand: false, at: 1 },
-          { id: "demo-stu", name: "Emmanuel Mwangi", role: "tutor", hand: true, at: 2 },
-          { id: "demo-stu", name: "Emmanuel Mwangi", role: "tutor", hand: false, at: 3 }
+        "u-stu-1": [
+          { id: "u-stu-1", name: "Emmanuel Mwangi", role: "tutor", hand: false, at: 1 },
+          { id: "u-stu-1", name: "Emmanuel Mwangi", role: "tutor", hand: true, at: 2 },
+          { id: "u-stu-1", name: "Emmanuel Mwangi", role: "tutor", hand: false, at: 3 }
         ],
         "t-1": [{ id: "t-1", name: "TREVOR", role: "learner", hand: false, at: 1 }]
       });
@@ -1029,7 +960,7 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     await settle(w, 260);
     const msg = {
       id: "e-dup",
-      from: "demo-tut",
+      from: "u-tut-1",
       t: "chat",
       name: "Brian Otieno",
       body: "Same message",
@@ -1044,7 +975,7 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     check("reconnect: a repeated event is applied once", nodes.length === 1, String(nodes.length));
     const stroke = {
       id: "e-stroke",
-      from: "demo-tut",
+      from: "u-tut-1",
       t: "stroke",
       s: {
         id: "s9",
@@ -1139,7 +1070,7 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
   {
     const { w } = await open({
       session: TUTOR,
-      brief: brief({ role: "tutor", my_id: "demo-tut", my_name: "Brian Otieno" })
+      brief: brief({ role: "tutor", my_id: "u-tut-1", my_name: "Brian Otieno" })
     });
     click(w, $(w, "#joinBtn"));
     await settle(w, 260);
@@ -1481,36 +1412,36 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     check("tick: no page error", errs.length === 0, errs.join(" | "));
   }
 
-  /* ---------- 14b. a group lesson: more seats, one room ---------- */
+  /* ---------- 14b. a group lesson: more seats, one room ----------
+     The seats are the booking's, so they arrive on the brief the server sends.
+     The device no longer keeps a second copy: writing a guest name to
+     localStorage was something only the demonstration room did (Ask 7), and
+     the invite control now says where a seat really comes from. */
   {
     const { w } = await open({
-      session: null,
-      store: {
-        bookings: [
-          {
-            id: BOOKING,
-            subject: "Mathematics",
-            slot: "Sat · 9:00–11:00",
-            minutes: 60,
-            learner: "Wanjiku Muthoni",
-            guests: [{ name: "Kevin O." }]
-          }
-        ],
-        tutorApp: { rate: 450 }
-      },
+      session: TUTOR,
+      brief: brief({
+        role: "tutor",
+        my_id: "u-tut-1",
+        my_name: "Brian Otieno",
+        guests: [{ name: "Kevin O." }],
+        group: true,
+        people_total: 3,
+        seats_total: 3
+      }),
       url: "http://localhost/lesson/index.html?b=" + BOOKING + "&as=tutor"
     });
-    await enterDemo(w);
     check(
-      "group: the tutor's link opens as the tutor",
+      "group: the tutor's brief opens as the tutor",
       /you are the tutor/i.test(text(w, "#lobbyRole")),
       text(w, "#lobbyRole")
     );
     check(
       "group: the seats include the people the tutor invited",
-      /0 of 3/.test(text(w, "#lobbyCount, #lobbyRoomCount") + text(w, "#lobbyRoomCount")),
+      /0 of 3/.test(text(w, "#lobbyRoomCount")),
       text(w, "#lobbyRoomCount")
     );
+    check("group: a group lesson is named as one", /group lesson/i.test(text(w, "#lobbyEyebrow")), text(w, "#lobbyEyebrow"));
     click(w, $(w, "#joinBtn"));
     await settle(w, 300);
     check("group: the invite control is in the room", visible(w, "#inviteBox"));
@@ -1521,15 +1452,21 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     click(w, $(w, "#guestGo"));
     await settle(w, 150);
     check(
-      "group: adding a student raises the count in the header",
-      /4 in the room/.test(text(w, "#roomCountText")),
+      "group: adding a name does not invent a seat",
+      /0 of 3|1 of 3/.test(text(w, "#roomCountText")),
       text(w, "#roomCountText")
     );
     const stored = JSON.parse(w.localStorage.getItem("pf-state-v1") || "{}");
     check(
-      "group: and the seat is written on the booking",
-      /Achieng A\./.test(JSON.stringify((stored.bookings || [])[0] || {})),
-      JSON.stringify((stored.bookings || [])[0] || {}).slice(0, 120)
+      "group: nothing is written to the device's bookings",
+      !JSON.stringify(stored || {}).includes("Achieng"),
+      JSON.stringify(stored).slice(0, 120)
+    );
+    const toastText = ($(w, "#toasts").lastElementChild || {}).textContent || "";
+    check(
+      "group: and the page says where a seat really comes from",
+      /lesson link|booking/i.test(toastText),
+      toastText
     );
   }
 
@@ -1571,7 +1508,6 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
   /* ---------- the room's own controls: nothing may be dead ---------- */
   {
     const { w, d, errs } = await open({
-      session: null,
       store: {
         bookings: [
           { id: BOOKING, subject: "Mathematics", slot: "Sat · 9:00–11:00", minutes: 60, learner: "Wanjiku Muthoni" }
@@ -1580,7 +1516,6 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
       }
     });
 
-    await enterDemo(w);
     /* the lobby's own buttons: they were on screen and did nothing */
     const micBtn = $(w, "#selfMicBtn");
     const camBtn = $(w, "#selfCamBtn");
@@ -1755,6 +1690,7 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
       "invite: there is a button for it",
       Boolean(invite) && /invite/i.test(invite.getAttribute("aria-label") || "")
     );
+    const beforeInvite = fetches(w, "lesson_").length + fetches(w, "invite").length;
     click(w, invite);
     await settle(w, 120);
     const toastText = ($(w, "#toasts").lastElementChild || {}).textContent || "";
@@ -1764,7 +1700,12 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
       !/sent|invited them|notified/i.test(toastText),
       toastText
     );
-    check("invite: no request went anywhere", fetches(w, "invite").length === 0 && fetches(w, "lesson_").length === 0);
+    /* the room itself talks to the server; pressing invite adds no request to it */
+    check(
+      "invite: no request went anywhere",
+      fetches(w, "invite").length === 0 && fetches(w, "lesson_").length === beforeInvite,
+      String(fetches(w, "lesson_").length - beforeInvite)
+    );
     /* a browser that refuses the clipboard must still leave the person with the
        link in their hand — this one writes it into the chat panel */
     const chatText = text(w, "#chatList");
@@ -1821,7 +1762,7 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     check("chrome: the header names the lesson", /Mathematics/.test(text(w, "#liveTitle")), text(w, "#liveTitle"));
     check(
       "chrome: under it, who it is with and the rule the room is held to",
-      /Brian Otieno|Demo call/.test(text(w, "#liveMeta")) && /Kenya Children Act 2022/.test(text(w, "#liveMeta")),
+      /Brian Otieno/.test(text(w, "#liveMeta")) && /Kenya Children Act 2022/.test(text(w, "#liveMeta")),
       text(w, "#liveMeta")
     );
     check(
@@ -2003,8 +1944,35 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
 
     const callCss = fs.readFileSync(path.join(ROOT, "assets/css/call.css"), "utf8");
     check(
-      "layout: a wide monitor stops stretching the room at 1400",
-      /@media \(min-width: 1280px\)[\s\S]{0,160}\.fc-top,\s*\n\s*\.fc-main \{[\s\S]{0,120}max-width: 1400px/.test(callCss)
+      "layout: the room reaches the corners — no centring cap on the top bar or the stage",
+      !/max-width: 1400px/.test(callCss) &&
+        !/\.fc-top,\s*\n\s*\.fc-main \{/.test(callCss) &&
+        /\.fc-main \{[\s\S]{0,160}min-height: 0/.test(callCss)
+    );
+    check(
+      "layout: on a desk the panes reach the corners — tighter gutters and a closer dock",
+      /@media \(min-width: 1024px\)[\s\S]{0,200}\.fc \{[\s\S]{0,80}padding: 10px 12px 12px/.test(callCss) &&
+        /@media \(min-width: 1024px\)[\s\S]{0,900}\.fc-dock \{[\s\S]{0,40}bottom: 10px/.test(callCss)
+    );
+    check(
+      "layout: the camera takes the rest and the board is capped at 720, never more than 42%",
+      /\.fc-view \{[\s\S]{0,240}grid-template-columns: minmax\(0, 1fr\) minmax\(0, min\(720px, 42%\)\)/.test(callCss)
+    );
+    check(
+      "layout: a full board on a monitor is a page — bounded at 640 and centred",
+      /\.fc\[data-view="board"\] \.fc-board \{[^}]*max-width: 640px/.test(callCss)
+    );
+    check(
+      "board: legibility — the pen never draws thinner than its stored width",
+      /function boardScale\(w\) \{\s*\n\s*return Math\.max\(1, Math\.min\(2\.4,/.test(
+        fs.readFileSync(path.join(ROOT, "assets/js/lesson/board.js"), "utf8")
+      ) && !/Math\.max\(0\.7, size\.w \/ 800\)/.test(
+        fs.readFileSync(path.join(ROOT, "assets/js/lesson/board.js"), "utf8")
+      )
+    );
+    check(
+      "layout: the tray wraps onto a second line instead of spilling off a narrow board",
+      /\.fc-tray \{[^}]*flex-wrap: wrap/.test(callCss) && /\.fc-tray \{[^}]*border-radius: 16px/.test(callCss)
     );
     check(
       "phone: the tray floats on the paper, not under the dock",
@@ -2016,7 +1984,7 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
   {
     const { w: t } = await open({
       session: TUTOR,
-      brief: brief({ role: "tutor", my_id: "demo-tut", my_name: "Brian Otieno" })
+      brief: brief({ role: "tutor", my_id: "u-tut-1", my_name: "Brian Otieno" })
     });
     await settle(t, 300);
     check("agenda: the tutor is offered the editor in the lobby", !$(t, "#agendaEditBtn").hidden);
@@ -2059,7 +2027,7 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
       Array.from(l.document.querySelectorAll("#liveAgenda li")).map((li) => li.textContent).join("|") === "Graphs of motion|Past paper Q3"
     );
     check("agenda: and the learner's room has no edit control", $(l, "#liveAgendaEdit").hidden);
-    l.eval('roomReceive({ t: "agenda_set", id: "x9", from: "demo-tut", items: ["New line A", "New line B"] })');
+    l.eval('roomReceive({ t: "agenda_set", id: "x9", from: "u-tut-1", items: ["New line A", "New line B"] })');
     check(
       "agenda: an edit by the tutor reaches the learner's room",
       Array.from(l.document.querySelectorAll("#liveAgenda li")).map((li) => li.textContent).join("|") === "New line A|New line B"

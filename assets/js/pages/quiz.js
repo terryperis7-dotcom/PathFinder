@@ -66,7 +66,6 @@ function gradeStepHTML() {
       <span class="chip ${filled === subs.length ? "lime" : ""}" id="gradeTotal">${filled} of ${subs.length} filled</span>
     </div>
     <div class="grade-tools">
-      <button class="btn btn-ghost btn-sm" id="demoFill">${ic("i-spark", "sm")} ${isCBC() ? "Sample levels" : "Sample (B average)"}</button>
       <button class="btn btn-ghost btn-sm" id="clearGrades">Clear</button>
       <span class="tiny muted" id="scaleNote">${esc(gradeScaleNote())}</span>
     </div>
@@ -103,7 +102,6 @@ function updateGradeMeta() {
     el.className = "chip" + (filled === subs.length ? " lime" : filled >= 6 ? " lav" : "");
   }
 }
-const DEMO_LEVELS = { EE: ["EE", "EE", "ME", "ME", "ME", "AE"], ME: ["ME", "ME", "ME", "AE", "AE", "AE"] };
 
 function renderQuiz() {
   /* One block per step, and there are seven of them: where you are, then six
@@ -157,24 +155,6 @@ function renderQuiz() {
         renderQuiz();
       })
     );
-    document.querySelector("#demoFill").addEventListener("click", () => {
-      const keys = mySubjects();
-      S.grades = {};
-      if (isCBC()) {
-        const set = DEMO_LEVELS.ME;
-        keys.forEach((s, i) => {
-          S.grades[s] = set[i % set.length];
-        });
-      } else {
-        const set = ["B+", "B", "B", "B+", "B", "B-", "A-", "B", "B-", "C+", "B+", "A-"];
-        keys.forEach((s, i) => {
-          S.grades[s] = set[i % set.length];
-        });
-      }
-      save();
-      renderQuiz();
-      toast("Sample " + (isCBC() ? "levels" : "grades") + " loaded", "i-spark");
-    });
     document.querySelector("#clearGrades").addEventListener("click", () => {
       S.grades = {};
       save();

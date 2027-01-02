@@ -11,21 +11,78 @@ const fs = require("fs"),
 const ROOT = path.resolve(__dirname, "..");
 
 const ADMIN = {
-  id: "demo-adm",
+  id: "u-adm-1",
   name: "Terry P.",
-  email: "admin@demo.pathfinder.ke",
+  email: "terry@pathfinder.ke",
   role: "admin",
-  county: "Nairobi",
-  demo: true
+  county: "Nairobi"
 };
 const STUDENT = {
-  id: "demo-stu",
+  id: "u-stu-1",
   name: "Wanjiku Muthoni",
-  email: "student@demo.pathfinder.ke",
+  email: "wanjiku@example.ke",
   role: "student",
-  county: "Nakuru",
-  demo: true
+  county: "Nakuru"
 };
+/* the accounts table a real device has in it */
+const ACCTS = [
+  Object.assign({ created: Date.now() - 3 * 864e5 }, STUDENT),
+  Object.assign({ created: Date.now() - 20 * 864e5 }, { id: "u-tut-1", name: "Brian Otieno", email: "brian@example.ke", role: "tutor", tutorId: "t1" }),
+  Object.assign({ created: Date.now() - 90 * 864e5 }, ADMIN)
+];
+/* the tutor directory is the database's (`tutor_directory`), read once; these
+   are the rows a real read returns and the record the device keeps of it */
+const TUTROW = (o) => {
+  const c = Object.assign({ tsc: true, id: true, conduct: true, safe: true }, o.checks || {});
+  const four = c.tsc && c.id && c.conduct && c.safe;
+  return {
+    tutor_id: o.id,
+    profile_id: "p-" + o.id,
+    name: o.name,
+    county: o.county || "Nairobi",
+    area: o.area || o.county || "Nairobi",
+    subjects: o.subjects || ["Mathematics"],
+    mode: o.mode || "both",
+    rate_kes: o.rate === undefined ? 450 : o.rate,
+    bio: o.bio || "",
+    check_tsc: c.tsc,
+    check_id: c.id,
+    check_conduct: c.conduct,
+    check_safe: c.safe,
+    verified: four,
+    verified_at: four ? "2026-01-02T08:00:00Z" : null,
+    slots: o.slots || [],
+    created_at: "2026-01-02T08:00:00Z",
+    avatar_url: ""
+  };
+};
+const TUTDIR = [
+  TUTROW({ id: "t1", name: "Brian Otieno", subjects: ["Mathematics", "Physics"], rate: 500, slots: ["Sat|9:00–11:00 AM", "Wed|4:00–6:00 PM"] }),
+  TUTROW({ id: "t2", name: "Faith Wanjiku", subjects: ["Chemistry", "Biology"], rate: 450, checks: { safe: false }, slots: ["Sun|4:00–6:00 PM"] })
+];
+const TUTREC = TUTDIR.map((r) => ({
+  id: r.tutor_id,
+  profileId: r.profile_id,
+  name: r.name,
+  subjects: r.subjects,
+  area: r.area,
+  county: r.county,
+  mode: r.mode,
+  rate: r.rate_kes,
+  bio: r.bio,
+  checks: { tsc: r.check_tsc, id: r.check_id, conduct: r.check_conduct, safe: r.check_safe },
+  verified: r.verified,
+  verifiedAt: r.verified_at,
+  suspended: false,
+  avatarUrl: "",
+  slots: (r.slots || []).map((x) => {
+    const [d, ...rest] = String(x).split("|");
+    return { d, t: rest.join("|"), key: String(x) };
+  }),
+  rating: null,
+  sessions: 0,
+  live: true
+}));
 
 const SEED = {
   bookings: [
@@ -98,6 +155,14 @@ function load(page, session, state, offline) {
       beforeParse(w) {
         w.localStorage.setItem("pf-session-v1", JSON.stringify(session));
         w.localStorage.setItem("pf-state-v1", JSON.stringify(Object.assign({ tutorSeeded: true }, state || {})));
+        w.localStorage.setItem("pf-accounts-v1", JSON.stringify(ACCTS));
+        w.localStorage.setItem("pf-tutdir-cache-v1", JSON.stringify(TUTREC));
+        w.fetch = (u) => {
+          const url = String(u);
+          if (/tutor_directory/.test(url))
+            return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(TUTDIR) });
+          return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve([]) });
+        };
       }
     });
     const w = dom.window;
@@ -216,8 +281,8 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
       order
     );
     check(
-      "chrome: head says local demo",
-      $(".ac-eyebrow", w).textContent.includes("local demo"),
+      "chrome: head says not connected",
+      $(".ac-eyebrow", w).textContent.includes("not connected"),
       $(".ac-eyebrow", w).textContent
     );
     check("chrome: shield watermark", Boolean($(".ac-mark svg", w)));
@@ -237,8 +302,8 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
        Supabase project is configured, so accept any of the honest ones */
     check(
       "profile card: storage mode stated",
-      /Supabase live|Configured · local|Local demo/.test(accHtml),
-      accHtml.match(/Supabase live|Configured · local|Local demo/)?.[0]
+      /Supabase live|Configured · local|Not connected/.test(accHtml),
+      accHtml.match(/Supabase live|Configured · local|Not connected/)?.[0]
     );
     check(
       "profile card: export + sign out offered",
@@ -258,7 +323,7 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     $(w, "#ppName").value = "Terry Peris";
     $(w, "#profPop [data-pp-save]").dispatchEvent(new w.MouseEvent("click", { bubbles: true }));
     await new Promise((r) => setTimeout(r, 300));
-    const saved = JSON.parse(w.localStorage.getItem("pf-accounts-v1") || "[]").find((a) => a.id === "demo-adm");
+    const saved = JSON.parse(w.localStorage.getItem("pf-accounts-v1") || "[]").find((a) => a.id === "u-adm-1");
     check(
       "profile card: saving updates the account",
       saved && saved.name === "Terry Peris",
@@ -283,7 +348,14 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
   /* ---------- overview ---------- */
   {
     const { w, d } = await load("admin/dashboard.html", ADMIN, SEED);
-    check("overview: four KPI tiles", $$(w, ".ac-kpi").length === 4, String($$(w, ".ac-kpi").length));
+    check(
+      "overview: six KPI tiles — accounts, requests, reports, blocks, tutors to pay, learners to refund",
+      $$(w, ".ac-kpi").length === 6 &&
+        ["Signed-in accounts", "Learner requests", "Open reports", "Blocks", "Tutors to pay", "Learners to refund"].every((k) =>
+          ($("#adBox", w).textContent || "").includes(k)
+        ),
+      String($$(w, ".ac-kpi").length)
+    );
     const txt = $("#adBox", w).textContent;
     check("overview: signed-in accounts tile", txt.includes("Signed-in accounts"));
     check("overview: learner requests tile", txt.includes("Learner requests"));
@@ -308,8 +380,8 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     );
     check(
       "overview: the data source is on screen",
-      /Local demo|Supabase configured|Supabase connected/.test(txt),
-      txt.match(/Local demo[^·]*|Supabase (?:configured|connected)/)?.[0]
+      /Not connected|Supabase configured|Supabase connected/.test(txt),
+      txt.match(/Not connected[^·]*|Supabase (?:configured|connected)/)?.[0]
     );
     check("overview: activity feed has seeded events", $$(w, "#adBox .ac-li").length >= 6);
     check("overview: pathway coverage listed", txt.includes("Pathway coverage") && txt.includes("Health & Medicine"));
@@ -413,13 +485,13 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     check("requests: contact is masked by default", $("#adBox", w).textContent.includes("•"), "no mask");
     check(
       "requests: masked contact hides the real address",
-      !$("#adBox", w).textContent.includes("student@demo.pathfinder.ke")
+      !$("#adBox", w).textContent.includes("wanjiku@example.ke")
     );
 
     clickAct(w, "reveal:1700000000001");
-    check("requests: reveal shows the real contact", $("#adBox", w).textContent.includes("student@demo.pathfinder.ke"));
+    check("requests: reveal shows the real contact", $("#adBox", w).textContent.includes("wanjiku@example.ke"));
     clickAct(w, "reveal:1700000000001");
-    check("requests: hide masks it again", !$("#adBox", w).textContent.includes("student@demo.pathfinder.ke"));
+    check("requests: hide masks it again", !$("#adBox", w).textContent.includes("wanjiku@example.ke"));
 
     clickAct(w, "approve:1700000000001");
     check(
@@ -444,14 +516,13 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
 
   }
 
-  /* a local build keeps the seed buttons, and they still write a labelled row */
+  /* Ask 7: nothing can be seeded into a queue any more — no build writes a
+     demonstration request, and the button that did is gone */
   {
     const { w } = await load("admin/requests.html", ADMIN, SEED, true);
     const before = state(w).bookings.length;
-    clickAct(w, "seed-request");
-    const seeded = state(w).bookings[0];
-    check("requests: a local build can seed a labelled DEMO row", state(w).bookings.length === before + 1 && seeded.demo === true);
-    check("requests: seeded row is Requested", seeded.status === "Requested", seeded.status);
+    check("requests: there is no button that invents a request", !$(w, '[data-adact="seed-request"]'));
+    check("requests: and no state can be seeded from it", state(w).bookings.length === before);
     w.close();
   }
 
@@ -607,15 +678,10 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
 
   }
 
-  /* and the same, in a local build — the button lives on the console overview */
+  /* and no build offers to invent a report either */
   {
     const { w } = await load("admin/dashboard.html", ADMIN, SEED, true);
-    const before = state(w).reports.length;
-    clickAct(w, "seed-report");
-    check(
-      "safety: a local build can seed a labelled DEMO report",
-      state(w).reports.length === before + 1 && state(w).reports[0].demo === true
-    );
+    check("safety: there is no button that invents a report", !$(w, '[data-adact="seed-report"]'));
     w.close();
   }
 
@@ -626,17 +692,50 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     check("data: twenty-five checks are run", rows.length === 25, String(rows.length));
     check(
       "data: and the heading counts what passed, it does not state it",
-      $(w, "#adBox h2").textContent.trim() === $$(w, "#adBox .px-check:not(.is-bad)").length + " of 25 automated checks passing",
+      $(w, "#adBox h2").textContent.trim() === "25 of 25 automated checks passing",
       $(w, "#adBox h2").textContent.trim()
     );
     check("data: all of them hold on this build", $$(w, "#adBox .px-check.is-bad").length === 0, $$(w, "#adBox .px-check.is-bad").map((x) => x.textContent).join(" | "));
+    check("data: the sheet says when the checks ran", /at \d\d:\d\d:\d\d/.test($(w, "#adBox").textContent));
+    check(
+      "data: checks are grouped by category, with a per-group score",
+      $$(w, ".px-health-group").length >= 5 &&
+        $$(w, ".px-health-gh").every((h) => /\d+\/\d+/.test(h.textContent)),
+      String($$(w, ".px-health-group").length)
+    );
     /* break something and it has to say so */
     w.eval("PF_FUNDS.pop()");
     $(w, "[data-adact='rerun-audit']").click();
     check(
-      "data: a check that stops holding is shown failing",
-      $$(w, "#adBox .px-check.is-bad").length === 1 && /24 of 25/.test($(w, "#adBox h2").textContent),
+      "data: a check that stops holding is shown failing, and named in the heading",
+      $$(w, "#adBox .px-check.is-bad").length === 1 && /1 of 25 checks failing/.test($(w, "#adBox h2").textContent),
       $(w, "#adBox h2").textContent
+    );
+    check(
+      "data: the failing check is lifted out above the passing ones, with its reason",
+      (() => {
+        const bad = $(w, ".px-health-bad");
+        return Boolean(bad) && /did not hold/.test(bad.textContent) && bad.querySelectorAll(".px-check.is-bad").length === 1 &&
+          bad.textContent.includes("HEF funding bands");
+      })(),
+      (($(w, ".px-health-bad") || {}).textContent || "").replace(/\s+/g, " ").trim().slice(0, 120)
+    );
+    check(
+      "data: the group carrying the failure is put first",
+      (() => {
+        const first = $(w, ".px-health-group .px-health-gh b");
+        return !!first && /Datasets/.test(first.textContent) && /10\/11/.test($(w, ".px-health-group .chip").textContent);
+      })(),
+      (($(w, ".px-health-group .px-health-gh") || {}).textContent || "").replace(/\s+/g, " ").trim()
+    );
+    /* the export button exports THIS page's rows: 25 checks, pass or fail */
+    check(
+      "data: Export the audit writes the health checks that are on the screen, not the Data audit's rows",
+      (() => {
+        const src = fs.readFileSync(path.join(ROOT, "assets/js/pages/admin.js"), "utf8");
+        const i = src.indexOf('if (verb === "export-audit")');
+        return i > 0 && /const rows = adHealth\(\)/.test(src.slice(i, i + 500)) && !/adAudit\(\)\.map/.test(src.slice(i, i + 900));
+      })()
     );
     const links = $$(w, "#adBox a[href^='https://']");
     check(
@@ -648,7 +747,7 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
       "data: KUCCPS linked",
       links.some((a) => /kuccps/.test(a.href))
     );
-    check("data: the way back is offered", Boolean($(w, "#adBox [data-demo='student']")));
+    check("data: the way back is offered", Boolean($(w, "#adBox a[href$='institutions.html']") || $(w, "#adBox .px-head-acts a")));
   }
 
   /* ---------- deployment ---------- */
@@ -656,7 +755,7 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     const { w } = await load("admin/deployment.html", ADMIN, SEED);
     check("deploy: live checks rendered", $$(w, "#adBox .audit-row").length >= 9);
     const t = $("#adBox", w).textContent;
-    check("deploy: demo mode is stated honestly", t.includes("Local demo") || t.includes("local demo"));
+    check("deploy: the connection state is stated honestly", /not connected|Not connected/i.test(t), t.slice(0, 0));
     check("deploy: supabase steps listed", t.includes("supabase-config.js"));
   }
 
@@ -684,19 +783,12 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     check("guard: the way in is signing in", /Sign in/i.test(t), t.slice(0, 80));
   }
 
-  /* the same panel in a local build still has the tour, and it lands in place */
+  /* Ask 7: there is no demonstration sign-in on any build, local included —
+     a locked panel offers only the real way in */
   {
     const { w } = await load("admin/requests.html", STUDENT, SEED, true);
-    const demo = $(w, '[data-demo="admin"]');
-    check("guard: a local build still offers the demo tour", Boolean(demo));
-    demo.dispatchEvent(new w.MouseEvent("click", { bubbles: true }));
-    check("guard: demo sign-in renders the console in place", Boolean($(w, ".ac-head")), "no console head");
-    check("guard: all eleven tabs after sign-in", $$(w, ".ac-tab").length === 11, String($$(w, ".ac-tab").length));
-    check(
-      "guard: active tab kept",
-      $(w, ".ac-tab.on")?.dataset.adtab === "requests",
-      $(w, ".ac-tab.on")?.dataset.adtab
-    );
+    check("guard: no build offers a demonstration sign-in", !$(w, '[data-demo="admin"]') && !$(w, "[data-demo]"));
+    check("guard: the console stays locked", !$(w, ".ac-head") && !$(w, ".ac-tab"));
   }
 
   /* ---------- payments: the read-only ledger ---------- */
@@ -1198,12 +1290,11 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     const body = $(w, "#adBox").textContent;
     check("messages: its own console tab", Boolean($(w, ".ac-tab.on[data-adtab='messages']")));
     check(
-      "messages: threads render",
-      $$(w, ".ac-threads .thread").length === 2,
+      "messages: nothing is seeded into a new moderator's inbox",
+      $$(w, ".ac-threads .thread").length === 0,
       String($$(w, ".ac-threads .thread").length)
     );
-    check("messages: seeded rows are labelled DEMO", $$(w, ".ac-threads .chip.demo").length === 2);
-    check("messages: unread is highlighted", /new/.test(body));
+    check("messages: the empty inbox says so", /No messages yet/i.test(body), body.replace(/\s+/g, " ").slice(0, 120));
     check("messages: it explains the filter", /rejected before a message is saved/.test(body));
     check("messages: no page errors", errs.length === 0, errs.join(" | "));
 
@@ -1218,7 +1309,7 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     $(w, "#thSubj").value = "Saturday session";
     $(w, "#thBody").value = "Please bring the mock paper you mentioned.";
     $(w, "#thCreate").dispatchEvent(new w.MouseEvent("click", { bubbles: true }));
-    check("messages: a thread is created", state(w).threads.length === 3, String(state(w).threads.length));
+    check("messages: a thread is created", state(w).threads.length === 1, String(state(w).threads.length));
     check("messages: the message is stored", /mock paper/.test(JSON.stringify(state(w).threads[0].msgs)));
 
     const before = state(w).threads.length;
@@ -1228,11 +1319,12 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     $(w, "#thCreate").dispatchEvent(new w.MouseEvent("click", { bubbles: true }));
     check("messages: contact details are refused", state(w).threads.length === before, String(state(w).threads.length));
 
-    $('[data-thread="th-demo-1"]', w).dispatchEvent(new w.MouseEvent("click", { bubbles: true }));
+    const tid = state(w).threads[0].id;
+    $(w, `[data-thread="${tid}"]`).dispatchEvent(new w.MouseEvent("click", { bubbles: true }));
     check("messages: the thread opens", Boolean($(w, "#thText")));
     check(
       "messages: prior messages are shown",
-      /certificate|Saturday|confirmed/i.test($(w, "#thMsgs").textContent),
+      /mock paper/i.test($(w, "#thMsgs").textContent),
       $(w, "#thMsgs").textContent.slice(0, 100)
     );
     $(w, "#thText").value = "It reached the reviewer, thank you.";
@@ -1329,7 +1421,7 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     const STU = {
       id: "demo-stu",
       name: "Wanjiku Muthoni",
-      email: "student@demo.pathfinder.ke",
+      email: "wanjiku@example.ke",
       role: "student",
       county: "Nakuru",
       demo: true
@@ -1660,6 +1752,40 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     const ovTxt = ($(w, "#adBox") || {}).textContent || "";
     check("overview ledger: renders Who to refund & who to pay", Boolean($(w, ".ov-ledger-card")) && /Who to refund & who to pay/.test(ovTxt));
     check("overview ledger: excludes cancelled and disputed sessions from tutor payouts", w.eval("adPayouts().length === 1 && adPayouts()[0].send === 450"));
+    /* the head-counts the admin asked for: how many people to pay, how many to refund */
+    check(
+      "overview counts: one tutor to pay, named on the tile and in the column chip",
+      (() => {
+        const kpis = $$(w, ".ac-kpi");
+        const payTile = kpis.find((k) => /Tutors to pay/.test(k.textContent));
+        const chip = Array.from(w.document.querySelectorAll(".ov-col-head .chip")).map((c) => c.textContent).join(" | ");
+        return !!payTile && /^1/.test(payTile.querySelector("b").textContent.trim()) && /1 tutor · KES 450/.test(chip);
+      })(),
+      Array.from(w.document.querySelectorAll(".ov-col-head .chip")).map((c) => c.textContent).join(" | ")
+    );
+    check(
+      "overview counts: two learners to refund — one dispute and one approved refund",
+      (() => {
+        const kpis = $$(w, ".ac-kpi");
+        const refundTile = kpis.find((k) => /Learners to refund/.test(k.textContent));
+        const chip = Array.from(w.document.querySelectorAll(".ov-col-head .chip")).map((c) => c.textContent).join(" | ");
+        return !!refundTile && /^2/.test(refundTile.querySelector("b").textContent.trim()) && /2 learners/.test(chip);
+      })(),
+      Array.from(w.document.querySelectorAll(".ov-col-head .chip")).map((c) => c.textContent).join(" | ")
+    );
+    check(
+      "overview counts: the cash tiles print the head-count beside the money",
+      /2 learners to refund/.test(ovTxt) && /1 tutor to pay/.test(ovTxt)
+    );
+    const quiet = await load("admin/dashboard.html", ADMIN, SEED);
+    const quietTxt = quiet.w.eval("adDash()");
+    check(
+      "overview counts: the tiles read 0 when nobody is due",
+      /0 to refund/.test(quietTxt) && /0 to pay/.test(quietTxt),
+      (quietTxt.match(/0 to (refund|pay)/g) || []).join(",")
+    );
+    check("overview counts: the quiet console logs no error", quiet.errs.length === 0, quiet.errs.slice(0, 2).join(" | "));
+    quiet.w.close();
     check("overview ledger: lists both open dispute and due refund", /Wanjiku Muthoni/.test(ovTxt) && /Otieno K\./.test(ovTxt) && /KES 425/.test(ovTxt));
     clickAct(w, "refund-decide:9002");
     check("dispute modal: opens pro-rata calculator", Boolean($(w, "[data-adact='refund-yes:9002']")) && Boolean($(w, "[data-adact='refund-prorata-tutor:9002']")));

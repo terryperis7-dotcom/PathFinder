@@ -12,18 +12,6 @@ function renderDashboard() {
 
   if (!has) {
     box.innerHTML = emptyDashHTML(name);
-    $("#dashSample").addEventListener("click", () => {
-      const set = isCBC()
-        ? ["ME", "ME", "ME", "AE", "AE", "EE"]
-        : ["B+", "B", "B", "B+", "B", "B-", "A-", "B", "B-", "C+", "B+", "A-"];
-      S.grades = {};
-      subs.forEach((s, i) => {
-        S.grades[s] = set[i % set.length];
-      });
-      save();
-      renderDashboard();
-      toast("Sample " + (isCBC() ? "levels" : "grades") + " loaded", "i-spark");
-    });
     $("#dashStage").addEventListener("click", () => openStagePicker());
     return;
   }
@@ -226,10 +214,6 @@ function emptyDashHTML(name) {
             )
             .join("")}
         </ol>
-        <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:14px">
-          <button class="btn btn-ghost btn-sm" id="dashSample">Load a sample instead</button>
-          <span class="tiny muted" style="align-self:center">Sample ${isCBC() ? "levels" : "grades"} are marked as a sample — you can clear them in the tracker.</span>
-        </div>
       </section>
       <section class="card">
         <div class="sec-head"><div><h3>What you'll see here</h3><p class="tiny muted">The overview fills in as you go.</p></div></div>

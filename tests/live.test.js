@@ -40,7 +40,10 @@ const TUTOR = {
   demo: false,
   tutorId: "cccc3333-3333-4333-8333-333333333333"
 };
-const DEMO = { id: "demo-stu", name: "Wanjiku Muthoni", role: "student", demo: true };
+/* a real account with no token: nothing on the page can reach the server.
+   There is no demo account any more (Ask 7), so this is what "cannot dial out"
+   looks like — the session is real, the credential is missing. */
+const NOAUTH = { id: "u-stu-1", name: "Sam Learner", role: "student", token: "", refresh: "", demo: false };
 
 const TUTOR_ROW = {
   id: "cccc3333-3333-4333-8333-333333333333",
@@ -194,13 +197,15 @@ const st = (w) => JSON.parse(w.localStorage.getItem("pf-state-v1") || "{}");
     check("write: the patch carries the new phase", /"status":"Confirmed"/.test(calls[0] ? calls[0].body : ""), calls[0] ? calls[0].body : "");
   }
 
-  /* ---------- writing: a demo build never dials out ---------- */
+  /* ---------- writing: a session with no credential never dials out ---------- */
   {
-    const { w } = await load("student/sessions.html", DEMO, { bookings: [localBooking()] }, stub({}));
+    const { w } = await load("student/sessions.html", NOAUTH, { bookings: [localBooking()] }, stub({}));
     w.eval('push("booking", S.bookings[0])');
     await wait(60);
-    check("write: a demo session sends nothing", (w.__calls || []).length === 0, JSON.stringify(w.__calls || []));
-    check("write: and keeps the booking where it was", w.eval("S.bookings.length") === 1);
+    /* the public directory is read anonymously; nothing is written without a credential */
+    const writes = (w.__calls || []).filter((c) => c.method !== "GET");
+    check("write: with no token nothing is sent", writes.length === 0, JSON.stringify(writes));
+    check("write: and the booking stays where it was", w.eval("S.bookings.length") === 1);
   }
 
   /* ---------- reading: the board comes back with both names ---------- */
@@ -336,7 +341,8 @@ const st = (w) => JSON.parse(w.localStorage.getItem("pf-state-v1") || "{}");
   }
 
   {
-    /* the canned reply is demonstration behaviour */
+    /* nobody answers on anybody's behalf: the canned reply went with the demo
+       account it was built for (Ask 7) */
     const live = await load(
       "tutor/messages.html",
       TUTOR,
@@ -356,16 +362,29 @@ const st = (w) => JSON.parse(w.localStorage.getItem("pf-state-v1") || "{}");
       String(w.eval("(S.msgs[41] || []).length"))
     );
 
-    const demo = await load("tutor/messages.html", { id: "demo-tut", name: "Brian Otieno", role: "tutor", tutorId: "t1", demo: true }, { bookings: [], msgs: {} }, stub({}));
-    demo.w.eval('S.bookings = [{ id: 500, tutorId: "t1", subject: "Physics", slot: "Sat", status: "Confirmed", learner: "Wanjiku Muthoni", ts: Date.now() }]');
-    demo.w.eval("openChat(500, 'tutor', true)");
+    const quiet = await load(
+      "tutor/messages.html",
+      Object.assign({}, TUTOR, { token: "" }),
+      Object.assign({ bookings: [Object.assign(localBooking(), { id: 500, tutorId: TUTOR_ROW.id, tutorName: "Achieng Otieno" })], msgs: {} }, ONB(TUTOR)),
+      stub({})
+    );
+    quiet.w.eval("openChat(500, 'tutor', true)");
     await wait(60);
-    demo.w.eval('chatSendText("Karibu")');
+    quiet.w.eval('chatSendText("Karibu")');
     await wait(1900);
     check(
-      "chat: the demo build still shows the demonstration reply",
-      demo.w.eval("(S.msgs[500] || []).length") === 2,
-      String(demo.w.eval("(S.msgs[500] || []).length"))
+      "chat: no build invents a reply, even with the server out of reach",
+      quiet.w.eval("(S.msgs[500] || []).length") === 1,
+      String(quiet.w.eval("(S.msgs[500] || []).length"))
+    );
+    check("chat: the canned-reply helper is gone from the code", quiet.w.eval("typeof pfChatAutoReply") === "undefined");
+
+    /* a send with no conversation open is refused, not a crash */
+    const closed = await load("tutor/messages.html", Object.assign({}, TUTOR, { token: "" }), ONB(TUTOR), stub({}));
+    check(
+      "chat: sending with no thread open does nothing and does not throw",
+      closed.errs.length === 0 && closed.w.eval('chatSendText("hello")') === false,
+      closed.errs.join(" | ")
     );
   }
 
@@ -383,9 +402,9 @@ const st = (w) => JSON.parse(w.localStorage.getItem("pf-state-v1") || "{}");
   }
 
   {
-    const { w } = await load("student/sessions.html", DEMO, { bookings: [] }, stub({}));
+    const { w } = await load("student/sessions.html", NOAUTH, { bookings: [] }, stub({}));
     await wait(1000);
-    check("watch: a demo build never asks", (w.__calls || []).filter((c) => /session_board/.test(c.url)).length === 0);
+    check("watch: with no token the page never asks", (w.__calls || []).filter((c) => /session_board/.test(c.url)).length === 0);
   }
 
   /* ---------- report ---------- */

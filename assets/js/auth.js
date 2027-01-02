@@ -1,4 +1,4 @@
-/* Sessions: local demo accounts (PBKDF2-hashed) and the Supabase path. */
+/* Sessions: local accounts (PBKDF2-hashed, for a build with no backend) and the Supabase path. */
 /* ---------- Auth ---------- */
 function setSession(acc, token, refresh) {
   const prevId = SESSION && SESSION.id;
@@ -13,7 +13,7 @@ function setSession(acc, token, refresh) {
     /* carried from sign-up so the profile, the quiz and the grading scale all
        start from the stage the person already chose */
     stage: acc.stage || "",
-    demo: !!acc.demo,
+    demo: false,
     tutorId: acc.tutorId || null,
     subjects: Array.isArray(acc.subjects) ? acc.subjects : [],
     /* the safety check is a fact about the account, not about this phone: the
@@ -37,6 +37,11 @@ function signOut() {
   liveReset();
   SESSION = null;
   store.set("pf-session-v1", null);
+  /* the directory copy belongs to a signed-in account: a phone that is signed
+     out keeps no list of tutors on it */
+  try {
+    localStorage.removeItem("pf-tutdir-cache-v1");
+  } catch (e) {}
   location.href = PF_ROOT + "index.html";
   toast("Signed out — see you soon", "i-logout");
 }
@@ -84,7 +89,6 @@ async function doSignIn(email, pw) {
   }
   const acc = ACCOUNTS.find((a) => a.email.toLowerCase() === String(email).toLowerCase());
   if (!acc) throw new Error("No account with that email — create one below.");
-  if (acc.demo) throw new Error("That's a demo account — use the one-click demo buttons.");
 
   const h = await hashPw(pw, acc.salt);
   if (h !== acc.hash) throw new Error("Wrong password.");
@@ -140,7 +144,6 @@ async function doSignUp(o) {
     rate: Number(o.rate) || undefined,
     salt: "s" + Math.random().toString(36).slice(2, 12),
     created: Date.now(),
-    demo: false,
     /* they land on the welcome flow: safety documents, details, signature */
     needsOnboarding: true
   };
@@ -153,141 +156,17 @@ async function doSignUp(o) {
 /* A password change for an account that lives in this browser. It is only a
    recovery path because there is no server to prove anything against, and the
    page says so: anyone holding the device can do this, which is precisely why
-   demo accounts are not for real learners. */
+   local accounts are not for real learners. */
 async function localSetPassword(email, pw) {
   const acc = ACCOUNTS.find((a) => a.email.toLowerCase() === String(email).toLowerCase());
   if (!acc) throw new Error("No account with that email on this device.");
-  if (acc.demo) throw new Error("The demo accounts are opened by the demo buttons — they keep no password.");
   acc.salt = "s" + Math.random().toString(36).slice(2, 12);
   acc.hash = await hashPw(pw, acc.salt);
   acc.resetAt = Date.now();
   saveAccounts();
   return acc;
 }
-function signInDemo(role) {
-  /* One labelled entry, in any build. The demo accounts are written to this
-     device the first time the button is pressed (see pfEnsureDemoAccounts), and
-     the session they start carries no token and no profile, so the tour can only
-     ever show the tour's own data. */
-  if (typeof pfEnsureDemoAccounts === "function") pfEnsureDemoAccounts();
-  const acc = ACCOUNTS.find((a) => a.demo && a.role === role);
-  if (!acc) return toast("That demo account is not on this device.", "i-info");
-  if (role === "tutor") seedDemoTutorData();
-  if (role === "student") seedDemoLearnerData();
-  setSession(acc);
-  /* the demo learner should land on a populated overview, and it is only ever
-     the demo account that gets filled in for them */
-  if (role === "student" && typeof pfSeedDemoGrades === "function")
-    if (!Object.keys(S.grades || {}).length) pfSeedDemoGrades();
-  toast("Signed in as " + acc.name + " (DEMO " + role + ")", "i-check");
-  /* Already on that role's page? Render in place — no reload, no scroll jump. */
-  const here = PF_PAGE || "";
-  const onOwn =
-    role === "admin"
-      ? here.indexOf("admin") === 0
-      : role === "tutor"
-        ? here === "tspace" || here.indexOf("tutor") === 0
-        : here === "dashboard" || here === "onboarding";
-  if (onOwn) {
-    try {
-      renderShell();
-    } catch (e) {}
-    if (role === "admin" && typeof renderAdmin === "function") renderAdmin();
-    if (role === "tutor" && typeof renderTutorDesk === "function") renderTutorDesk();
-    if (role === "student" && typeof renderDashboard === "function") renderDashboard();
-    reveal();
-    return;
-  }
-  go(role === "tutor" ? "tspace" : role === "admin" ? "admin" : "dashboard");
-}
-/* The learner demo gets a conversation and a session of its own, so Messages,
-   My sessions, the call and the payment card all have something real to act on.
-   Without this the demo looked broken: every chat and session screen was empty
-   and the buttons had nothing to open. */
-function seedDemoLearnerData() {
-  if (S.demoSeeded) return;
-  const now = Date.now();
-  const me = (SESSION && SESSION.name) || "Wanjiku Muthoni";
-  const confirmed = {
-    id: now - 1.7e5,
-    tutorId: "t1",
-    subject: "Chemistry",
-    slot: "Sat 9:00–11:00 AM",
-    mode: "Online",
-    note: "Mole calculations and titration — I keep losing marks on the working",
-    status: "Confirmed",
-    minutes: 60,
-    learner: me,
-    mine: true,
-    ts: now - 864e5,
-    demoSeed: true
-  };
-  const requested = {
-    id: now - 1.2e5,
-    tutorId: "t1",
-    subject: "Physics",
-    slot: "Wed 4:00–6:00 PM",
-    mode: "Online",
-    note: "Paper 2 — electricity and magnetism",
-    status: "Requested",
-    minutes: 60,
-    learner: me,
-    mine: true,
-    ts: now - 36e5 * 6,
-    demoSeed: true
-  };
-  S.bookings.unshift(requested, confirmed);
-  S.msgs[confirmed.id] = [
-    { from: "me", text: "Hi Brian! Chemistry on Saturday — moles and titration.", ts: now - 864e5 + 3e5, read: true },
-    {
-      from: "tutor",
-      text: "Karibu! Bring your exercise book. We will start with the titration working, then time the mole questions.",
-      ts: now - 864e5 + 9e5,
-      read: false
-    }
-  ];
-  S.msgs[requested.id] = [
-    { from: "me", text: "Hello! Physics on Wednesday 4–6 — Paper 2 electricity.", ts: now - 36e5 * 6, read: true }
-  ];
-  S.demoSeeded = true;
-  save();
-}
-function seedDemoTutorData() {
-  if (S.demoSeeded) return;
-  const now = Date.now();
-  const make = (id, o) => Object.assign({ id: now - id, tutorId: "t1", demoSeed: true, ts: now - id * 60 }, o);
-  const maths = make(2e5, {
-    subject: "Mathematics",
-    slot: "Mon · 4:00–6:00 PM",
-    mode: "Online",
-    note: "Struggling with quadratic equations word problems (Form 3).",
-    status: "Requested",
-    learner: "Amina Yusuf"
-  });
-  const physics = make(3e5, {
-    subject: "Physics",
-    slot: "Sat · 9:00–11:00 AM",
-    mode: "In-person",
-    note: "Electricity practical before the CAT on Thursday.",
-    status: "Requested",
-    learner: "Kevin Mwangi"
-  });
-  const taught = make(4e5, {
-    subject: "Mathematics",
-    slot: "Sat · 9:00–11:00 AM",
-    mode: "Online",
-    note: "Form 3 — matrices",
-    status: "Completed",
-    learner: "Achieng Atieno",
-    minutes: 60,
-    startedAt: now - 2 * 864e5,
-    endedAt: now - 2 * 864e5 + 36e5,
-    completedAt: now - 2 * 864e5 + 36e5
-  });
-  S.bookings.unshift(maths, physics, taught);
-  S.msgs[maths.id] = [{ from: "me", text: "Hi Brian! Mathematics on Monday — quadratic word problems.", ts: maths.ts }];
-  S.msgs[physics.id] = [{ from: "me", text: "Hi! Physics on Saturday — the electricity practical.", ts: physics.ts }];
-  S.msgs[taught.id] = [{ from: "tutor", text: "Good work on the matrices today. Try exercise 4.2 before next week.", ts: taught.completedAt }];
-  S.demoSeeded = true;
-  save();
-}
+/* There is no demo sign-in. Every account is a real one: a person creates it
+   through sign-up, or signs in to a row that exists in the profiles table.
+   The one-click tour, the seeded learner, the seeded tutor requests and the
+   sample grades are all gone — a device holds only what somebody really did. */

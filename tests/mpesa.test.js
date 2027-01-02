@@ -19,6 +19,52 @@ const STU = {
 };
 const TUT = { id: "u911", name: "Brian O.", email: "brian@example.ke", role: "tutor", tutorId: "t1", token: "jwt-tut" };
 
+/* The tutor directory is the database's (`tutor_directory`): one verified row,
+   read once, and the record the device keeps of that read. There is no shipped
+   sample list, so a page that prices a session reads the rate from here. */
+const TUTROW = {
+  tutor_id: "t1",
+  profile_id: "p-t1",
+  name: "Brian O.",
+  county: "Nairobi",
+  area: "Nairobi",
+  subjects: ["Physics", "Mathematics"],
+  mode: "both",
+  rate_kes: 500,
+  bio: "",
+  check_tsc: true,
+  check_id: true,
+  check_conduct: true,
+  check_safe: true,
+  verified: true,
+  verified_at: "2026-01-02T08:00:00Z",
+  slots: ["Sat|9:00–11:00 AM"],
+  created_at: "2026-01-02T08:00:00Z",
+  avatar_url: ""
+};
+const TUTREC = [
+  {
+    id: "t1",
+    profileId: "p-t1",
+    name: "Brian O.",
+    subjects: ["Physics", "Mathematics"],
+    area: "Nairobi",
+    county: "Nairobi",
+    mode: "both",
+    rate: 500,
+    bio: "",
+    checks: { tsc: true, id: true, conduct: true, safe: true },
+    verified: true,
+    verifiedAt: "2026-01-02T08:00:00Z",
+    suspended: false,
+    avatarUrl: "",
+    slots: [{ d: "Sat", t: "9:00–11:00 AM", key: "Sat|9:00–11:00 AM" }],
+    rating: null,
+    sessions: 0,
+    live: true
+  }
+];
+
 function state(over) {
   const b = Object.assign(
     {
@@ -72,10 +118,13 @@ function load(page, session, st, answers, offline) {
       beforeParse(w) {
         w.localStorage.setItem("pf-session-v1", JSON.stringify(session || null));
         w.localStorage.setItem("pf-state-v1", JSON.stringify(st || {}));
+        w.localStorage.setItem("pf-tutdir-cache-v1", JSON.stringify(TUTREC));
         w.__calls = [];
         w.fetch = (url, init) => {
           const u = String(url);
           w.__calls.push({ url: u, opts: init || {} });
+          if (/tutor_directory/.test(u))
+            return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve([TUTROW]) });
           const fnName = (u.match(/functions\/v1\/([\w-]+)/) || [])[1];
           /* One function does four jobs now, so a mock is chosen by what the
              request asks for: "pay:health", "pay:status", "pay:stk". A plain
@@ -317,60 +366,41 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     check("retry: nothing was rate-limited", !/ten minutes|rate limit|too many/i.test(txt($(w, "#payErr"))), txt($(w, "#payErr")).slice(0, 120));
   }
 
-  /* ---------- not configured: the simulator, clearly labelled ---------- */
+  /* ---------- not configured: say so, and offer no button ----------
+     Ask 7: there is no simulator. A deployment with no Daraja keys cannot take
+     money, so the card states that and draws nothing that could pretend it did. */
   {
     const { w } = await load("student/sessions.html", STU, state(), {
       "pay:health": { configured: false, mode: "sandbox", missing: ["MPESA_PASSKEY"] }
     });
     await wait(300);
     const card = txt($(w, "#sessionsBox"));
-    check("unconfigured: it offers the demo instead of a dead end", Boolean($(w, "[data-pay-demo]")));
-    check("unconfigured: and says no money moves", /No money moves/.test(card), card.slice(0, 160));
-    check("unconfigured: the real button is not drawn", !$(w, "[data-pay-start]"));
+    check("unconfigured: no pay button is drawn at all", !$(w, "[data-pay-start]") && !$(w, "[data-pay-demo]"), card.slice(0, 160));
+    check("unconfigured: it says payments are not switched on", /payments are not switched on/i.test(card), card.slice(0, 200));
+    check("unconfigured: and that nothing has been charged", /nothing has been charged/i.test(card), card.slice(0, 200));
+    check("unconfigured: no demo language anywhere on the card", !/demo/i.test(card), card.slice(0, 200));
   }
 
-  /* ---------- the demo build ---------- */
+  /* ---------- a build with no backend: nothing can be paid, and it says so ---------- */
   {
     const { w, errs } = await load("student/sessions.html", STU, state(), {}, true);
     await wait(300);
     const card = txt($(w, "#sessionsBox"));
-    check("demo: the simulator is offered", Boolean($(w, "[data-pay-demo]")), card.slice(0, 120));
-    check("demo: labelled DEMO", /DEMO/.test(card));
+    check("offline build: no pay button anywhere", !$(w, "[data-pay-demo]") && !$(w, "[data-pay-start]"), card.slice(0, 140));
+    check("offline build: the card says payments are not switched on", /payments are not switched on/i.test(card), card.slice(0, 200));
+    check("offline build: nothing is labelled DEMO", !/DEMO/.test(card), card.slice(0, 200));
+    check("offline build: the simulator is gone from the build", w.eval("typeof pfPayDemoModal") === "undefined" && w.eval("typeof pfPayDemoConfirm") === "undefined");
     check(
-      "demo: no function is called at all",
+      "offline build: no payment function is called at all",
       w.__calls.filter((c) => c.url.indexOf("/functions/v1/") >= 0).length === 0
     );
-    check("demo: no page errors", errs.length === 0, errs.join(" | "));
+    check("offline build: no page errors", errs.length === 0, errs.join(" | "));
 
-    /* the whole flow, end to end, on a session that has ended */
-    click(w, $(w, "[data-pay-demo]"));
-    check("demo: it asks for a number", Boolean($(w, "#payPhone")) && Boolean($(w, "#payDemoGo")));
-    $(w, "#payPhone").value = "12345";
-    click(w, $(w, "#payDemoGo"));
-    await wait(60);
-    check("demo: a bad number is refused", /Safaricom number/.test(txt($(w, "#payErr"))), txt($(w, "#payErr")));
-    const before = w.eval("(S.bookings[0]||{}).status");
-    $(w, "#payPhone").value = "0712 345 678";
-    click(w, $(w, "#payDemoGo"));
-    await wait(120);
-    check(
-      "demo: the card waits while the prompt is out",
-      /Waiting/.test(txt($(w, "#sessionsBox"))),
-      txt($(w, "#sessionsBox")).slice(0, 120)
-    );
-    check("demo: the session is not paid yet", w.eval("(S.bookings[0]||{}).status") === before);
-    await wait(2600);
-    const after = txt(w.document.body);
-    check("demo: it says the payment was successful", /Payment successful/.test(after));
-    check("demo: with the amount", /KES 500/.test(after));
-    check("demo: and it says there is no receipt", /no receipt/i.test(after) && !/receipt DEMO/.test(after));
-    check("demo: the session moves to Paid", w.eval("(S.bookings[0]||{}).status") === "Paid");
-    check("demo: no receipt is made up for it", !w.eval("(S.bookings[0]||{}).receipt"), String(w.eval("(S.bookings[0]||{}).receipt")));
-    check("demo: and nothing is written to the ledger", w.eval("(S.payments||[]).length") === 0);
-    check("demo: the session still knows what was paid, for a refund quote", w.eval("pfSessPaidAmount(S.bookings[0])") === 500);
-    check("demo: and offers no receipt button", !$(w, "[data-receipt]"));
-    check("demo: the tutor is told", /A session was paid for/.test(JSON.stringify(w.eval("S.notes||[]") || [])));
-    check("demo: the card now shows Paid", /Paid/.test(txt($(w, "#sessionsBox"))));
+    /* the money surface still works where it can: a learner can sign the lesson
+       complete or ask for a refund without a payment having moved */
+    check("offline build: the sign-complete button is still there", Boolean($(w, "[data-sign-done]")));
+    check("offline build: and the refund request", Boolean($(w, "[data-refund-ask]")));
+    check("offline build: but no receipt can be opened for it", !$(w, "[data-receipt]"));
   }
 
   /* ---------- waiting for the tutor ---------- */
@@ -588,16 +618,18 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     const { w } = await load("student/sessions.html", STU, state(), { "pay:health": { __status: 500 } });
     await wait(400);
     const card = txt($(w, "#sessionsBox"));
-    check("mode: an unanswered health check is not a demo build", !$(w, "[data-pay-demo]"), card.slice(0, 120));
+    check("mode: an unanswered health check offers no button at all", !$(w, "[data-pay-demo]") && !$(w, "[data-pay-start]"), card.slice(0, 120));
     check("mode: the card says the service did not answer", /did not answer|unreachable/i.test(card), card.slice(0, 160));
     check("mode: and offers a retry instead", Boolean($(w, "[data-pay-retry]")));
     check("mode: no prompt is sent while it is unreachable", callsOf(w, "stk").length === 0);
   }
-  /* a deployment that really has no Daraja keys may say so, and only then */
+  /* a deployment that really has no Daraja keys says so, and offers nothing */
   {
     const { w } = await load("student/sessions.html", STU, state(), { "pay:health": { configured: false, missing: ["MPESA_PASSKEY"] } });
     await wait(400);
-    check("mode: a deployment with no keys is allowed to offer the simulator", Boolean($(w, "[data-pay-demo]")), txt($(w, "#sessionsBox")).slice(0, 120));
+    const card = txt($(w, "#sessionsBox"));
+    check("mode: a deployment with no keys offers no button", !$(w, "[data-pay-demo]") && !$(w, "[data-pay-start]"), card.slice(0, 120));
+    check("mode: and states plainly that payments are off", /payments are not switched on/i.test(card), card.slice(0, 160));
   }
 
   for (const r of results) {

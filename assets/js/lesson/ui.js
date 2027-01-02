@@ -89,8 +89,8 @@ function callSelfLabel() {
 }
 
 /* ---------- lobby ---------- */
-/* Lobby-5: a signed-out demo has no brief name. Walk the saved account and
-   profile first, then fall back to a role word — never leave the field blank. */
+/* Lobby-5: the brief may not carry a name. Walk the saved account and profile
+   first, then fall back to a role word — never leave the field blank. */
 function lobbySavedName(isTutor) {
   try {
     const sess = JSON.parse(localStorage.getItem("pf-session-v1") || "null");
@@ -221,7 +221,7 @@ function uiLive(brief) {
 /* Remote cameras: the first one is the big picture, the rest are tiles, and your
    own camera is the small one in the corner so you can see what they see.
 
-   A picture is always one of three things: a camera, a still (the sample lesson),
+   A picture is always one of three things: a camera, a still,
    or the person's initials. "Camera off" is something said under a name, not a
    name — the big box used to be titled with it. */
 function uiStill(which) {
@@ -263,7 +263,7 @@ function uiVideo(list) {
   const me = (LSN.brief && LSN.brief.my_name) || "You";
   const myCam = Media.cam && LSN.camOn ? Media.cam : null;
   const main = remotes[0] || null;
-  /* somebody else is here: with a camera, in the sample, or simply present */
+  /* somebody else is here: with a camera, a still, or simply present */
   const others = (LSN.people || []).filter((p) => String(p.id) !== String((LSN.brief && LSN.brief.my_id) || ""));
   const together = Boolean(main || uiStill("main") || others.length);
   UI.alone = !together;
@@ -351,6 +351,90 @@ function uiChatSent(id) {
   return true;
 }
 
+/* ---------- a file row in the room ----------
+   The room loads none of the shell's chat code, so the card is drawn here with
+   the sprite this page already has (ms-down, ms-clip, ms-check). It keeps the
+   same shape as the inbox card so a file looks the same in both places:
+   an icon, the name, the kind and size, and a door that opens it.
+   The url is minted on demand and lives a minute — a button, not a link, so a
+   dead url can never be followed. */
+const UI_FILE_KINDS = {
+  pdf: "PDF", doc: "Word", docx: "Word", ppt: "Slides", pptx: "Slides",
+  xls: "Sheet", xlsx: "Sheet", txt: "Text", png: "Image", jpg: "Image", jpeg: "Image", zip: "Zip"
+};
+function uiFileSize(b) {
+  const n = Number(b) || 0;
+  if (!n) return "";
+  if (n < 1024) return n + " B";
+  if (n < 1024 * 1024) return Math.round(n / 1024) + " KB";
+  return (n / (1024 * 1024)).toFixed(1) + " MB";
+}
+function uiFileCardHTML(f) {
+  const ext = String(f.name || "").split(".").pop().toLowerCase();
+  const kind = UI_FILE_KINDS[ext] || "File";
+  const meta = [kind, uiFileSize(f.bytes)].filter(Boolean).join(" · ");
+  const ready = f.ready !== false;
+  return (
+    '<span class="mf-ic"><svg><use href="#ms-clip" /></svg></span>' +
+    '<span class="mf-t"><b>' + esc(f.name || "Document") + "</b><span>" + esc(ready ? meta : "Still uploading…") + "</span></span>" +
+    (ready
+      ? '<button class="mf-a" type="button" data-room-file="' + esc(String(f.id)) + '" aria-label="Open ' + esc(f.name || "file") + '"><svg><use href="#ms-down" /></svg></button>'
+      : "")
+  );
+}
+function uiFileCard(slot, f) {
+  if (!slot || !f) return;
+  const card = document.createElement("div");
+  card.className = "lsn-file" + (f.ready === false ? " is-up" : "");
+  card.innerHTML = uiFileCardHTML(f);
+  slot.replaceChildren(card);
+}
+/* one handler for the whole room: the file list is rebuilt on every state read */
+function uiFileOpen(ev) {
+  const btn = ev && ev.target && ev.target.closest ? ev.target.closest("[data-room-file]") : null;
+  if (!btn) return;
+  const id = btn.getAttribute("data-room-file");
+  if (!id || btn.classList.contains("is-up")) return;
+  btn.classList.add("is-up");
+  if (typeof apiChatFileUrl !== "function") return;
+  apiChatFileUrl(Number(id))
+    .then((url) => {
+      btn.classList.remove("is-up");
+      if (url && /^https?:\/\//i.test(url)) window.open(url, "_blank", "noopener");
+    })
+    .catch((e) => {
+      btn.classList.remove("is-up");
+      if (typeof toast === "function")
+        toast((e && e.message) || "That file cannot be opened right now — ask them to send it again.", "warn");
+    });
+}
+/* A file the room sent: the placeholder row was drawn before the server had
+   answered, so its id is local and its file id is 0. When the server's row
+   arrives the same element takes the server's id — no second bubble — and the
+   card is redrawn with the file it can actually open. */
+function uiChatReconcileFile(localId, row) {
+  const list = document.getElementById("chatList");
+  const key = String(localId || "").replace(/"/g, "");
+  if (!list || !key || !row) return false;
+  const el = list.querySelector('.lsn-msg[data-id="' + key + '"]');
+  if (!el) return false;
+  UI.chatRendered.delete(key);
+  if (row.id) {
+    el.dataset.id = String(row.id);
+    UI.chatRendered.add(String(row.id));
+  }
+  const slot = el.querySelector(".lsn-msg-file");
+  if (slot && row.file_id) {
+    uiFileCard(slot, {
+      id: row.file_id,
+      name: String(row.file_name || row.name || "Document"),
+      bytes: row.file_bytes,
+      ready: row.file_ready !== false
+    });
+  }
+  return true;
+}
+
 function uiChatAdd(message) {
   if (!message || !message.id) return false;
   if (UI.chatRendered.has(String(message.id))) return false;
@@ -369,15 +453,42 @@ function uiChatAdd(message) {
   const when = new Date(typeof said === "number" ? said : Date.parse(said) || Date.now());
   const clock = message.clock || String(when.getHours()).padStart(2, "0") + ":" + String(when.getMinutes()).padStart(2, "0");
   const name = String(message.name || "Someone");
+  /* A row can carry a file. The words are the caption (or the file name when
+     there is no caption); the card under them is the file, drawn by the same
+     code the messages page uses, so the room and the inbox look the same. The
+     url is minted on demand — a signed url from a minute ago is dead. */
+  /* a row sent from this phone has no file id yet (0) but does have a name:
+     the card is drawn straight away and its door appears when the server's id
+     lands in uiChatReconcileFile */
+  const file = message.file_name
+    ? {
+        fileId: message.file_id || 0,
+        name: String(message.file_name),
+        ready: message.file_ready !== false && Number(message.file_id) > 0
+      }
+    : null;
+  const words = message.body || (file ? file.name : "");
   row.innerHTML =
     '<div class="lsn-msg-main"><b>' +
     esc(mine && name !== "You" ? name.split(" ")[0] + " (You)" : name) +
     " · " +
     esc(clock) +
     "</b><p>" +
-    esc(message.body || "") +
-    "</p></div>";
+    esc(words) +
+    "</p>" +
+    (file ? '<div class="lsn-msg-file" data-file-id="' + esc(String(file.fileId)) + '"></div>' : "") +
+    "</div>";
   list.appendChild(row);
+  if (file) {
+    const slot = row.querySelector(".lsn-msg-file");
+    if (slot)
+      uiFileCard(slot, {
+        id: file.fileId,
+        name: file.name,
+        bytes: message.file_bytes,
+        ready: message.file_ready
+      });
+  }
   list.scrollTop = list.scrollHeight;
   uiUnread(!mine);
   return true;
@@ -773,8 +884,7 @@ function uiAgendaTick(i, on) {
 /* ---------- editing the agenda (the tutor, before or during the call) ----------
    One sheet, one line per item: the same text the lobby prints. Saving repaints
    both places, tells the other side on the fast path, and writes the lesson's
-   row. In a demo call there is no row to write — the list lives on this device
-   for this lesson only. */
+   row. */
 function agendaOpenEditor() {
   const modal = document.getElementById("agendaModal");
   const box = document.getElementById("agendaText");
@@ -820,7 +930,7 @@ function agendaPickedSaved() {
   if (typeof LSN !== "undefined" && LSN.brief) LSN.brief.agenda = LSN.agenda.slice();
   /* the other side first (fast), the row after (the record) */
   if (typeof roomSend === "function") roomSend({ t: "agenda_set", items: LSN.agenda.slice() });
-  if (typeof LSN !== "undefined" && !LSN.demo && typeof apiSaveAgenda === "function") {
+  if (typeof LSN !== "undefined" && typeof apiSaveAgenda === "function") {
     apiSaveAgenda(LSN.bookingId, LSN.agenda).catch(() => {
       if (typeof toast === "function") toast("The agenda is on this call only — it could not be saved.", "warn");
     });

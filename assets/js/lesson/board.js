@@ -141,6 +141,14 @@ function boardDrawShape(a, b, sh, size) {
     ctx.stroke();
   }
 }
+/* The stored width is in pixels at an 800-wide board. Shrinking that to a
+   phone or a narrow split pane made a 6px pen a 4px hairline, which is the
+   "cannot see what is written" complaint: the scale now floors at 1 (never
+   thinner than the reference pen) and tops out at 2.4 on a big board, so the
+   same stroke reads the same weight on a phone and on a monitor. */
+function boardScale(w) {
+  return Math.max(1, Math.min(2.4, (Number(w) || 0) / 800));
+}
 function boardDrawStroke(stroke) {
   const ctx = Board.ctx;
   const pts = (stroke && stroke.pts) || [];
@@ -149,9 +157,7 @@ function boardDrawStroke(stroke) {
   ctx.save();
   ctx.lineJoin = "round";
   ctx.lineCap = "round";
-  /* the stored width is in pixels at an 800-wide board; a phone is narrower
-     than that, so the scale is floored at 0.7 or a pen line becomes a hair */
-  ctx.lineWidth = Math.max(1.5, (Number(stroke.w) || 4) * Math.max(0.7, size.w / 800));
+  ctx.lineWidth = Math.max(1.5, (Number(stroke.w) || 4) * boardScale(size.w));
   ctx.globalCompositeOperation = stroke.e ? "destination-out" : "source-over";
   ctx.strokeStyle = stroke.c || "#0c1b14";
   if (stroke.sh && pts.length >= 2) {

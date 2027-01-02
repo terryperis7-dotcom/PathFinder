@@ -88,6 +88,60 @@ const sb = {
     }
     return j;
   },
+  /* ---------- files in a conversation ----------
+     The bytes go to Storage; the database only knows the path the server chose.
+     A signed URL is minted per read and lives for a minute, so a link that
+     leaks after the lesson opens nothing.
+       uploadObject(bucket, path, file)  → PUT the file's bytes to that path
+       fileUrl(fileId)                   → a signed URL for a `chat_files` row
+     Both throw with the server's own sentence when they fail. */
+  async uploadObject(bucket, path, file) {
+    if (!SESSION || !SESSION.token) throw new Error("Sign in first");
+    const r = await fetch(
+      SUPABASE.url + "/storage/v1/object/" + encodeURIComponent(bucket) + "/" + String(path).split("/").map(encodeURIComponent).join("/"),
+      {
+        method: "POST",
+        headers: {
+          apikey: SUPABASE.anonKey,
+          Authorization: "Bearer " + SESSION.token,
+          "Content-Type": (file && file.type) || "application/octet-stream",
+          "x-upsert": "true"
+        },
+        body: file
+      }
+    );
+    if (!r.ok) {
+      const j = await r.json().catch(() => ({}));
+      const e = new Error(j.message || j.error || "The file did not upload (" + r.status + ")");
+      e.status = r.status;
+      throw e;
+    }
+    return true;
+  },
+  async fileUrl(fileId) {
+    if (!SESSION || !SESSION.token) throw new Error("Sign in first");
+    /* the function decides who may read the file and hands back the exact object
+       path; the browser never chooses a path, and nothing is signed for an
+       account that is not on the thread */
+    const row = await fetch(SUPABASE.url + "/rest/v1/rpc/chat_file_path", {
+      method: "POST",
+      headers: this.restHeaders(SESSION.token),
+      body: JSON.stringify({ p_file: Number(fileId) })
+    });
+    const path = row.ok ? await row.json().catch(() => "") : "";
+    if (!path || typeof path !== "string") throw new Error("That file is not available");
+    const signed = await fetch(
+      SUPABASE.url + "/storage/v1/object/sign/chat-files/" + path.split("/").map(encodeURIComponent).join("/"),
+      {
+        method: "POST",
+        headers: { ...this.authHeaders(), Authorization: "Bearer " + SESSION.token },
+        body: JSON.stringify({ expiresIn: 60 })
+      }
+    );
+    const j = await signed.json().catch(() => ({}));
+    if (!signed.ok || !j.signedURL) throw new Error(j.message || j.error || "That file cannot be opened right now");
+    return SUPABASE.url + "/storage/v1" + j.signedURL;
+  },
   /* Every chat message goes through public.send_message(): the server proves the
      sender is on the booking, runs the safety filter and writes the audit row.
      The browser may not insert into messages directly (the schema revokes it).
@@ -322,6 +376,17 @@ async function tutorDirectoryLoad() {
   const rows = await r.json().catch(() => []);
   PF_LIVE_TUTORS = (rows || []).map((x) => pfTutorRecord(x, { name: x.name, county: x.county }));
   PF_LIVE_TUTORS.loadedAt = Date.now();
+  /* the directory the pages read (`PF_TUTORS`, `allTutors`) is this one, and
+     the copy on the device is only ever the last real read — never a sample */
+  if (typeof PF_TUTORS !== "undefined" && PF_TUTORS && PF_TUTORS.push) {
+    PF_TUTORS.length = 0;
+    PF_LIVE_TUTORS.forEach((t) => PF_TUTORS.push(t));
+    try {
+      localStorage.setItem("pf-tutdir-cache-v1", JSON.stringify(PF_LIVE_TUTORS));
+    } catch (e) {
+      /* storage full or turned off: the directory still lives in memory */
+    }
+  }
   return PF_LIVE_TUTORS;
 }
 
@@ -505,6 +570,61 @@ async function sessionMessagesLoad(bookingId) {
       }
     }
     return [];
+  }
+}
+
+/* ---------- conversations with no session yet ----------
+   A direct thread is keyed on the pair (learner, tutor), not on a booking, so a
+   learner can write to a tutor before any session exists — the requirement was
+   "message any time". The views filter themselves to the caller: direct_inbox
+   lists only the threads this account is on, direct_thread_messages only the
+   rows of one of those threads. Nothing here is a write; sending goes through
+   send_direct_message() / send_message_file(). */
+async function directInboxLoad() {
+  if (typeof sb === "undefined" || !sb.live() || !SESSION || SESSION.demo) return [];
+  try {
+    const rows = await sb.select(
+      "direct_inbox?select=thread_id,learner_id,tutor_id,learner_name,learner_avatar,tutor_name,tutor_avatar,tutor_profile_id,created_at,message_count,last_at&order=last_at.desc.nullslast"
+    );
+    S.dthreads = (rows || []).map((r) => ({
+      threadId: r.thread_id,
+      learnerId: r.learner_id,
+      tutorId: r.tutor_id,
+      learnerName: r.learner_name || "Learner",
+      learnerAvatar: r.learner_avatar || "",
+      tutorName: r.tutor_name || "Tutor",
+      tutorAvatar: r.tutor_avatar || "",
+      tutorProfileId: r.tutor_profile_id,
+      createdAt: r.created_at,
+      count: r.message_count || 0,
+      lastAt: r.last_at || r.created_at
+    }));
+    return S.dthreads;
+  } catch (e) {
+    return [];
+  }
+}
+async function directThreadMessagesLoad(threadId) {
+  if (!threadId) return [];
+  try {
+    const rows = await sb.select(
+      "direct_thread_messages?thread_id=eq." +
+        encodeURIComponent(threadId) +
+        "&select=id,thread_id,sender_id,sender_name,from_learner,body,created_at,sender_avatar,file_id,file_name,file_mime,file_bytes,file_path,file_ready&order=created_at.asc"
+    );
+    return rows || [];
+  } catch (e) {
+    /* an older database has no file columns yet: the words still arrive */
+    try {
+      const rows = await sb.select(
+        "direct_thread_messages?thread_id=eq." +
+          encodeURIComponent(threadId) +
+          "&select=id,thread_id,sender_id,sender_name,from_learner,body,created_at,sender_avatar&order=created_at.asc"
+      );
+      return rows || [];
+    } catch (e2) {
+      return [];
+    }
   }
 }
 
@@ -880,7 +1000,7 @@ const SB_MAP = {
   })
 };
 
-/* push(kind, payload) — queues one row for sync; silently no-ops in demo mode. */
+/* push(kind, payload) — queues one row for sync; silently no-ops with no server. */
 function push(kind, ...args) {
   if (!sb.live() || typeof SB_MAP[kind] !== "function") return false;
   if (kind === "booking") {

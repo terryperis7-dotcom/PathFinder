@@ -18,8 +18,18 @@ const ROOT = path.resolve(__dirname, "..");
 const NOW = Date.now(),
   DAY = 864e5;
 
-const STUDENT = { id: "demo-stu", name: "Wanjiku Muthoni", role: "student", demo: true };
-const TUTOR = { id: "demo-tut", name: "Brian Otieno", role: "tutor", tutorId: "t1", demo: true };
+const STUDENT = { id: "u-stu-1", name: "Wanjiku Muthoni", role: "student" };
+const TUTOR = { id: "u-tut-1", name: "Brian Otieno", role: "tutor", tutorId: "t1" };
+/* The directory the page reads is the database's (`tutor_directory`). These two
+   rows are what a real read returns: two verified tutors, no samples. */
+const TUTDIR = [
+  { id: "t1", name: "Brian Otieno", subjects: ["Chemistry", "Mathematics"], area: "Nairobi", county: "Nairobi",
+    mode: "both", rate: 500, bio: "", checks: { tsc: true, id: true, conduct: true, safe: true }, verified: true,
+    verifiedAt: "2026-01-02T08:00:00Z", avatarUrl: "", slots: [], rating: null, sessions: 0, live: true },
+  { id: "t2", name: "Faith Wanjiku", subjects: ["Physics"], area: "Nairobi", county: "Nairobi",
+    mode: "both", rate: 450, bio: "", checks: { tsc: true, id: true, conduct: true, safe: true }, verified: true,
+    verifiedAt: "2026-01-02T08:00:00Z", avatarUrl: "", slots: [], rating: null, sessions: 0, live: true }
+];
 
 const STATE = {
   bookings: [
@@ -98,6 +108,8 @@ function load(page, session, state) {
       beforeParse(w) {
         w.localStorage.setItem("pf-session-v1", JSON.stringify(session));
         w.localStorage.setItem("pf-state-v1", JSON.stringify(state || {}));
+        /* the last real directory read, the way a returning device has it */
+        w.localStorage.setItem("pf-tutdir-cache-v1", JSON.stringify(TUTDIR));
       }
     });
     setTimeout(() => {

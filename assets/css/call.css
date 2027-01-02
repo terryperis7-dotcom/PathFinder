@@ -282,19 +282,38 @@ body.is-live {
   gap: 16px;
   min-height: 0;
 }
-/* A wide monitor is not a lesson: past 1400px the picture and the board only
-   get a longer diagonal to stare across. The stage keeps painting edge to edge
-   (the room is still the window) while the header and the two panes stop
-   growing and sit centred. */
-@media (min-width: 1280px) {
-  .fc-top,
+/* On a desk the room uses the window it is given: tighter gutters, a thinner
+   gap between the stage and the column, and the dock closer to the floor, so
+   the picture and the board reach into the corners instead of floating in a
+   margin. The phone keeps its own numbers below. */
+@media (min-width: 1024px) {
+  .fc {
+    gap: 12px;
+    padding: 10px 12px 12px;
+  }
+  .fc-top {
+    padding: 0 2px;
+  }
   .fc-main {
-    width: 100%;
-    max-width: 1400px;
-    margin-left: auto;
-    margin-right: auto;
+    gap: 12px;
+  }
+  .fc-view {
+    gap: 10px;
+    padding: 10px 10px 70px;
+  }
+  .fc-dock {
+    bottom: 10px;
+  }
+  .fc .lsn-tile {
+    width: 128px;
   }
 }
+/* A wide monitor is not a lesson: past 1280 the centring cap is gone (the room
+   reaches the corners and uses the window it was given), and the whiteboard is
+   the thing that stops growing — see .fc-view below. A sheet stretched to a
+   metre wide is where "I cannot see what is written" comes from: the pen stays
+   6px over a huge sheet, so every character is a hairline in a desert. The
+   board column is capped instead, and the picture takes the rest. */
 .fc-stage {
   position: relative;
   flex: 1 1 auto;
@@ -405,13 +424,16 @@ body.is-live {
   color: var(--fc-panel);
 }
 
-/* the picture beside the board */
+/* the picture beside the board: the camera takes whatever is left, the board
+   is capped at 720px wide (40% of the row at most), so the same pen writes a
+   bigger line on the paper people read — the complaint was "one cannot see
+   what is written well" on a stretched desktop board */
 .fc-view {
   position: relative;
   flex: 1 1 auto;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, min(720px, 42%));
   gap: 12px;
   padding: 12px 12px 80px;
 }
@@ -648,30 +670,32 @@ body.is-live {
   left: 50%;
   transform: translateX(-50%);
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 7px;
-  max-width: calc(100% - 24px);
+  justify-content: center;
+  gap: 6px;
+  max-width: calc(100% - 16px);
   white-space: nowrap;
   padding: 5px 7px;
   border: 1px solid rgba(15, 23, 42, 0.11);
-  border-radius: 999px;
+  border-radius: 16px;
   background: rgba(255, 255, 255, 0.93);
   box-shadow: 0 1px 3px rgba(15, 23, 42, 0.1), 0 8px 22px rgba(15, 23, 42, 0.12);
 }
 .fc-tray-group {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
 }
 .fc-tray-group + .fc-tray-group,
 .fc-tray-group + .fc-tool {
-  padding-left: 7px;
+  padding-left: 6px;
   border-left: 1px solid rgba(15, 23, 42, 0.11);
 }
 .fc-well {
   flex: 0 0 auto;
-  width: 22px;
-  height: 22px;
+  width: 20px;
+  height: 20px;
   border: 2px solid #fff;
   border-radius: 50%;
   box-shadow: 0 0 0 1px rgba(15, 23, 42, 0.18);
@@ -702,8 +726,8 @@ body.is-live {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 30px;
-  height: 30px;
+  width: 28px;
+  height: 28px;
   padding: 0;
   border-radius: 999px;
   background: transparent;
@@ -748,6 +772,15 @@ body.is-live {
 }
 .fc[data-view="board"] .fc-boardbox {
   grid-area: 1 / 1;
+  justify-content: center;
+}
+/* a full board on a monitor is still a page, not a billboard: bounded and
+   centred, so a circle drawn on a phone is a circle here too */
+.fc[data-view="board"] .fc-board {
+  max-width: 640px;
+  width: 100%;
+  margin-left: auto;
+  margin-right: auto;
 }
 .fc[data-view="board"] .fc-view > .fc-video,
 .fc[data-view="board"] .fc-view > .fc-tiles {
@@ -1127,6 +1160,93 @@ body.is-live {
   margin-top: 4px;
   color: var(--fc-amber-text);
   font: 600 11px/14px var(--fc-font);
+}
+/* a file in the room's chat: one card, the same shape as the inbox card —
+   an icon, the name, the kind and size, and a door that opens it */
+.fc .lsn-msg-file {
+  margin-top: 6px;
+}
+.fc .lsn-file {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 8px;
+  border-radius: 12px;
+  background: var(--fc-elev);
+  color: var(--fc-ink);
+}
+.fc .lsn-msg.is-mine .lsn-file {
+  background: var(--fc-accent-wash);
+}
+.fc .lsn-file .mf-ic {
+  flex: 0 0 28px;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border-radius: 9px;
+  background: var(--fc-accent-wash);
+  color: var(--fc-accent-text);
+}
+.fc .lsn-file .mf-ic svg {
+  width: 15px;
+  height: 15px;
+}
+.fc .lsn-file .mf-t {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+.fc .lsn-file .mf-t b {
+  display: block;
+  color: var(--fc-ink);
+  font: 600 12px/16px var(--fc-font);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fc .lsn-file .mf-t span {
+  display: block;
+  color: var(--fc-muted);
+  font: 400 11px/14px var(--fc-font);
+}
+.fc .lsn-file .mf-a {
+  flex: 0 0 30px;
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 999px;
+  background: var(--fc-accent);
+  color: var(--fc-accent-ink);
+  cursor: pointer;
+}
+.fc .lsn-file .mf-a svg {
+  width: 15px;
+  height: 15px;
+}
+.fc .lsn-file .mf-a.is-up {
+  opacity: 0.55;
+  cursor: progress;
+}
+.fc .lsn-file.is-up .mf-a {
+  display: none;
+}
+/* the paperclip in the room's composer: quiet, beside Send */
+.fc-compose #chatAttach {
+  flex: 0 0 40px;
+  width: 40px;
+  height: 40px;
+  background: transparent;
+  color: var(--fc-muted);
+  border: 1px solid var(--fc-line);
+}
+.fc-compose #chatAttach:hover,
+.fc-compose #chatAttach:focus-visible {
+  color: var(--fc-accent-text);
+  border-color: var(--fc-accent-text);
+  background: var(--fc-accent-wash);
 }
 .fc-railvideo {
   position: relative;
@@ -1730,11 +1850,37 @@ body.is-live {
     bottom: 120px;
   }
   /* the board fills the glass under the tools bar: the tray sits just inside its
-     top edge, centred, clear of the dock at the bottom */
+     top edge, centred, clear of the dock at the bottom. On a phone it stays one
+     scrollable row — wrapping would eat the paper the person is trying to read. */
   .fc-tray {
     top: 8px;
     max-width: calc(100% - 16px);
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    gap: 5px;
     overflow-x: auto;
+    border-radius: 999px;
+  }
+  /* every well and tool fits one phone row: the eraser used to sit half off the
+     glass, which is a tool you cannot find */
+  .fc-tray .fc-well {
+    width: 19px;
+    height: 19px;
+  }
+  .fc-tray .fc-tool {
+    width: 26px;
+    height: 26px;
+  }
+  .fc-tray .fc-tool svg {
+    width: 16px;
+    height: 16px;
+  }
+  .fc-tray-group {
+    gap: 3px;
+  }
+  .fc-tray-group + .fc-tray-group,
+  .fc-tray-group + .fc-tool {
+    padding-left: 5px;
   }
   .fc-tray::-webkit-scrollbar {
     display: none;

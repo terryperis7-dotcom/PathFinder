@@ -1,1 +1,24 @@
-lesson room: the tutor sets and edits the agenda (lesson_agendas, tutor-only); whiteboard gains six inks, line/arrow/rect/oval tools and a real eraser; a wide monitor stops stretching the room at 1400px; legibility floors on stroke width
+no sample data anywhere: the directory, the receipts, the lesson room and the console are the real thing or nothing
+
+The demo scaffolding is gone from the source, not just hidden:
+
+- core.js: PF_DEMO_ACCOUNTS, pfEnsureDemoAccounts, pfDemoAccount,
+  pfDemoDirectoryOn, pfSeedDemoGrades, seedDemoLearnerData and the sample
+  branch of tutorStatus/vBadges are deleted. allTutors() is the live read
+  once it has landed and the last real read on the device before that; there
+  is no sample list to fall back on. New tutorCountBadge(): a failed
+  directory read leaves the sidebar count off instead of printing 0.
+- data.js: PF_TUTORS is nothing but pfDirCacheRead().
+- supabase.js: the directory read mirrors into PF_TUTORS and the device cache.
+- auth.js: the demo sign-in and its seeding are gone.
+- mpesa.js: the simulator is deleted — pfPayMode() answers live, unconfigured,
+  asking or unreachable; only a real STK push draws the pay button.
+- lesson/: sample.js is deleted. The room is always the Supabase channel, the
+  fee estimate is settleEstimate(), and the sample-room entry points are gone.
+- admin.js, locked.js, chat.js, inbox.js, session.js, notify.js, shell.js,
+  profcard.js, avatar.js, onboarding.js and the pages (dashboard, quiz,
+  sessions, tutors, signin, forgot, welcome, tutor-workspace) lose their
+  seeds, chips, banners and sample helpers: #demoFill, #dashSample,
+  #tsAdminReview, [data-demo], the auto-reply.
+- tests: 12 files rewritten around real-shaped fixtures instead of demo
+  accounts; 4 new checks pin the sidebar count. 16 suites green (ui 576).

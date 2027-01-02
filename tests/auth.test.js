@@ -17,10 +17,14 @@ const AMINA = {
   county: "Nairobi",
   salt: "sseed"
 };
-const DEMO = {
-  id: "demo-stu",
+/* a row an older build left behind: it has no salt and no hash, because the
+   demo buttons used to open it with no password at all. There is no demo
+   account any more (Ask 7); a row like this can only be told it has nothing
+   to reset. */
+const OLDROW = {
+  id: "old-stu",
   name: "Wanjiku Muthoni",
-  email: "student@demo.pathfinder.ke",
+  email: "old@example.ke",
   role: "student",
   demo: true
 };
@@ -144,7 +148,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
   /* ---------- no server: only this browser's accounts ---------- */
   {
-    const { w } = await load("forgot.html", { mode: "off", accounts: [AMINA, DEMO] });
+    const { w } = await load("forgot.html", { mode: "off", accounts: [AMINA, OLDROW] });
     type(w, "#fgEmail", "stranger@example.ke");
     click(w, $(w, "#fgBtn"));
     await wait(200);
@@ -155,12 +159,12 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     );
     check("off: no network call is attempted", w.__calls.length === 0, String(w.__calls.length));
 
-    type(w, "#fgEmail", "student@demo.pathfinder.ke");
+    type(w, "#fgEmail", "old@example.ke");
     click(w, $(w, "#fgBtn"));
     await wait(200);
     check(
-      "off: a demo account has no password to reset",
-      /demo account/i.test(txt($(w, "#fgErr"))),
+      "off: a row with no password on the device has nothing to reset",
+      /no password on this device/i.test(txt($(w, "#fgErr"))),
       txt($(w, "#fgErr"))
     );
 

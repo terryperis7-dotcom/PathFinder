@@ -148,6 +148,16 @@ alter table public.bookings add column if not exists cancelled_at  timestamptz;
 alter table public.bookings add column if not exists cancel_reason text;
 alter table public.bookings add column if not exists fee_kes       integer;
 alter table public.bookings add column if not exists rate_kes      integer;
+/* the refund case: session_board reads these, so the columns are declared here
+   as well as in 20261119090800_session_refunds.sql — a fresh schema.sql run
+   would otherwise create a view over columns that do not exist yet */
+alter table public.bookings add column if not exists refund_reason     text;
+alter table public.bookings add column if not exists refund_asked_at   timestamptz;
+alter table public.bookings add column if not exists refund_due_at     timestamptz;
+alter table public.bookings add column if not exists refund_decision   text;
+alter table public.bookings add column if not exists refund_note       text;
+alter table public.bookings add column if not exists refund_decided_at timestamptz;
+alter table public.bookings add column if not exists refunded_at       timestamptz;
 /* the safety onboarding is a fact about the account, not about the browser: a
    tutor signing in on a second device is not asked to sign the documents again */
 alter table public.profiles add column if not exists onboarded_at timestamptz;
@@ -568,6 +578,9 @@ where b.learner_id = auth.uid()
 revoke all on public.session_board from public;
 grant select on public.session_board to authenticated;
 
+-- dropped first: a later migration adds columns to this view, and `create or
+-- replace` refuses to narrow it back on a re-run of this file
+drop view if exists public.session_messages;
 create or replace view public.session_messages
 with (security_invoker = false) as
 select

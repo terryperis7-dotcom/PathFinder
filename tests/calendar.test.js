@@ -18,8 +18,53 @@ const fs = require("fs"),
   path = require("path");
 const ROOT = path.resolve(__dirname, "..");
 
-const STUDENT = { id: "stu-1", name: "Wanjiku Muthoni", role: "student" };
-const ADMIN = { id: "adm-1", name: "Admin", role: "admin" };
+const STUDENT = { id: "u-stu-1", name: "Wanjiku Muthoni", role: "student" };
+const ADMIN = { id: "u-adm-1", name: "Admin", role: "admin" };
+
+/* The tutor on these sessions is a real directory record (Ask 7: no shipped
+   sample list). The rate and the name come from the database's view. */
+const TUTROW = {
+  tutor_id: "t1",
+  profile_id: "p-t1",
+  name: "Brian Otieno",
+  county: "Nairobi",
+  area: "Nairobi",
+  subjects: ["Mathematics", "Chemistry"],
+  mode: "both",
+  rate_kes: 500,
+  bio: "",
+  check_tsc: true,
+  check_id: true,
+  check_conduct: true,
+  check_safe: true,
+  verified: true,
+  verified_at: "2026-01-02T08:00:00Z",
+  slots: ["Sat|9:00–11:00 AM"],
+  created_at: "2026-01-02T08:00:00Z",
+  avatar_url: ""
+};
+const TUTREC = [
+  {
+    id: "t1",
+    profileId: "p-t1",
+    name: "Brian Otieno",
+    subjects: ["Mathematics", "Chemistry"],
+    area: "Nairobi",
+    county: "Nairobi",
+    mode: "both",
+    rate: 500,
+    bio: "",
+    checks: { tsc: true, id: true, conduct: true, safe: true },
+    verified: true,
+    verifiedAt: "2026-01-02T08:00:00Z",
+    suspended: false,
+    avatarUrl: "",
+    slots: [{ d: "Sat", t: "9:00–11:00 AM", key: "Sat|9:00–11:00 AM" }],
+    rating: null,
+    sessions: 0,
+    live: true
+  }
+];
 const DAY = 864e5;
 const NOW = Date.now();
 
@@ -63,6 +108,13 @@ function load(page, session, state) {
       beforeParse(w) {
         w.localStorage.setItem("pf-session-v1", JSON.stringify(session));
         w.localStorage.setItem("pf-state-v1", JSON.stringify(state || {}));
+        w.localStorage.setItem("pf-tutdir-cache-v1", JSON.stringify(TUTREC));
+        w.fetch = (u) => {
+          const url = String(u);
+          const table = url.replace(/^.*\/rest\/v1\//, "").split("?")[0];
+          const body = table === "tutor_directory" ? [TUTROW] : [];
+          return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(body) });
+        };
       }
     });
     const w = dom.window;
@@ -159,7 +211,10 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
   {
     const list = [
       booking({ status: "Completed", slot: "Mon · 4:00–6:00 PM", startedAt: NOW - 36e5, subject: "Physics" }),
-      booking({ status: "Confirmed", slot: "Wed · 4:00–6:00 PM", subject: "Chemistry" }),
+      /* the one that is actually next: its own date, two days out, so the
+         "Next up" line does not depend on which weekday the suite happens to
+         run on */
+      booking({ status: "Confirmed", slot: "Wed · 4:00–6:00 PM", subject: "Chemistry", schedAt: NOW + 2 * DAY }),
       booking({ status: "Cancelled", slot: "Sat · 9:00–11:00 AM", subject: "Biology" }),
       booking({ status: "Requested", slot: "Fri · 4:00–6:00 PM", subject: "English" })
     ];

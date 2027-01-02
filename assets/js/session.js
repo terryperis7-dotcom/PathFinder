@@ -1175,21 +1175,24 @@ function pfSessStripHTML(b, opts) {
        the week. Until then the room refuses to start, so the button says why. */
     const paid = typeof pfPayPaid === "function" ? pfPayPaid(b) : pfIsPaid(b);
     if (!paid) {
-      const demoPay = typeof pfPayMode === "function" && pfPayMode() !== "live";
+      /* a pay button only where a real prompt can be sent: no payments, no button */
+      const canPay = typeof pfPayMode !== "function" || pfPayMode() === "live" || pfPayMode() === "asking";
       return `<div class="sess-strip">
           <span class="sess-strip-l">${ic("i-coins", "sm")} <b>${pfAgreedMinutes(b)} minutes</b> agreed${
             esc(slot)
           }<span class="tiny muted"> · ${
             role === "tutor"
               ? "the room opens when the learner has paid"
-              : "pay KES " + esc(pfSessFee(b)) + " to open the room"
+              : canPay
+                ? "pay KES " + esc(pfSessFee(b)) + " to open the room"
+                : "payments are not switched on yet, so the room cannot be paid for here"
           }</span></span>
           ${
-            showDoor && role === "student"
-              ? `<button class="btn btn-lime btn-sm" ${demoPay ? "data-pay-demo" : "data-pay-start"}="${b.id}" type="button">${ic(
+            showDoor && role === "student" && canPay
+              ? `<button class="btn btn-lime btn-sm" data-pay-start="${b.id}" type="button">${ic(
                   "i-coins",
                   "sm"
-                )} Pay KES ${esc(pfSessFee(b))}${demoPay ? " · demo" : ""}</button>`
+                )} Pay KES ${esc(pfSessFee(b))}</button>`
               : ""
           }
         </div>`;

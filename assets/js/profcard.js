@@ -122,9 +122,7 @@ function pfCardViewHTML() {
   return `<div class="pp-head">
       <button class="pp-av" data-pp-photo aria-label="Change your picture">${genAvatar(who, 54)}<span class="pp-av-b">${ic("i-camera", "sm")}</span></button>
       <div class="pp-who"><b>${esc(who)}</b><span>${esc(pfCardRoleLine())}</span>
-        <div class="pp-chips"><span class="chip ${safety.done ? "green" : "amber"}">${ic(safety.done ? "i-shield" : "i-info", "sm")} ${esc(safety.done ? "Safety check signed" : "Safety check due")}</span>${
-          SESSION && SESSION.demo ? '<span class="chip demo">DEMO</span>' : ""
-        }</div>
+        <div class="pp-chips"><span class="chip ${safety.done ? "green" : "amber"}">${ic(safety.done ? "i-shield" : "i-info", "sm")} ${esc(safety.done ? "Safety check signed" : "Safety check due")}</span></div>
       </div>
       <button class="pp-x" data-pp-close aria-label="Close the profile card">${ic("i-x")}</button>
     </div>

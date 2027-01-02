@@ -9,16 +9,100 @@ const fs = require("fs"),
   path = require("path");
 const ROOT = path.resolve(__dirname, "..");
 
-const ADMIN = { id: "demo-adm", name: "Terry P.", email: "admin@demo.pathfinder.ke", role: "admin", demo: true };
+const ADMIN = { id: "u-adm-1", name: "Terry P.", email: "terry@pathfinder.ke", role: "admin" };
 const STUDENT = {
-  id: "demo-stu",
+  id: "u-stu-1",
   name: "Wanjiku Muthoni",
-  email: "student@demo.pathfinder.ke",
+  email: "wanjiku@example.ke",
   role: "student",
-  county: "Nakuru",
-  demo: true
+  county: "Nakuru"
 };
-const TUTOR = { id: "demo-tut", name: "Brian Otieno", role: "tutor", tutorId: "t1", demo: true };
+const TUTOR = { id: "u-tut-1", name: "Brian Otieno", role: "tutor", tutorId: "t1" };
+/* The tutor directory is the database's (`tutor_directory`): rows in the shape
+   PostgREST returns. `load()` answers the directory request with these unless a
+   test stubs its own — there is no sample list in the product any more, so the
+   only tutor source a page can see is this read. */
+const TUTROW = (o) => ({
+  tutor_id: o.id,
+  profile_id: "p-" + o.id,
+  name: o.name,
+  county: o.county || "Nairobi",
+  area: o.area || o.county || "Nairobi",
+  subjects: o.subjects || [],
+  mode: o.mode || "both",
+  rate_kes: o.rate === undefined ? 450 : o.rate,
+  bio: o.bio || "",
+  check_tsc: o.checks ? !!o.checks.tsc : true,
+  check_id: o.checks ? !!o.checks.id : true,
+  check_conduct: o.checks ? !!o.checks.conduct : true,
+  check_safe: o.checks ? !!o.checks.safe : true,
+  verified: o.verified !== undefined ? o.verified : true,
+  verified_at: o.verifiedAt || "2026-01-02T08:00:00Z",
+  slots: o.slots || [],
+  created_at: o.createdAt || "2026-01-02T08:00:00Z",
+  avatar_url: ""
+});
+const TUTDIR = [
+  TUTROW({
+    id: "t1",
+    name: "Brian Otieno",
+    subjects: ["Chemistry", "Mathematics"],
+    rate: 500,
+    bio: "Nine years coaching KCSE candidates.",
+    slots: ["Mon|4:00–6:00 PM", "Wed|4:00–6:00 PM", "Sat|9:00–11:00 AM"],
+    createdAt: "2026-01-09T08:00:00Z"
+  }),
+  TUTROW({
+    id: "t2",
+    name: "Faith Wanjiku",
+    subjects: ["Physics"],
+    rate: 450,
+    slots: ["Sun|4:00–6:00 PM", "Tue|4:00–6:00 PM"],
+    createdAt: "2026-01-08T08:00:00Z"
+  }),
+  TUTROW({ id: "t3", name: "Amina Yusuf", subjects: ["Biology"], county: "Mombasa", mode: "online", checks: { tsc: true, id: true, conduct: true, safe: false }, verified: false, verifiedAt: null, createdAt: "2026-01-07T08:00:00Z" }),
+  TUTROW({ id: "t4", name: "Achieng Odhiambo", subjects: ["English"], county: "Kisumu", createdAt: "2026-01-06T08:00:00Z" }),
+  TUTROW({ id: "t5", name: "Kevin Mwangi", subjects: ["Mathematics"], county: "Nakuru", createdAt: "2026-01-05T08:00:00Z" }),
+  TUTROW({ id: "t6", name: "Njeri Kamau", subjects: ["Kiswahili"], mode: "online", createdAt: "2026-01-04T08:00:00Z" }),
+  TUTROW({ id: "t7", name: "Otieno Odhiambo", subjects: ["History"], county: "Kisumu", mode: "inperson", checks: { tsc: true, id: false, conduct: true, safe: true }, verified: false, verifiedAt: null, createdAt: "2026-01-03T08:00:00Z" }),
+  TUTROW({ id: "t8", name: "Mwikali Musyoka", subjects: ["Geography"], county: "Machakos", createdAt: "2026-01-01T08:00:00Z" })
+];
+
+/* the shape the directory cache holds: what pfTutorRecord() makes of a row */
+const TUTROW_TO_REC = (r) => ({
+  id: r.tutor_id,
+  profileId: r.profile_id,
+  name: r.name,
+  subjects: r.subjects,
+  area: r.area,
+  county: r.county,
+  mode: r.mode,
+  rate: r.rate_kes,
+  bio: r.bio,
+  checks: { tsc: r.check_tsc, id: r.check_id, conduct: r.check_conduct, safe: r.check_safe },
+  verified: r.verified,
+  verifiedAt: r.verified_at,
+  suspended: false,
+  avatarUrl: r.avatar_url || "",
+  slots: (r.slots || []).map((s) => {
+    const [d, ...rest] = String(s).split("|");
+    return { d, t: rest.join("|"), key: String(s) };
+  }),
+  rating: null,
+  sessions: 0,
+  live: true
+});
+
+const NOTE_SEED = (() => {
+  const t = Date.now();
+  return [
+    { id: "n1", to: "student", kind: "system", from: "PathFinder team", title: "Karibu — your plan starts here", body: "Add your grades, then take the 6-question career check.", link: "quiz", ts: t - 7e6, read: false, demo: false },
+    { id: "n2", to: "student", kind: "message", from: "Tutor · Brian Otieno", title: "Two evening slots opened for Physics", body: "Tue and Thu, 7–9 PM, online.", link: "tutors", ts: t - 18e6, read: false, demo: false },
+    { id: "n3", to: "student", kind: "funding", from: "HELB", title: "Loan applications usually open in January", body: "We track the official portal and link you straight to it.", link: "funding", ts: t - 9.4e7, read: false, demo: false },
+    { id: "n4", to: "tutor", kind: "system", from: "PathFinder review", title: "Verification is part-way done", body: "Your TSC and ID records are in.", link: "tutor-profile", ts: t - 1e7, read: false, demo: false },
+    { id: "n5", to: "admin", kind: "safety", from: "Safety queue", title: "Reports arrive here first", body: "A learner report names the tutor and the reason.", link: "admin-safety", ts: t - 7e7, read: false, demo: false }
+  ];
+})();
 
 const GRADES = {
   English: "B+",
@@ -92,7 +176,20 @@ function load(page, session, state, pre) {
       beforeParse(w) {
         w.localStorage.setItem("pf-session-v1", JSON.stringify(session));
         w.localStorage.setItem("pf-state-v1", JSON.stringify(state || {}));
-        /* a live page can be given a stubbed fetch, so a test never dials out */
+        /* the directory request is answered from the fixture above: the page
+           reads `tutor_directory` the way it does against the real database,
+           and a test that needs a different answer (empty, failed, slow)
+           passes its own `pre` to replace this one */
+        w.fetch = (u) => {
+          const url = String(u);
+          if (/tutor_directory/.test(url))
+            return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(TUTDIR) });
+          return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve([]) });
+        };
+        /* and the device has the last real read on it, the way a returning
+           learner's phone does — pages that paint before the request lands
+           (a tutor's own workspace, the inbox) read this, never a sample */
+        w.localStorage.setItem("pf-tutdir-cache-v1", JSON.stringify(TUTDIR.map((r) => TUTROW_TO_REC(r))));
         if (typeof pre === "function") pre(w);
       }
     });
@@ -137,7 +234,7 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
 
   /* ---------- the badge counts unread notes honestly ---------- */
   {
-    const { w, d } = await load("student/dashboard.html", STUDENT, { grades: GRADES });
+    const { w, d } = await load("student/dashboard.html", STUDENT, { grades: GRADES, notes: NOTE_SEED });
     const badge = $("#notifBadge", w),
       btn = $("#notifBtn", w);
     const unread = state(w).notes.filter((n) => (n.to === "student" || n.to === "all") && !n.read).length;
@@ -148,23 +245,32 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     );
     check("badge: visible when unread", badge.hidden === false);
     check("badge: bell marked as unread", btn.classList.contains("has-unread"));
-    check("seeds: three seeded rows for a student", state(w).notes.filter((n) => n.to === "student").length === 3);
+    check("seeds: three rows belong to the student", state(w).notes.filter((n) => n.to === "student").length === 3);
     check(
-      "seeds: every seeded row is labelled DEMO",
-      state(w).notes.every((n) => n.demo === true)
+      "seeds: nothing on the page is labelled DEMO",
+      state(w).notes.every((n) => !n.demo)
     );
+  }
+
+  /* ---------- a new account starts with an empty bell, never a stocked one ---------- */
+  {
+    const { w } = await load("student/dashboard.html", STUDENT, { grades: GRADES });
+    check("fresh: no note is invented for a new account", (state(w).notes || []).length === 0, String((state(w).notes || []).length));
+    check("fresh: the badge stays hidden", $("#notifBadge", w).hidden === true);
+    click(w, $("#notifBtn", w));
+    check("fresh: the panel says so plainly", /Nothing here yet/i.test(txt($("#notifPop", w))), txt($("#notifPop", w)).slice(0, 100));
   }
 
   /* ---------- the panel ---------- */
   {
-    const { w, d } = await load("student/dashboard.html", STUDENT, { grades: GRADES });
+    const { w, d } = await load("student/dashboard.html", STUDENT, { grades: GRADES, notes: NOTE_SEED });
     const pop = $("#notifPop", w);
     check("panel: starts closed", pop.hidden === true);
     click(w, $("#notifBtn", w));
     check("panel: opens on the bell", pop.hidden === false);
     check("panel: aria-expanded tracks it", $("#notifBtn", w).getAttribute("aria-expanded") === "true");
     check("panel: lists every note for the role", $$(".nitem", w).length === 3, String($$(".nitem", w).length));
-    check("panel: DEMO chips shown", $$(".ndemo", w).length === 3);
+    check("panel: no row wears a DEMO chip", $$(".ndemo", w).length === 0);
     check(
       "panel: filter tabs",
       $$(".np-tab", w).map(txt).join("|") === "All 3|Unread 3",
@@ -200,13 +306,13 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     click(w, $$(".nitem", w)[0]);
     check("panel: closes after a note is opened", $("#notifPop", w).hidden === true);
     check("panel: opening a note routes to its page", went === "quiz", String(went));
-    check("panel: the note is marked read", state(w).notes.find((n) => !n.demo || true).read !== undefined);
+    check("panel: the note is marked read", state(w).notes.find((n) => n.to === "student").read === true);
   }
 
   /* ---------- a real event creates a real note ---------- */
   {
     const { w } = await load("admin/requests.html", ADMIN, SEED);
-    const before = state(w).notes.length;
+    const before = (state(w).notes || []).length;
     click(w, $('[data-adact="approve:1700000000001"]', w) || $('[data-adact^="approve:"]', w));
     const after = state(w);
     check("event: an admin decision adds notes", after.notes.length > before, before + " → " + after.notes.length);
@@ -216,7 +322,8 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
       student.length === 1 && /approved/i.test(student[0].title),
       student.map((n) => n.title).join(",")
     );
-    check("event: it is not labelled DEMO", student[0] && student[0].demo === false);
+    /* a note carries no demo flag at all any more: it is an event that happened */
+    check("event: it is not labelled DEMO", Boolean(student[0]) && !student[0].demo);
     check("event: it links somewhere real", student[0] && student[0].link === "tutors", student[0] && student[0].link);
   }
 
@@ -259,7 +366,7 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
 
   /* ---------- one role never sees another role's inbox ---------- */
   {
-    const { w } = await load("student/dashboard.html", STUDENT, {});
+    const { w } = await load("student/dashboard.html", STUDENT, { notes: NOTE_SEED });
     const to = state(w).notes.map((n) => n.to);
     check(
       "scope: every note names a real audience",
@@ -267,7 +374,7 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
       to.join(",")
     );
     check(
-      "scope: seeds cover all three roles",
+      "scope: the stack covers all three roles",
       ["student", "tutor", "admin"].every((r) => to.includes(r)),
       to.join(",")
     );
@@ -346,7 +453,7 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
 
   /* ---------- the panel stays until it is closed, and notes can go ---------- */
   {
-    const { w } = await load("student/dashboard.html", STUDENT, { grades: GRADES });
+    const { w } = await load("student/dashboard.html", STUDENT, { grades: GRADES, notes: NOTE_SEED });
     const pop = $("#notifPop", w);
     click(w, $("#notifBtn", w));
     check("pinned: panel opens", pop.hidden === false);
@@ -361,7 +468,7 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     check("pinned: Escape closes it", pop.hidden === true);
     click(w, $("#notifBtn", w));
 
-    const before = state(w).notes.length;
+    const before = (state(w).notes || []).length;
     const first = state(w).notes[0];
     click(w, $$("[data-note-del]", w)[0]);
     const after = state(w).notes;
@@ -489,7 +596,7 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
               "pf-state-v1",
               JSON.stringify({
                 profiles: {
-                  "demo-stu": { name: "Wanjiku Muthoni", avatar: { kind: "emoji", emoji: "🦁", colour: "green" } }
+                  "u-stu-1": { name: "Wanjiku Muthoni", avatar: { kind: "emoji", emoji: "🦁", colour: "green" } }
                 }
               })
             );
@@ -518,16 +625,15 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
       assessments: [{ id: 1, subj: "Mathematics", score: 70, date: "2026-09-01" }],
       shortlist: ["uon"],
       bookings: [
-        { id: 1, tutorId: "t1", subject: "Maths", status: "Confirmed", demoSeed: true, learner: "Achieng A." },
+        { id: 1, tutorId: "t1", subject: "Maths", status: "Confirmed", learner: "Achieng A." },
         { id: 2, tutorId: "t1", subject: "Physics", status: "Requested", mine: true }
       ],
-      notes: [{ id: "seed0", to: "student", title: "Seeded", demo: true }],
-      msgs: { 1: [{ from: "tutor", text: "demo" }], 2: [{ from: "me", text: "mine" }] },
-      demoSeeded: true
+      notes: [{ id: "seed0", to: "student", title: "Seeded" }],
+      msgs: { 1: [{ from: "tutor", text: "a note" }], 2: [{ from: "me", text: "mine" }] }
     });
-    check("new account: the demo student's grades are on screen first", /A|B/.test(w.document.body.textContent));
+    check("new account: the account's own grades are on screen first", /A|B/.test(w.document.body.textContent));
     /* somebody else signs in on the same phone */
-    w.eval('pfSwitchAccount("demo-stu", { id: "u-new", name: "Amina W.", role: "student" })');
+    w.eval('pfSwitchAccount("u-stu-1", { id: "u-new", name: "Amina W.", role: "student" })');
     check(
       "new account: starts with no grades",
       Object.keys(w.eval("S").grades).length === 0,
@@ -537,33 +643,27 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     check("new account: starts with no shortlist", w.eval("S").shortlist.length === 0);
     check("new account: starts with no notifications", w.eval("S").notes.length === 0);
     check(
-      "new account: demo-seeded bookings and their threads are gone",
-      w.eval("S").bookings.filter((b) => b.demoSeed).length === 0 && !w.eval("S").msgs["1"],
+      "new account: the device's real bookings are kept, not wiped",
+      w.eval("S").bookings.some((b) => b.mine),
       JSON.stringify(w.eval("S").bookings)
     );
     check(
-      "new account: their own request survives",
-      w.eval("S").bookings.some((b) => b.mine)
-    );
-    check("new account: the demo flag is cleared for a later demo sign-in", w.eval("S").demoSeeded === false);
-    /* and the demo account gets its own work back, not the new account's */
-    w.eval('pfSwitchAccount("u-new", { id: "demo-stu", name: "Wanjiku Muthoni", role: "student", demo: true })');
-    check(
-      "demo account: gets its grades back",
-      w.eval("S").grades.Mathematics === "A",
+      "new account: the first person's grades come back when they return",
+      (w.eval('pfSwitchAccount("u-new", { id: "u-stu-1", name: "Wanjiku Muthoni", role: "student" })'),
+      w.eval("S").grades.Mathematics === "A"),
       JSON.stringify(w.eval("S").grades)
     );
-    /* the other direction: a demo sign-in with no record yet must not inherit
-       the real person who was signed in a moment ago */
+    /* a sign-in with no record yet must not inherit the person who was signed
+       in a moment ago */
     w.eval(
-      'S.acctWork = {}; S.grades = { "Left-over subject": "A" }; pfSwitchAccount("u-new", { id: "demo-x", role: "student", demo: true })'
+      'S.acctWork = {}; S.grades = { "Left-over subject": "A" }; pfSwitchAccount("u-stu-1", { id: "u-brand-new", role: "student" })'
     );
     check(
-      "demo account: does not inherit the last person's grades",
-      w.eval("S").grades["Left-over subject"] === undefined && Object.keys(w.eval("S").grades).length > 0,
+      "brand-new account: does not inherit the last person's grades",
+      w.eval("S").grades["Left-over subject"] === undefined && Object.keys(w.eval("S").grades).length === 0,
       JSON.stringify(w.eval("S").grades)
     );
-    check("demo account: no errors", errs.length === 0, errs.join(" | "));
+    check("brand-new account: no errors", errs.length === 0, errs.join(" | "));
   }
 
   /* ---------- the reference finish: decoration, not information ---------- */
@@ -833,12 +933,41 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     }
 
     {
-      /* the explicit demo account still gets the samples: they are the product */
-      const DEMO = Object.assign({}, STUDENT);
+      /* no account gets samples any more — not even one flagged demo. The same
+         real directory is the only list anybody sees. */
+      const DEMO = Object.assign({}, STUDENT, { demo: true });
       const { w } = await load("student/tutors.html", DEMO, {});
       const box = txt($("#tutorBox", w));
-      check("demo account: still sees the samples it is meant to see", w.eval("activeTutors().length") > 0);
-      check("demo account: and is told they are samples", /sample/i.test(box), box.slice(0, 160));
+      check("demo-flagged account: sees the real directory, not samples", w.eval("activeTutors().length") === 8, String(w.eval("activeTutors().length")));
+      check("demo-flagged account: and is told nothing is a sample", !/sample/i.test(box), box.slice(0, 160));
+    }
+
+    {
+      /* the count beside "Find a tutor" in a learner's sidebar: the number when
+         there is a directory to count, nothing at all when the read failed —
+         "0" would claim an empty directory the page never saw */
+      const badge = (win) => txt($('#snav a[data-nav="tutors"] .snav-badge', win));
+      const { w } = await load("student/dashboard.html", LIVE, LIVE_ONB, readStub([ROW]));
+      check("sidebar count: a landed read is counted", badge(w) === "1", badge(w));
+
+      const { w: w0 } = await load("student/dashboard.html", LIVE, LIVE_ONB, readStub([]));
+      check("sidebar count: an empty directory that loaded says 0", badge(w0) === "0", badge(w0));
+
+      const { w: wf } = await load(
+        "student/dashboard.html",
+        LIVE,
+        LIVE_ONB,
+        readStub([], () => Promise.resolve({ ok: false, status: 500, json: () => Promise.resolve({}) }))
+      );
+      check(
+        "sidebar count: a failed read leaves the badge off, not 0",
+        wf.eval("PF_LIVE_TUTORS.error === true") && !$('#snav a[data-nav="tutors"] .snav-badge', wf),
+        badge(wf)
+      );
+      check(
+        "sidebar count: and the row itself is still there to open",
+        Boolean($('#snav a[data-nav="tutors"]', wf))
+      );
     }
   }
 
@@ -1016,7 +1145,7 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     const { w, errs } = await load("student/profile.html", STUDENT, {
       grades: GRADES,
       onboarding: {
-        "demo-stu": {
+        "u-stu-1": {
           completed: true,
           signed: { name: "Wanjiku Muthoni", ts: Date.now(), version: "2026-11" },
           guardian: { name: "Mrs. Muthoni" }
@@ -1220,7 +1349,12 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
       "empty dashboard: every step goes somewhere real",
       $$(".steps-list [data-nav]", w).every((b) => b.dataset.nav)
     );
-    check("empty dashboard: offers a labelled sample", Boolean($("#dashSample", w)));
+    const noScripts = (w.document.body.textContent || "").replace(/[\s\S]*/, "");
+    check(
+      "empty dashboard: invents no sample grades",
+      !$("#dashSample", w) && !/sample/i.test(Array.from(w.document.body.children).filter((el) => el.tagName !== "SCRIPT").map((el) => el.textContent).join(" ")),
+      "sample button still offered"
+    );
     check("empty dashboard: promises nothing is invented", /no other account's work can appear here/.test(body));
   }
 
@@ -2222,7 +2356,7 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     const { w } = await load("student/dashboard.html", STUDENT, {
       grades: GRADES,
       onboarding: {
-        "demo-stu": {
+        "u-stu-1": {
           completed: true,
           signed: { name: "Wanjiku Muthoni", ts: NOW - 30 * DAY, version: "2026-11", docs: ["community"] }
         }
@@ -2256,7 +2390,7 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
       B = TUTOR;
     const seed = {
       profiles: {
-        "demo-stu": { name: "Wanjiku Muthoni", avatar: { kind: "art", art: "a6", frame: "", colour: "ocean" } }
+        "u-stu-1": { name: "Wanjiku Muthoni", avatar: { kind: "art", art: "a6", frame: "", colour: "ocean" } }
       }
     };
     const one = await load("student/profile.html", A, seed);
@@ -2398,7 +2532,7 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
       grades: GRADES,
       profile: { name: "Wanjiku Muthoni", county: "Nakuru", stage: "KCSE Form 3–4" },
       onboarding: {
-        "demo-stu": {
+        "u-stu-1": {
           completed: true,
           signed: { name: "Wanjiku Muthoni", ts: NOW - 3 * DAY, version: "2026-11", docs: [] }
         }
@@ -2605,7 +2739,7 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     const patch = w.__calls.find((c) => c.kind === "patch" && /profiles/.test(c.table));
     check(
       "live card: the save is a PATCH on this profile",
-      patch && /id=eq\.demo-stu/.test(patch.filter),
+      patch && /id=eq\.u-stu-1/.test(patch.filter),
       JSON.stringify(w.__calls)
     );
     check(

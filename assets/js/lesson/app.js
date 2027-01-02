@@ -69,11 +69,6 @@ function lessonBoot() {
     liteBox.addEventListener("change", () => lessonSetLite(liteBox.checked));
   }
 
-  if (sampleWanted()) {
-    lessonSampleEnter();
-    return;
-  }
-
   if (!LSN.bookingId) {
     showState(
       "This link has no lesson in it",
@@ -94,18 +89,14 @@ function lessonBoot() {
 
   if (!API.jwt) {
     /* No account on this device.
-       This used to open the demo room, and that is exactly what "the session is
-       fake" looks like from a phone: a WhatsApp link opens in a browser with its
-       own storage, signed in as nobody, so the real lesson silently became a
-       one-person demonstration — the same screens, the same camera, nobody else
-       in the room. A real link now says what is missing and comes back to
-       itself after signing in. The demo stays available, as a separate, named
-       choice that says out loud that nobody else is in it. */
-    /* A demo account is signed in — it just has no token, by design. Sending it
-       to "sign in to join" was a dead end on its own sessions page. */
-    const demo = storedSession();
-    if (demo && demo.demo) lessonDemoEnter(demo.role === "tutor" ? "tutor" : "learner");
-    else lessonSignInCard();
+       This used to open a demonstration room, and that is exactly what "the
+       session is fake" looks like from a phone: a WhatsApp link opens in a
+       browser with its own storage, signed in as nobody, so the real lesson
+       silently became a one-person demonstration — the same screens, the same
+       camera, nobody else in the room. A real link says what is missing and
+       comes back to itself after signing in. There is no demonstration room any
+       more (Ask 7): a room with nobody else in it is not a lesson. */
+    lessonSignInCard();
     return;
   }
 
@@ -263,75 +254,9 @@ function lessonSignInCard() {
       retryLabel: "Sign in and come back",
       backHref: "../student/sessions.html",
       extra:
-        '<button class="lsn-btn is-quiet" id="demoRoomBtn" type="button">Open the demo room instead</button>' +
-        '<small>New here? <a href="../signup.html">Create a free account</a>, finish the safety check, then open this link again. The demo room is one phone on its own: nobody else is in it, nothing is recorded, sent or charged.</small>',
-      wire: (box) => {
-        const b = box && box.querySelector("#demoRoomBtn");
-        if (b) b.onclick = () => lessonDemoOffer();
-      }
+        '<small>New here? <a href="../signup.html">Create a free account</a>, finish the safety check, then open this link again.</small>'
     }
   );
-}
-
-/* ---------- the demo call: no sign-in ----------
-   There used to be a chooser here — "join as the learner / join as the tutor" —
-   on the theory that a device without an account has no role. A person does
-   have a role: the whole product is built around it. So the demo now walks
-   straight into the same pre-join card a signed-in person sees: their camera,
-   their name, one button. The role comes from the link when the link says so
-   (?as=tutor), and everyone else arrives as the learner. */
-function lessonDemoOffer() {
-  let as = "";
-  try {
-    as = new URLSearchParams(location.search).get("as") || "";
-  } catch (e) {
-    as = "";
-  }
-  lessonDemoEnter(as === "tutor" ? "tutor" : "learner");
-}
-
-function lessonDemoEnter(role) {
-  LSN.demo = true;
-  LSN.role = role === "tutor" ? "tutor" : "learner";
-  LSN.brief = demoBrief(LSN.bookingId, LSN.role);
-  Board.canClear = LSN.role === "tutor";
-  screenOn("lobbyScreen");
-  try {
-    settleBegin(LSN.brief, null);
-  } catch (e) {}
-  try {
-    uiLobby(LSN.brief);
-    uiLive(LSN.brief);
-  } catch (e) {}
-  lessonWireJoin();
-  lessonStartPreview();
-  bannerText(
-    "#lobbyBanner",
-    "Demo call — your camera and microphone are real and stay on this device. Nobody else can join this one, and nothing is recorded, sent or charged.",
-    "warn"
-  );
-  lessonWatchRoom();
-}
-
-/* the sample: the same lobby and the same room, already furnished */
-function lessonSampleEnter() {
-  LSN.demo = true;
-  LSN.sample = true;
-  LSN.role = sampleQuery("as") === "tutor" ? "tutor" : "learner";
-  LSN.brief = sampleBrief(LSN.role);
-  LSN.bookingId = String(LSN.brief.booking_id);
-  Board.canClear = LSN.role === "tutor";
-  const straightIn = sampleQuery("live") === "1";
-  if (!straightIn) screenOn("lobbyScreen");
-  settleBegin(LSN.brief, null);
-  uiLobby(LSN.brief);
-  uiLive(LSN.brief);
-  uiLobbyCamOff(true);
-  toggle("#checks", false);
-  lessonWireJoin();
-  lessonWatchRoom();
-  sampleOtherArrives(LSN.brief, straightIn ? 0 : 4000);
-  if (straightIn) lessonJoinDemo();
 }
 
 /* ---------- who is already in there ----------
@@ -340,7 +265,6 @@ function lessonSampleEnter() {
    person walks in and never because you are looking. */
 function lessonWatchRoom() {
   roomWatch({
-    local: LSN.demo,
     url: API.url,
     key: API.key,
     jwt: API.jwt,
@@ -545,7 +469,6 @@ function lessonUnpaidState() {
 
 async function lessonJoin() {
   if (Lesson.joining || LSN.joined) return;
-  if (LSN.demo) return lessonJoinDemo();
   if (LSN.brief && LSN.brief.paid === false) return lessonUnpaidState();
   Lesson.joining = true;
   const btn = document.getElementById("joinBtn");
@@ -707,112 +630,6 @@ async function lessonJoin() {
   }
 }
 
-/* The demo call: the same screens, without a channel.
-   There is no token to fetch and no channel to join — a room is a server
-   channel, and the server only mints a token for a signed-in person. So the
-   camera, the board, the notes, the chat and the clock all run here, and the
-   page says whose company is missing. */
-async function lessonJoinDemo() {
-  if (Lesson.joining || LSN.joined) return;
-  Lesson.joining = true;
-  const btn = document.getElementById("joinBtn");
-  const original = btn ? btn.textContent : "";
-  if (btn) {
-    btn.disabled = true;
-    btn.textContent = "Joining…";
-  }
-  try {
-    /* the sample never asks for a camera: its two people are photographs */
-    if (!LSN.sample) await lessonStartPreview();
-    const name = (document.getElementById("joinName") || {}).value;
-    if (name && String(name).trim()) LSN.brief.my_name = String(name).trim().slice(0, 40);
-
-    try {
-      boardInit({
-        canClear: LSN.role === "tutor",
-        onStroke: (stroke) => roomSend({ t: "stroke", s: stroke }),
-        onUndraw: (ids) => roomSend({ t: "undraw", ids: ids }),
-        onClear: () => roomSend({ t: "clear" })
-      });
-      boardLoad([]);
-    } catch (e) {}
-    try {
-      uiChatLoad([]);
-      uiNotesSet("");
-      if (LSN.sample) sampleDress(LSN.brief);
-    } catch (e) {}
-
-    /* two tabs on one device are two people: the same room code, with the
-       browser carrying it instead of the server */
-    roomJoin({
-      local: true,
-      channel: "lesson:" + LSN.bookingId,
-      me: { id: LSN.brief.my_id, name: LSN.brief.my_name || "You", role: LSN.role },
-      on: lessonRoomHandlers()
-    });
-
-    lessonWireControls();
-    lessonWireInvite();
-
-    LSN.joined = true;
-    LSN.joinedAt = Date.now();
-    uiPeople(LSN.people || []);
-    screenOn("liveScreen");
-    lessonWireLobbyControls();
-    lessonRestoreView();
-
-    /* the clock is the local one: it starts on joining, exactly as the real one
-       does, so the countdown and the fee behave the same way tonight and later */
-    try {
-      Settle.demo = true;
-      Settle.rate = Math.max(0, Math.round(Number(LSN.brief.rate_kes) || 0));
-      Settle.minutes = Math.max(15, Math.round(Number(LSN.brief.minutes) || 60));
-      Settle.extra = Math.max(0, Math.round(Number(LSN.brief.extra_minutes) || 0));
-      settleSetStart(Date.now());
-      if (LSN.sample) sampleClock();
-      settleRecompute();
-      settleJoined();
-    } catch (e) {
-      settleJoined();
-    }
-
-    try {
-      uiLive(LSN.brief);
-      uiPane("chat");
-      uiRoomAgenda();
-      uiVideo(Media.tileList());
-      uiNet("CONNECTED");
-      if (!LSN.sample) {
-        /* two pieces of copy assume a second person; in this room there is none */
-        setText("#boardHint", "Draw here — in a real call you both see the same board.");
-        const composer = document.getElementById("chatInput");
-        if (composer) {
-          composer.placeholder = "Message (demo — only you)";
-          composer.setAttribute("aria-label", "Message (demo — only you)");
-        }
-      }
-      uiHand(LSN.handRaised);
-      uiMic(LSN.micOn);
-      uiCam(LSN.camOn);
-    } catch (e) {}
-    boardResize();
-    lessonStartClock();
-    if (!LSN.sample) toast("Demo call — only you are in this room. Nothing is recorded, sent or charged.");
-  } catch (err) {
-    showState("The demo call could not start", mediaErrorText(err), {
-      retry: () => lessonRetry(),
-      retryLabel: "Try again",
-      backHref: "../student/sessions.html"
-    });
-  } finally {
-    Lesson.joining = false;
-    if (btn) {
-      btn.disabled = false;
-      btn.textContent = original || "Join session";
-    }
-  }
-}
-
 /* Rejoin from a state card: back to the lobby with fresh media. */
 function lessonRetry() {
   if (LSN.joined) return;
@@ -824,7 +641,7 @@ function lessonRetry() {
    quietly turns a request into a running lesson. This stays as a fallback for
    an older database that has not run the settlement migration yet. */
 function lessonMarkRunning() {
-  if (LSN.demo || !LSN.brief || LSN.brief.state !== "Confirmed") return;
+  if (!LSN.brief || LSN.brief.state !== "Confirmed") return;
   if (LSN.brief.paid === false) return;
   if (Settle.startedAt) return;
   apiMoveLesson(LSN.bookingId, "Running").catch(() => {});
@@ -925,7 +742,7 @@ function lessonOtherEnded() {
     title: "The tutor ended the lesson",
     text: "The room is closed for everyone. Your notes and the board are saved with this lesson.",
     time: fmtDuration(mins),
-    people: LSN.demo ? "1 (demo)" : String(LSN.people.length || 2),
+    people: String(LSN.people.length || 2),
     fee: (LSN.brief && LSN.brief.fee_label) || "—"
   });
   settleRefresh();
@@ -937,11 +754,6 @@ function lessonOtherEnded() {
    buttons ended up doing nothing: the handler only ever knew the room's ids. */
 async function lessonToggleMic() {
   const next = !LSN.micOn;
-  if (LSN.sample) {
-    LSN.micOn = next;
-    uiMic(next);
-    return true;
-  }
   if (!Media.mic) {
     toast("There is no microphone on this device — you can still listen and chat.", "warn");
     return false;
@@ -989,13 +801,6 @@ async function lessonMutePerson(id, name, on) {
 
 async function lessonToggleCam() {
   const next = !LSN.camOn;
-  if (LSN.sample) {
-    LSN.camOn = next;
-    uiCam(next);
-    uiLobbyCamOff(true);
-    uiVideo(Media.tileList());
-    return true;
-  }
   if (!Media.cam) {
     toast("There is no camera on this device — you can still be heard and see the board.", "warn");
     return false;
@@ -1079,41 +884,24 @@ function lessonWireAgenda() {
 function lessonGuests() {
   return Array.isArray(LSN.brief && LSN.brief.guests) ? LSN.brief.guests : [];
 }
+/* The seats a tutor has handed out. They come from the lesson's own brief — the
+   server's answer for this booking — and nowhere else: the device copy was the
+   demonstration room's, and with no demonstration room there is nothing local
+   to read. */
 function lessonGuestNames() {
-  const st = typeof demoState === "function" ? demoState() : {};
-  const mine = (st.bookings || []).find((b) => String(b.id) === String(LSN.bookingId)) || {};
   const out = [];
-  (Array.isArray(mine.guests) ? mine.guests : []).forEach((g) => {
+  (Array.isArray(LSN.brief && LSN.brief.guests) ? LSN.brief.guests : []).forEach((g) => {
     const name = typeof g === "string" ? g : g && g.name;
     if (name) out.push(name);
   });
   return out;
 }
-function lessonAddGuest(name) {
-  const clean = String(name || "")
-    .trim()
-    .slice(0, 40);
-  if (clean.length < 2) return false;
-  try {
-    const st = demoState();
-    st.bookings = Array.isArray(st.bookings) ? st.bookings : [];
-    let b = st.bookings.find((x) => String(x.id) === String(LSN.bookingId));
-    if (!b) {
-      st.bookings.push({ id: LSN.bookingId, subject: (LSN.brief && LSN.brief.subject) || "Group lesson", guests: [] });
-      b = st.bookings[st.bookings.length - 1];
-    }
-    b.guests = Array.isArray(b.guests) ? b.guests : [];
-    if (!b.guests.some((g) => (typeof g === "string" ? g : g.name) === clean)) b.guests.push({ name: clean });
-    localStorage.setItem("pf-state-v1", JSON.stringify(st));
-  } catch (e) {
-    return false;
-  }
-  LSN.brief.guests = lessonGuestNames().map((n) => ({ name: n }));
-  LSN.brief.group = LSN.brief.guests.length > 0;
-  LSN.brief.people_total = 2 + LSN.brief.guests.length;
-  uiLobby(LSN.brief);
-  uiPeople(LSN.people || []);
-  return true;
+function lessonAddGuest() {
+  /* an invitation is the lesson link, and a seat is a row the database would
+     have to know about; nothing here can write one, so it says so rather than
+     pretending a name was invited */
+  toast("Seats are set on the booking, not in the room. Share the lesson link and whoever opens it joins this lesson.", "warn");
+  return false;
 }
 function lessonInviteModal() {
   const modal = document.getElementById("inviteModal");
@@ -1135,13 +923,15 @@ function lessonInviteClose() {
 }
 function lessonInviteAdd() {
   const input = document.getElementById("guestName");
-  if (!lessonAddGuest(input && input.value)) {
+  const name = String((input && input.value) || "").trim();
+  if (name.length < 2) {
     toast("Type the student's name first", "warn");
     return false;
   }
+  /* nothing is written here: the room cannot add a seat to a booking */
+  lessonAddGuest(name);
   lessonInviteClose();
-  toast("Student added — send them the lesson link to join this room");
-  return true;
+  return false;
 }
 
 function lessonWireInvite() {
@@ -1155,8 +945,8 @@ function lessonWireInvite() {
   setText(
     "#inviteHint",
     LSN.brief.group
-      ? "Group lesson — everyone you invited is in this same room."
-      : "Invite a classmate and the same board and call open for them."
+      ? "Group lesson — everyone on the booking is in this same room."
+      : "Whoever opens this lesson's link joins the same call and the same board."
   );
   if (btn && btn.dataset.wired !== "1") {
     btn.dataset.wired = "1";
@@ -1217,10 +1007,9 @@ function lessonWireControls() {
     uiHand(next);
     roomSetHand(next);
     roomSend({ t: "hand", name: LSN.brief.my_name, raised: next });
-    if (!LSN.demo)
-      apiSetHand(LSN.bookingId, next).catch((e) =>
-        toast("The other side may not see the hand: " + apiWhy(e, "it did not reach the server."), "warn")
-      );
+    apiSetHand(LSN.bookingId, next).catch((e) =>
+      toast("The other side may not see the hand: " + apiWhy(e, "it did not reach the server."), "warn")
+    );
   });
 
   wire("ctlShare", async () => {
@@ -1253,6 +1042,27 @@ function lessonWireControls() {
       }
     });
   }
+  /* The paperclip in the room: the same file rules as the messages page (a PDF,
+     Word, Slides, Sheet, text file, image or zip, under 10 MB). The caption is
+     whatever was typed in the box, and sending clears it like a message does. */
+  const pickFile = document.getElementById("chatFile");
+  if (pickFile && pickFile.dataset.wired !== "1") {
+    pickFile.dataset.wired = "1";
+    pickFile.addEventListener("change", () => {
+      const f = pickFile.files && pickFile.files[0];
+      pickFile.value = "";
+      if (f) lessonSendChatFile(f);
+    });
+  }
+  wire("chatAttach", () => {
+    const el = document.getElementById("chatFile");
+    if (el) el.click();
+  });
+  const chatList = document.getElementById("chatList");
+  if (chatList && chatList.dataset.fileWired !== "1") {
+    chatList.dataset.fileWired = "1";
+    chatList.addEventListener("click", uiFileOpen);
+  }
 
   const notes = document.getElementById("notesBox");
   if (notes && notes.dataset.wired !== "1") {
@@ -1262,15 +1072,9 @@ function lessonWireControls() {
       if (Lesson.notesTimer) clearTimeout(Lesson.notesTimer);
       Lesson.notesTimer = setTimeout(() => {
         const body = notes.value;
-        if (LSN.demo) {
-          uiNotesState("Kept on this device (demo)", "ok");
-        } else {
-          apiSaveNotes(LSN.bookingId, body)
-            .then(() => uiNotesState("Saved just now", "ok"))
-            .catch((e) =>
-              uiNotesState("Not saved — " + apiWhy(e, "the notes are kept on this screen."), "bad")
-            );
-        }
+        apiSaveNotes(LSN.bookingId, body)
+          .then(() => uiNotesState("Saved just now", "ok"))
+          .catch((e) => uiNotesState("Not saved — " + apiWhy(e, "the notes are kept on this screen."), "bad"));
         roomSend({ t: "notes", name: LSN.brief.my_name, body });
       }, 800);
     });
@@ -1292,10 +1096,6 @@ function lessonSendChat() {
   };
   uiChatAdd(mine);
   roomSend({ id: mine.id, t: "chat", name: mine.name, body });
-  if (LSN.demo) {
-    Lesson.chatSending = false;
-    return;
-  }
   apiSendChat(LSN.bookingId, body)
     .then(() => uiChatSent(mine.id))
     .catch((e) => {
@@ -1308,6 +1108,72 @@ function lessonSendChat() {
     .finally(() => {
       Lesson.chatSending = false;
     });
+}
+
+/* A file sent to everyone in the room. The allowed kinds and the 10 MB ceiling
+   are the same as the messages page — one list, so a tutor cannot send in the
+   room what they would be refused in the inbox. */
+const LESSON_FILE_KINDS = {
+  pdf: "application/pdf",
+  doc: "application/msword",
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  ppt: "application/vnd.ms-powerpoint",
+  pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  xls: "application/vnd.ms-excel",
+  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  txt: "text/plain",
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  zip: "application/zip"
+};
+const LESSON_FILE_MAX = 10 * 1024 * 1024;
+
+function lessonSendChatFile(file) {
+  const f = file || {};
+  const name = String(f.name || "document").slice(0, 120);
+  const ext = (name.split(".").pop() || "").toLowerCase();
+  if (!LESSON_FILE_KINDS[ext]) {
+    toast("That file type is not allowed — send a PDF, Word, Slides, Sheet, text file, image or zip", "warn");
+    return false;
+  }
+  if (Number(f.size) > LESSON_FILE_MAX) {
+    toast("Keep attachments under 10 MB", "warn");
+    return false;
+  }
+  const box = document.getElementById("chatInput");
+  const caption = String((box && box.value) || "").trim().slice(0, 500);
+  if (box) box.value = "";
+  const localId = uid("m");
+  const mine = {
+    id: localId,
+    name: LSN.brief.my_name || "You",
+    body: caption || name,
+    from_id: LSN.brief.my_id,
+    file_id: 0,
+    file_name: name,
+    file_mime: LESSON_FILE_KINDS[ext],
+    file_bytes: Number(f.size) || 0,
+    file_ready: false
+  };
+  uiChatAdd(mine);
+  apiSendChatFile(LSN.bookingId, {
+    name,
+    mime: (f.type || LESSON_FILE_KINDS[ext] || ""),
+    bytes: Number(f.size) || 0,
+    caption,
+    file: f
+  })
+    .then((row) => {
+      /* the row the server wrote replaces the local placeholder: same id,
+         now with the database's file id so the card can be opened */
+      uiChatReconcileFile(localId, row);
+    })
+    .catch((e) => {
+      uiChatUnsent(localId);
+      toast(apiWhy(e, "That file did not reach the room.") + " It is on this screen only.", "warn");
+    });
+  return true;
 }
 
 function lessonWireShell() {
@@ -1342,7 +1208,7 @@ function mediaWireEvents() {
 function lessonStartBoardSave() {
   if (LSN.boardTimer) clearInterval(LSN.boardTimer);
   LSN.boardTimer = setInterval(() => {
-    if (LSN.role !== "tutor" || !LSN.joined || LSN.demo) return;
+    if (LSN.role !== "tutor" || !LSN.joined) return;
     if (Board.strokes.length === LSN.boardSavedAt) return;
     const count = Board.strokes.length;
     apiBoardSave(LSN.bookingId, Board.strokes)
@@ -1371,7 +1237,7 @@ function lessonScheduleRenew(expiresIn) {
 }
 
 async function lessonRenew() {
-  if (LSN.demo || !LSN.joined || !Media.client) return;
+  if (!LSN.joined || !Media.client) return;
   try {
     const ticket = await apiToken(LSN.bookingId);
     await Media.client.renewToken(ticket.token);
@@ -1401,7 +1267,7 @@ async function lessonLeave() {
   const mins = LSN.joinedAt ? (Date.now() - LSN.joinedAt) / 60000 : 0;
   const people = String(Math.max(1, (LSN.people || []).length));
 
-  if (!LSN.demo && isTutor) {
+  if (isTutor) {
     try {
       await apiBoardSave(LSN.bookingId, Board.strokes);
     } catch (e) {}
@@ -1446,13 +1312,12 @@ function lessonTeardown(sync) {
   /* A page that is going away cannot wait for a request, so this one is
      fire-and-forget and only on the unload path. The leave button has already
      awaited its own save. */
-  if (sync && !LSN.demo && LSN.role === "tutor" && LSN.joined && Board.strokes && Board.strokes.length) {
+  if (sync && LSN.role === "tutor" && LSN.joined && Board.strokes && Board.strokes.length) {
     apiBoardSave(LSN.bookingId, Board.strokes).catch(() => {});
   }
 
   mediaLeave().catch(() => {});
 
-  if (LSN.sample) sampleOtherLeaves();
   try {
     roomLeave();
   } catch (e) {}

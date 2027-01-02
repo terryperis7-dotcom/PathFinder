@@ -234,7 +234,7 @@ function renderWelcome() {
       </div>
       <label class="check-row onb-check"><input type="checkbox" id="onbGuardianAck"${g.ack ? " checked" : ""}>
         <span>My guardian knows I use PathFinder and agrees to the safety rules.</span></label>
-      <div class="onb-note">${ic("i-info", "sm")} No text or call is sent automatically in demo mode — this record is what a human reviewer checks if a report is filed.</div>
+      <div class="onb-note">${ic("i-info", "sm")} No text or call is sent automatically — this record is what a human reviewer checks if a report is filed.</div>
       <div class="onb-acts">
         <button class="btn btn-ghost" id="onbBack">Back</button>
         <button class="btn btn-lime" id="onbNext">Continue ${ic("i-arr", "sm")}</button>
@@ -386,7 +386,7 @@ function renderWelcome() {
       }
       <div class="onb-note">${ic("i-info", "sm")} Your picture stays on this device${
         typeof sb !== "undefined" && sb.live() ? "; your name and details are saved to your Supabase profile" : ""
-      }. Nothing here is shown publicly in demo mode.</div>
+      }. Nothing here is shown publicly.</div>
       <div class="onb-acts">
         <button class="btn btn-ghost" id="onbSkipProfile">Skip</button>
         <button class="btn btn-lime" id="onbEnter">${ic("i-arr", "sm")} Start using PathFinder</button>
@@ -581,10 +581,9 @@ function wireWelcome() {
       }
       onbSign(typed);
       if (typeof pfEvent === "function") pfEvent("onboarding_done", { role: SESSION.role || "student" });
-      /* A real tutor keeps their own record (tx-<account id>). Pointing them at
-         the demo tutor "t1" used to hand a brand-new tutor that profile's four
-         green verification ticks, and orphaned the papers they had just
-         uploaded — both wrong. */
+      /* A real tutor keeps their own record (tx-<account id>): pointing them at
+         another record would hand a brand-new tutor somebody else's four green
+         verification ticks and orphan the papers they had just uploaded. */
       save();
       toast("Safety check signed", "i-check");
       /* the profile card is the last step before the app opens */

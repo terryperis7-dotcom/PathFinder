@@ -24,12 +24,12 @@ $("#tutorTabs").addEventListener("click", (e) => {
 /* ---------- where the list comes from ----------
    A build with a backend reads the real directory from `tutor_directory` (see
    supabase.js). Until that fetch lands there is nothing honest to show, so the
-   page says it is loading rather than painting eight samples and swapping them
-   out a moment later. When it lands empty, the page says so and offers nothing
-   fake: no sample directory button, no "example tutor".
-   A local build with no backend keeps the samples, for the demo accounts only. */
+   page says it is loading rather than painting a placeholder list and swapping
+   it out a moment later. When it lands empty, the page says so and offers
+   nothing fake: no sample directory, no "example tutor". There are no sample
+   tutors in the code at all (Ask 7), so a build with no backend has an empty
+   directory and says why. */
 function pfDirectoryState() {
-  if (pfDemoDirectoryOn()) return "ready";
   if (!pfLiveDeploy()) return "ready";
   return PF_LIVE_TUTORS.loadedAt ? "ready" : "loading";
 }
@@ -59,7 +59,7 @@ function renderFind(box) {
   const list0 = activeTutors();
   if (!list0.length) {
     /* nothing real to show, and nothing invented to fill the space */
-    const failed = PF_LIVE_TUTORS.error && !pfDemoDirectoryOn();
+    const failed = PF_LIVE_TUTORS.error;
     const denied = failed && PF_LIVE_TUTORS.denied;
     box.innerHTML = `<div class="alert-mock" style="margin-bottom:14px">${ic("i-shield", "sm")} <b>${
       denied
@@ -101,13 +101,12 @@ function renderFind(box) {
       });
     return;
   }
-  box.innerHTML = `${!pfDemoAccount() ? "" : `<div class="alert-violet" style="margin-bottom:12px">${ic("i-info", "sm")} <b>These are samples.</b> This directory is demonstration data, not real tutors — nothing here can take a real booking or a payment. <button class="link-mini" id="tutHideDemo">Hide</button></div>`}<div class="inst-tools" style="margin-top:0"><select class="input" id="tutSubj" style="width:auto;flex:0 1 230px"><option value="">All subjects</option>${[...new Set(list0.flatMap((t) => t.subjects))].map((s) => `<option${s === subj ? " selected" : ""}>${s}</option>`).join("")}</select><select class="input" id="tutMode" style="width:auto;flex:0 1 190px"><option value="">Online & in-person</option><option value="online">Online only</option><option value="inperson">In-person only</option></select><span class="chip" style="margin-left:auto">${ic("i-shield", "sm")} ${(() => {
-      const n = { verified: 0, pending: 0, sample: 0 };
+  box.innerHTML = `<div class="inst-tools" style="margin-top:0"><select class="input" id="tutSubj" style="width:auto;flex:0 1 230px"><option value="">All subjects</option>${[...new Set(list0.flatMap((t) => t.subjects))].map((s) => `<option${s === subj ? " selected" : ""}>${s}</option>`).join("")}</select><select class="input" id="tutMode" style="width:auto;flex:0 1 190px"><option value="">Online & in-person</option><option value="online">Online only</option><option value="inperson">In-person only</option></select><span class="chip" style="margin-left:auto">${ic("i-shield", "sm")} ${(() => {
+      const n = { verified: 0, pending: 0 };
       list0.forEach((t) => n[tutorStatus(t).k]++);
       const bits = [];
       if (n.verified) bits.push(n.verified + " verified tutor" + (n.verified === 1 ? "" : "s"));
       if (n.pending) bits.push(n.pending + " awaiting verification");
-      if (n.sample) bits.push(n.sample + " sample" + (n.sample === 1 ? "" : "s"));
       return bits.join(" · ");
     })()}</span></div>${subj ? `<div class="alert-violet" style="margin-bottom:14px">Showing tutors for <b>${esc(subj)}</b>. <button style="background:none;border:0;color:var(--pine);font-weight:700" id="clearSubj">Clear</button></div>` : ""}<div class="alert-green" style="margin-bottom:16px">${ic("i-shield", "sm")} <b>Learner-safe:</b> chat blocks phone numbers, socials and abuse; every tutor can be reported; admins can suspend instantly. <button class="link-mini" type="button" id="tutReport">Report a tutor</button></div><div class="px px-tutors" id="tutorList"></div>
     <div class="grid g3" style="margin-top:18px" id="tutorSteps">
@@ -207,9 +206,9 @@ function renderFind(box) {
 }
 /* The windows a learner may pick for this tutor.
    A tutor who has published a week gets exactly that week. A tutor who has
-   never touched the grid gets one honest option — "ask me" — because the sample
-   grid is filled in for every new account and offering it turned a placeholder
-   into 35 promises the tutor never made. */
+   never touched the grid gets one honest option — "ask me" — because the
+   default grid is filled in for every new account and offering it turned a
+   placeholder into 35 promises the tutor never made. */
 function bookableSlots(t) {
   const slots = pfTutorSlots(t);
   if (!slots.length || pfSlotsAreDefault(slots)) return [{ d: "Ask", t: "", ask: true }];
@@ -276,23 +275,9 @@ function requestModal(tid) {
     /* and the conversation opens on the same tap: "Message" that only files a
        form was the reason texting a tutor did not work */
     if (typeof openChat === "function") setTimeout(() => openChat(b.id, "learner"), 120);
-    if (!(typeof pfLiveDeploy === "function" && pfLiveDeploy() && !(SESSION && SESSION.demo))) {
-      setTimeout(() => {
-        const bk = S.bookings.find((x) => x.id === b.id);
-        if (bk && bk.status === "Requested") {
-          bk.status = "Confirmed";
-          bk.minutes = bk.minutes || 60;
-          S.msgs[b.id].push({
-            from: "tutor",
-            text: `Hi! Confirmed your ${subj} session — ${label}. I'll send revision questions beforehand. Karibu!`,
-            ts: Date.now()
-          });
-          save();
-          renderTutors();
-          toast(`${t.name.split(" ")[0]} confirmed your session`, "i-check");
-        }
-      }, 2800);
-    }
+    /* nobody confirms on the tutor's behalf: the tutor accepts, or the request
+       stays a request. (The self-confirming branch was demonstration
+       behaviour and went with the demo accounts — Ask 7.) */
   });
 }
 function renderSessions(box) {

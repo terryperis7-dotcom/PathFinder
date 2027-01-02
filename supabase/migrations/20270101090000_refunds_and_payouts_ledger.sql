@@ -146,6 +146,7 @@ begin
       from public.payments p
       left join public.bookings b on b.id = p.booking_id
      where p.status = 'success'
+       and p.mode = 'mpesa'
        and p.booking_id is not null
        and p.tutor_id is not null
        and (b.id is null or b.status::text not in ('Cancelled', 'Declined', 'Refund requested', 'Refunded'))
@@ -184,6 +185,7 @@ begin
                left join public.bookings b on b.id = p.booking_id
                left join public.profiles lp on lp.id = p.learner_id
               where p.status = 'success'
+                and p.mode = 'mpesa'
                 and p.tutor_id = pa.tutor_id
                 and p.booking_id is not null
                 and (b.id is null or b.status::text not in ('Cancelled', 'Declined', 'Refund requested', 'Refunded'))

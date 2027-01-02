@@ -1095,6 +1095,176 @@ begin
     perform set_config('request.jwt.claim.sub', learner::text, true);
   end;
 
+  -- ---------- files in a conversation ----------
+  /* A file is a row plus an object. The row is written by the server function,
+     the object path comes from the row's own id, and the other side is not
+     shown the file until the bytes are actually in the bucket. */
+  declare
+    fjson jsonb;
+    fpath text;
+    fid   bigint;
+    dir_bid bigint;
+    tid   bigint;
+    j2    jsonb;
+  begin
+    perform set_config('request.jwt.claim.sub', tutor::text, true);
+    fjson := public.send_message_file(board_bid, null, 'Past paper 2023.pdf', 'application/pdf', 245760, 'Have a go before Saturday');
+    fid := (fjson->>'file_id')::bigint;
+    fpath := fjson->>'path';
+    insert into results (step, want, got, ok) values
+      ('a file message is registered on a booking', 'y',
+       case when fid is not null then 'y' else 'n' end, fid is not null);
+    insert into results (step, want, got, ok) values
+      ('the object path is built from the row id', 'chat-files/' || fid::text || '/past-paper-2023.pdf',
+       coalesce(fpath, 'none'), fpath = 'chat-files/' || fid::text || '/Past_paper_2023.pdf' or fpath like 'chat-files/' || fid::text || '/%');
+
+    /* the bytes are not there yet: the other side must not be told they are */
+    perform set_config('request.jwt.claim.sub', learner::text, true);
+    insert into results (step, want, got, ok) values
+      ('a file whose bytes have not arrived is not ready', 'f',
+       coalesce((select file_ready::text from public.session_messages where file_id = fid), 'none'),
+       coalesce((select file_ready from public.session_messages where file_id = fid), true) = false);
+
+    perform set_config('request.jwt.claim.sub', tutor::text, true);
+    insert into results (step, want, got, ok) values
+      ('the sender marks the upload finished', 't',
+       coalesce(public.message_file_sent(fid)::text, 'null'), public.message_file_sent(fid) is not null);
+
+    perform set_config('request.jwt.claim.sub', learner::text, true);
+    insert into results (step, want, got, ok) values
+      ('and then the file reads as ready on the other side', 't',
+       coalesce((select file_ready::text from public.session_messages where file_id = fid), 'none'),
+       coalesce((select file_ready from public.session_messages where file_id = fid), false));
+
+    /* the file type rule: extension and mime must agree, and the size is capped */
+    perform set_config('request.jwt.claim.sub', tutor::text, true);
+    begin
+      perform public.send_message_file(board_bid, null, 'setup.exe', 'application/x-msdownload', 900, '');
+      insert into results (step, want, got, ok) values ('a file type that is not allowed is refused', 'refused', 'allowed', false);
+    exception when others then
+      insert into results (step, want, got, ok) values ('a file type that is not allowed is refused', 'refused', 'refused', true);
+    end;
+    begin
+      perform public.send_message_file(board_bid, null, 'notes.pdf', 'text/html', 900, '');
+      insert into results (step, want, got, ok) values ('a pdf that arrives as a web page is refused', 'refused', 'allowed', false);
+    exception when others then
+      insert into results (step, want, got, ok) values ('a pdf that arrives as a web page is refused', 'refused', 'refused', true);
+    end;
+    begin
+      perform public.send_message_file(board_bid, null, 'all-papers.pdf', 'application/pdf', 40 * 1024 * 1024, '');
+      insert into results (step, want, got, ok) values ('a file over 10 MB is refused', 'refused', 'allowed', false);
+    exception when others then
+      insert into results (step, want, got, ok) values ('a file over 10 MB is refused', 'refused', 'refused', true);
+    end;
+
+    /* the caption on a file goes through the same filter as a text message */
+    perform public.send_message_file(board_bid, null, 'page.pdf', 'application/pdf', 1024, 'call me on 0712345678');
+    insert into results (step, want, got, ok) values
+      ('a file caption that shares a phone number is held back', '0',
+       (select count(*)::text from public.session_messages where booking_id = board_bid and coalesce(body, '') like '%0712%'),
+       (select count(*) from public.session_messages where booking_id = board_bid and coalesce(body, '') like '%0712%') = 0);
+
+    /* a bystander cannot register a file on somebody else's booking, nor mark it sent */
+    perform set_config('request.jwt.claim.sub', outsider::text, true);
+    begin
+      perform public.send_message_file(board_bid, null, 'sneak.pdf', 'application/pdf', 1024, '');
+      insert into results (step, want, got, ok) values ('a bystander cannot send a file into a session', 'refused', 'allowed', false);
+    exception when others then
+      insert into results (step, want, got, ok) values ('a bystander cannot send a file into a session', 'refused', 'refused', true);
+    end;
+    /* only the sender can mark their own upload finished: the learner's call on
+       the tutor's file changes nothing and says so */
+    perform set_config('request.jwt.claim.sub', learner::text, true);
+    insert into results (step, want, got, ok) values
+      ('only the sender marks an upload finished', 'f',
+       coalesce(public.message_file_sent((fjson->>'file_id')::bigint)::text, 'null'),
+       public.message_file_sent((fjson->>'file_id')::bigint) = false);
+    /* the chat view filters in its own WHERE clause, so a bystander reads
+       neither the message nor the file it carries */
+    perform set_config('request.jwt.claim.sub', outsider::text, true);
+    insert into results (step, want, got, ok) values
+      ('a bystander reads no file message', '0',
+       (select count(*)::text from public.session_messages where booking_id = board_bid and file_id is not null),
+       (select count(*) from public.session_messages where booking_id = board_bid and file_id is not null) = 0);
+
+    -- ---------- a conversation before any session exists ----------
+    /* The messages page promises "message a tutor any time". That needs a thread
+       keyed on the pair, not on a booking, on the same moderation path. */
+    perform set_config('request.jwt.claim.sub', learner::text, true);
+    begin
+      tid := public.start_thread(tprof);
+      insert into results (step, want, got, ok) values ('a learner opens a thread with a tutor', 'y',
+        case when tid is not null then 'y' else 'n' end, tid is not null);
+    exception when others then
+      /* the harness tutor is not verified-with-checks in the directory unless the
+         earlier section approved it; record why rather than hide it */
+      insert into results (step, want, got, ok) values ('a learner opens a thread with a tutor', 'y', sqlerrm, false);
+    end;
+
+    if tid is not null then
+      insert into results (step, want, got, ok) values
+        ('opening the same thread twice is one thread', '1',
+         (select count(*)::text from public.direct_threads where learner_id = learner),
+         (select count(*) from public.direct_threads where learner_id = learner) = 1);
+
+      perform public.send_direct_message(tid, 'Hi, do you teach Physics Paper 3?');
+      insert into results (step, want, got, ok) values
+        ('a direct message is stored', '1',
+         (select count(*)::text from public.direct_messages where thread_id = tid),
+         (select count(*) from public.direct_messages where thread_id = tid) = 1);
+      perform public.send_direct_message(tid, 'Call me on 0712345678');
+      insert into results (step, want, got, ok) values
+        ('a direct message with a phone number is not shown', '0',
+         (select count(*)::text from public.direct_thread_messages where thread_id = tid and body like '%0712%'),
+         (select count(*) from public.direct_thread_messages where thread_id = tid and body like '%0712%') = 0);
+
+      /* the tutor sees it, and can answer */
+      perform set_config('request.jwt.claim.sub', tutor::text, true);
+      insert into results (step, want, got, ok) values
+        ('the tutor reads the direct thread', '1',
+         (select count(*)::text from public.direct_thread_messages where thread_id = tid),
+         (select count(*) from public.direct_thread_messages where thread_id = tid) = 1);
+      perform public.send_direct_message(tid, 'Yes — send me the questions.');
+      insert into results (step, want, got, ok) values
+        ('and answers in it', '2',
+         (select count(*)::text from public.direct_thread_messages where thread_id = tid),
+         (select count(*) from public.direct_thread_messages where thread_id = tid) = 2);
+
+      /* a file in the direct thread */
+      j2 := public.send_message_file(null, tid, 'questions.pdf', 'application/pdf', 4096, 'Here they are');
+      insert into results (step, want, got, ok) values
+        ('a file can be sent in a direct thread', 'y',
+         case when (j2->>'file_id') is not null then 'y' else 'n' end, (j2->>'file_id') is not null);
+      insert into results (step, want, got, ok) values
+        ('and the thread lists it', '1',
+         (select count(*)::text from public.direct_thread_messages where thread_id = tid and file_id is not null),
+         (select count(*) from public.direct_thread_messages where thread_id = tid and file_id is not null) = 1);
+
+      /* a bystander reads nothing of it */
+      perform set_config('request.jwt.claim.sub', outsider::text, true);
+      insert into results (step, want, got, ok) values
+        ('a bystander reads no direct thread', '0',
+         (select count(*)::text from public.direct_inbox where thread_id = tid),
+         (select count(*) from public.direct_inbox where thread_id = tid) = 0);
+      insert into results (step, want, got, ok) values
+        ('and none of its messages', '0',
+         (select count(*)::text from public.direct_thread_messages where thread_id = tid),
+         (select count(*) from public.direct_thread_messages where thread_id = tid) = 0);
+      begin
+        perform public.send_direct_message(tid, 'let me in');
+        insert into results (step, want, got, ok) values ('a bystander cannot post into a direct thread', 'refused', 'allowed', false);
+      exception when others then
+        insert into results (step, want, got, ok) values ('a bystander cannot post into a direct thread', 'refused', 'refused', true);
+      end;
+      /* the inbox row is there for the two people who are on it */
+      perform set_config('request.jwt.claim.sub', learner::text, true);
+      insert into results (step, want, got, ok) values
+        ('the learner''s inbox lists the thread', '1',
+         (select count(*)::text from public.direct_inbox where thread_id = tid),
+         (select count(*) from public.direct_inbox where thread_id = tid) = 1);
+    end if;
+  end;
+
   -- ---------- the room is closed to a bystander ----------
   perform set_config('request.jwt.claim.sub', stranger::text, true);
   j := public.lesson_brief(bid);

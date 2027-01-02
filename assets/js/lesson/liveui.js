@@ -70,30 +70,26 @@
     setText("#stageTitle", subject.split(" · ")[0]);
     setText("#boardTitle", "Whiteboard");
     const who = isTutor() ? b.learner_name : b.tutor_name;
-    const alone = Boolean(b.demo && !b.sample);
-    setText(
-      "#liveMeta",
-      [alone ? "Demo call · only you" : who, "Protected under Kenya Children Act 2022"].filter(Boolean).join(" · ")
-    );
+    setText("#liveMeta", [who, "Protected under Kenya Children Act 2022"].filter(Boolean).join(" · "));
 
     /* the verified chip is only shown when this tutor's registration has really
-       been recorded — never as decoration. A plain demo has nobody to verify. */
+       been recorded — never as decoration. */
     const chip = $("#liveVerified");
-    const verified = Boolean(b.tutor_verified) && !alone;
+    const verified = Boolean(b.tutor_verified);
     if (chip) {
       chip.hidden = !verified;
       if (verified) chip.title = "TSC registration on file and checked: " + (b.tutor_tsc || "on record");
     }
     const check = $(".fc-check");
-    if (check) check.style.display = (verified || (b.tutor_tsc && !alone)) && !isTutor() ? "" : "none";
+    if (check) check.style.display = (verified || b.tutor_tsc) && !isTutor() ? "" : "none";
     const tsc = $("#ovTsc");
     if (tsc) {
-      const num = isTutor() || alone ? "" : b.tutor_tsc;
-      const label = num ? "TSC #" + num : UI.alone ? (alone ? "Demo call" : "Waiting for them to join") : isTutor() ? "Learner" : "Tutor";
+      const num = isTutor() ? "" : b.tutor_tsc;
+      const label = num ? "TSC #" + num : UI.alone ? "Waiting for them to join" : isTutor() ? "Learner" : "Tutor";
       setText(tsc, label);
     }
     const input = $("#chatInput");
-    if (input && who && !alone) {
+    if (input && who) {
       /* "Message Mr. Ochieng..." — the title and the surname when there is one */
       const parts = who.split(/\s+/);
       const short = /^(mr|mrs|ms|miss|dr|mwalimu)\.?$/i.test(parts[0]) && parts.length > 2 ? parts[0] + " " + parts[parts.length - 1] : parts[0];
@@ -119,7 +115,7 @@
     const level = typeof UI !== "undefined" && UI.alone ? speak.local : speak.remote;
     if (level > SPEAK_ON) speaking = true;
     else if (level < SPEAK_OFF) speaking = false;
-    const on = speaking || Boolean(brief().sample && !isTutor());
+    const on = speaking;
     pill.hidden = !on;
     const plate = $("#mainOverlay");
     if (plate) plate.classList.toggle("is-speaking", on);
@@ -500,9 +496,9 @@
      The design's rail ends with one line: "Pro-rated Fee  KSh 650". It is the
      published rate applied to the minutes used so far — the same arithmetic as
      pf_session_fee() and the settlement — so the number the learner glances at
-     mid-lesson is the number they will be asked for at the end. In a demo it
-     reads from the brief's own rate; in a live lesson from the same fields the
-     settlement uses. Nothing here invents a currency or a discount. */
+     mid-lesson is the number they will be asked for at the end: the brief's
+     rate and the same fields the settlement uses. Nothing here invents a
+     currency or a discount. */
   function paintFee() {
     const el = $("#liveFee");
     if (!el) return;

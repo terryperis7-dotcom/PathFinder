@@ -1875,174 +1875,21 @@ const PF_LOANS = [
     tag: "Government loan"
   }
 ];
-const PF_TUTORS = [
-  {
-    id: "t1",
-    name: "Brian Otieno",
-    subjects: ["Mathematics", "Physics"],
-    area: "Nairobi · online nationwide",
-    mode: "both",
-    rate: 500,
-    rating: 4.9,
-    sessions: 134,
-    resp: "~2 hrs",
-    bio: "Former Alliance High teacher, 9 years coaching KCSE candidates.",
-    checks: { tsc: true, id: true, conduct: true, safe: true },
-    grid: ["Mon|4–6 PM", "Wed|4–6 PM", "Sat|8–10 AM"],
-    slots: [
-      { d: "Mon", t: "4:00–6:00 PM" },
-      { d: "Wed", t: "4:00–6:00 PM" },
-      { d: "Sat", t: "9:00–11:00 AM" }
-    ],
-    c1: "#0e7357",
-    c2: "#5eead4"
-  },
-  {
-    id: "t2",
-    name: "Faith Wanjiku",
-    subjects: ["Chemistry", "Biology"],
-    area: "Nairobi · Kiambu",
-    mode: "both",
-    rate: 450,
-    rating: 4.8,
-    sessions: 98,
-    resp: "~3 hrs",
-    bio: "B.Sc Biochemistry (UoN). Past-paper drills end every topic.",
-    checks: { tsc: true, id: true, conduct: true, safe: true },
-    grid: ["Tue|4–6 PM", "Thu|4–6 PM", "Sun|2–4 PM"],
-    slots: [
-      { d: "Tue", t: "5:00–7:00 PM" },
-      { d: "Thu", t: "5:00–7:00 PM" },
-      { d: "Sun", t: "2:00–4:00 PM" }
-    ],
-    c1: "#0f5c46",
-    c2: "#34d399"
-  },
-  {
-    id: "t3",
-    name: "Kevin Mwangi",
-    subjects: ["English", "Kiswahili"],
-    area: "Online nationwide",
-    mode: "online",
-    rate: 400,
-    rating: 4.7,
-    sessions: 76,
-    resp: "~1 hr",
-    bio: "Composition, comprehension and insha frameworks that score.",
-    checks: { tsc: true, id: true, conduct: true, safe: true },
-    grid: ["Mon|6–8 PM", "Fri|4–6 PM", "Sat|10 AM–12"],
-    slots: [
-      { d: "Mon", t: "6:00–8:00 PM" },
-      { d: "Fri", t: "4:00–6:00 PM" },
-      { d: "Sat", t: "10:00 AM–12:00 PM" }
-    ],
-    c1: "#b45309",
-    c2: "#fbbf24"
-  },
-  {
-    id: "t4",
-    name: "Achieng Odhiambo",
-    subjects: ["Business", "History", "Geography"],
-    area: "Kisumu · online nationwide",
-    mode: "both",
-    rate: 400,
-    rating: 4.8,
-    sessions: 61,
-    resp: "~2 hrs",
-    bio: "Answer frameworks, case-study banks, weekly essay marking.",
-    checks: { tsc: true, id: true, conduct: true, safe: false },
-    grid: ["Wed|4–6 PM", "Sat|2–4 PM"],
-    slots: [
-      { d: "Wed", t: "5:00–7:00 PM" },
-      { d: "Sat", t: "2:00–4:00 PM" }
-    ],
-    c1: "#ad1457",
-    c2: "#f472b6"
-  },
-  {
-    id: "t5",
-    name: "Yusuf Abdi",
-    subjects: ["Mathematics", "Computer Studies"],
-    area: "Online nationwide",
-    mode: "online",
-    rate: 450,
-    rating: 4.9,
-    sessions: 88,
-    resp: "~1 hr",
-    bio: "B.Sc CS (JKUAT). KCSE Math paper 2 specialist.",
-    checks: { tsc: true, id: true, conduct: true, safe: true },
-    grid: ["Tue|6–8 PM", "Thu|6–8 PM", "Sun|4–6 PM"],
-    slots: [
-      { d: "Tue", t: "7:00–9:00 PM" },
-      { d: "Thu", t: "7:00–9:00 PM" },
-      { d: "Sun", t: "4:00–6:00 PM" }
-    ],
-    c1: "#0277bd",
-    c2: "#38bdf8"
-  },
-  {
-    id: "t6",
-    name: "Grace Muthoni",
-    subjects: ["Geography", "Agriculture", "CRE"],
-    area: "Nyeri · Murang'a",
-    mode: "inperson",
-    rate: 350,
-    rating: 4.6,
-    sessions: 42,
-    resp: "~4 hrs",
-    bio: "Retired district teacher, 20+ years.",
-    checks: { tsc: true, id: true, conduct: true, safe: true },
-    grid: ["Sat|8–10 AM", "Sun|2–4 PM"],
-    slots: [
-      { d: "Sat", t: "9:00 AM–12:00 PM" },
-      { d: "Sun", t: "2:00–5:00 PM" }
-    ],
-    c1: "#33691e",
-    c2: "#a3e635"
-  },
-  {
-    id: "t7",
-    name: "Dennis Kiprop",
-    subjects: ["Physics", "Mathematics"],
-    area: "Eldoret · Uasin Gishu",
-    mode: "both",
-    rate: 400,
-    rating: 4.7,
-    sessions: 55,
-    resp: "~2 hrs",
-    bio: "Engineering graduate (TUK). Physics made visual.",
-    checks: { tsc: true, id: true, conduct: false, safe: true },
-    grid: ["Mon|4–6 PM", "Wed|4–6 PM", "Sat|8–10 AM"],
-    slots: [
-      { d: "Mon", t: "5:00–7:00 PM" },
-      { d: "Wed", t: "5:00–7:00 PM" },
-      { d: "Sat", t: "8:00–10:00 AM" }
-    ],
-    c1: "#4527a0",
-    c2: "#a78bfa"
-  },
-  {
-    id: "t8",
-    name: "Joy Akinyi",
-    subjects: ["Computer Studies", "Biology"],
-    area: "Kisumu · online nationwide",
-    mode: "both",
-    rate: 400,
-    rating: 4.8,
-    sessions: 49,
-    resp: "~1 hr",
-    bio: "B.Ed Science (Maseno). Practical-based teaching.",
-    checks: { tsc: true, id: true, conduct: true, safe: true },
-    grid: ["Tue|4–6 PM", "Thu|4–6 PM", "Sun|10 AM–12"],
-    slots: [
-      { d: "Tue", t: "4:00–6:00 PM" },
-      { d: "Thu", t: "4:00–6:00 PM" },
-      { d: "Sun", t: "10:00 AM–12:00 PM" }
-    ],
-    c1: "#00695c",
-    c2: "#5eead4"
+/* The tutor directory — real tutors only.
+   `tutor_directory` is the one source, read by tutorDirectoryLoad() in
+   supabase.js. There is no shipped sample list. What sits here when the page
+   opens is the last directory this device read, kept for an offline first
+   paint; the live read replaces it the moment it lands and rewrites the cache.
+   A learner therefore sees real, verified tutors or an honest empty page. */
+function pfDirCacheRead() {
+  try {
+    const raw = JSON.parse(localStorage.getItem("pf-tutdir-cache-v1") || "null");
+    return Array.isArray(raw) ? raw : [];
+  } catch (e) {
+    return [];
   }
-];
+}
+const PF_TUTORS = pfDirCacheRead();
 const FAQS = [
   [
     "Is PathFinder an official KUCCPS service?",

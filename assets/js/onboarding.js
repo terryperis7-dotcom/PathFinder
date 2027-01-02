@@ -30,7 +30,7 @@ const SAFETY_DOCS = [
     id: "privacy",
     title: "Privacy promise (Kenya Data Protection Act, 2019)",
     points: [
-      "Your marks, quiz answers and shortlist are stored in this browser by default — they do not leave your phone in demo/local mode.",
+      "Your marks, quiz answers and shortlist are stored in this browser by default — they are not sent to a server until you sign in.",
       "We never sell your data and we never run advertising trackers on PathFinder.",
       "You can export all your data or wipe it from this device at any time in Profile → My data.",
       "Under 18? Keep your parent or guardian in the loop about who you chat with and book with."

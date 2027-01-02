@@ -154,7 +154,6 @@ const PRECACHE = [
   "assets/js/lesson/board.js",
   "assets/js/lesson/room.js",
   "assets/js/lesson/settle.js",
-  "assets/js/lesson/sample.js",
   "assets/js/lesson/ui.js",
   "assets/js/lesson/app.js",
   "assets/js/lesson/liveui.js",

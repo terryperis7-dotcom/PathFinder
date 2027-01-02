@@ -122,11 +122,6 @@ function renderTspace() {
     box.innerHTML = lockedHTML("tutor");
     return;
   }
-  if (SESSION.demo && !S.demoSeeded) {
-    seedDemoTutorData();
-    /* the counts in the sidebar and the phone's bar were drawn before this */
-    if (typeof renderShell === "function") renderShell();
-  }
   const t = currentTutor();
   renderTsTabs();
   /* A real tutor whose record was never created: say so, and show the way to
@@ -180,7 +175,6 @@ function renderTspace() {
     const done = mine.filter((b) => pfIs(b, ["Ended", "Paid", "Completed"]));
     const taught = done.reduce((n, b) => n + pfSessMinutesBilled(b), 0);
     const ledger = done.reduce((n, b) => n + pfSessFee(b), 0);
-    const demo = Boolean(SESSION.demo);
     const kpi = (tone, label, value, foot) =>
       `<div class="px-card px-kpi"><span class="px-chip is-${tone}">${label}</span><b>${esc(value)}</b><small>${esc(foot)}</small></div>`;
     /* the learner's window first, then the others this tutor keeps open: the
@@ -205,11 +199,11 @@ function renderTspace() {
         </div>
       </article>`;
     };
-    box.innerHTML = `<div class="px">
+    box.innerHTML = `<div class="px px-overview">
       <header class="px-head">
         <div>
           <h1>Tutor overview</h1>
-          <p>${demo ? "Demo tutor account linked to" : "Your account is linked to"} ${esc(demo ? t.name + "'s" : "your")} public directory card — changes you make here appear on the learner side.</p>
+          <p>Your account is linked to your public directory card — changes you make here appear on the learner side.</p>
         </div>
         <div class="px-head-acts">
           <button class="px-btn" type="button" id="tsMyCard">${PX_EYE} See my public card</button>
@@ -220,7 +214,7 @@ function renderTspace() {
         ${kpi("amber", "Open requests", pending.length, "Awaiting your decision")}
         ${kpi("green", "Confirmed lessons", confirmed.length, "Ready in lesson rooms")}
         ${kpi("sky", "Completed", done.length, taught + " minutes taught")}
-        ${kpi("lav", "Ledger value", "KES " + ledger.toLocaleString(), demo ? "Demo ledger — payouts not live" : "You keep KES " + pfTutorNet(ledger).toLocaleString() + " after " + cut + "%")}
+        ${kpi("lav", "Ledger value", "KES " + ledger.toLocaleString(), "You keep KES " + pfTutorNet(ledger).toLocaleString() + " after " + cut + "%")}
       </div>
       <section class="px-card px-list" aria-labelledby="tsReqs">
         <h2 class="px-h2" id="tsReqs">Requests waiting on you (${pending.length})</h2>
@@ -544,7 +538,6 @@ function renderTspace() {
     const sub = (S.verifySub || {})[t.id] || {};
     const checks = tutorChecks(t);
     const recorded = Object.keys(checks).filter((k) => checks[k]).length;
-    const demo = Boolean(SESSION.demo);
     const limit = Math.round(DOC_MAX_BYTES / 1024);
     const day = (ts) => new Date(ts).toLocaleDateString("en-GB");
     const refOf = (k, doc) =>
@@ -585,7 +578,6 @@ function renderTspace() {
           <span class="px-chip ${recorded === 4 ? "is-green" : "is-amber"}">${recorded === 4 ? "Verified badge active" : "Verified badge waiting"} (${recorded}/4 recorded)</span>
         </div>
         <p>Upload a clear photo (JPG/PNG — shrunk automatically) or a PDF (under ${limit} KB). Files are stored under their own storage key (<code>pf-docs-v1</code>) so a photo can never overflow your state and pretend to be saved. <b>Only a reviewer records checks</b> — attaching a file never flips the badge by itself.</p>
-        ${demo ? `<div class="px-vhead-act"><span>Switch to Admin to review your uploads:</span><button class="px-btn" type="button" id="tsAdminReview">Open admin review for ${esc(t.id)}</button></div>` : ""}
       </section>
       <div class="px-docs">${[
         ["id", "National ID / Passport"],
@@ -597,15 +589,6 @@ function renderTspace() {
         .join("")}</div>
     </div>`;
     wireTutor(box);
-    const rev = $("#tsAdminReview", box);
-    if (rev)
-      rev.addEventListener("click", () => {
-        if (typeof pfEnsureDemoAccounts === "function") pfEnsureDemoAccounts();
-        const acc = (ACCOUNTS || []).find((a) => a.demo && a.role === "admin");
-        if (!acc) return;
-        setSession(acc);
-        go("admin-users", { review: t.id });
-      });
     $$("[data-del-doc]", box).forEach((btn) =>
       btn.addEventListener("click", () => {
         const k = btn.dataset.delDoc;

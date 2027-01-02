@@ -16,17 +16,62 @@ const fs = require("fs"),
 const ROOT = path.resolve(__dirname, "..");
 
 const STUDENT = {
-  id: "demo-stu",
+  id: "u-stu-1",
   name: "Wanjiku Muthoni",
-  email: "student@demo.pathfinder.ke",
-  role: "student",
-  demo: true
+  email: "wanjiku@example.ke",
+  role: "student"
 };
-const TUTOR = { id: "demo-tut", name: "Brian Otieno", role: "tutor", tutorId: "t1", demo: true };
+const TUTOR = { id: "u-tut-1", name: "Brian Otieno", role: "tutor", tutorId: "t1" };
 
 const MIN = 60e3;
 const NOW = Date.now();
-/* t1 is Brian Otieno in data.js; his published rate is what the fee is built on */
+/* the tutor directory is the database's: t1 is the row read from it, and the
+   published rate in that row is what the fee is built on */
+const TUTROW = {
+  tutor_id: "t1",
+  profile_id: "p-t1",
+  name: "Brian Otieno",
+  county: "Nairobi",
+  area: "Nairobi",
+  subjects: ["Mathematics", "Physics"],
+  mode: "both",
+  rate_kes: 500,
+  bio: "",
+  check_tsc: true,
+  check_id: true,
+  check_conduct: true,
+  check_safe: true,
+  verified: true,
+  verified_at: "2026-01-02T08:00:00Z",
+  slots: ["Sat|9:00–11:00 AM", "Wed|4:00–6:00 PM"],
+  created_at: "2026-01-02T08:00:00Z",
+  avatar_url: ""
+};
+const TUTREC = [
+  {
+    id: "t1",
+    profileId: "p-t1",
+    name: "Brian Otieno",
+    subjects: ["Mathematics", "Physics"],
+    area: "Nairobi",
+    county: "Nairobi",
+    mode: "both",
+    rate: 500,
+    bio: "",
+    checks: { tsc: true, id: true, conduct: true, safe: true },
+    verified: true,
+    verifiedAt: "2026-01-02T08:00:00Z",
+    suspended: false,
+    avatarUrl: "",
+    slots: [
+      { d: "Sat", t: "9:00–11:00 AM", key: "Sat|9:00–11:00 AM" },
+      { d: "Wed", t: "4:00–6:00 PM", key: "Wed|4:00–6:00 PM" }
+    ],
+    rating: null,
+    sessions: 0,
+    live: true
+  }
+];
 const RATE = 500;
 
 function booking(extra) {
@@ -75,6 +120,17 @@ function load(page, session, state) {
       beforeParse(w) {
         w.localStorage.setItem("pf-session-v1", JSON.stringify(session));
         w.localStorage.setItem("pf-state-v1", JSON.stringify(state || {}));
+        w.localStorage.setItem("pf-tutdir-cache-v1", JSON.stringify(TUTREC));
+        w.fetch = (u) => {
+          const url = String(u);
+          if (/tutor_directory/.test(url))
+            return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve([TUTROW]) });
+          /* a deployment with Daraja keys: the pay button is the real one, so a
+             card that asks for the money is a card that can actually take it */
+          if (/functions\/v1\/pay/.test(url))
+            return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ configured: true, mode: "sandbox" }) });
+          return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve([]) });
+        };
       }
     });
     const w = dom.window;
@@ -227,7 +283,7 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     );
     check(
       "card: unpaid, paying is the one button",
-      Boolean($(w, `[data-session="${b.id}"] [data-pay-start], [data-session="${b.id}"] [data-pay-demo]`)),
+      Boolean($(w, `[data-session="${b.id}"] [data-pay-start]`)) && !$(w, `[data-session="${b.id}"] [data-pay-demo]`),
       "no pay button"
     );
     check("card: no page errors", errs.length === 0, errs.join(" · "));
@@ -484,20 +540,19 @@ const check = (name, ok, extra) => results.push({ name, ok: !!ok, extra: extra |
     );
   }
 
-  /* ---------- the demo has something to click ---------- */
+  /* ---------- Ask 7: nothing seeds a learner's first session any more ---------- */
   {
     const { w } = await load("student/messages.html", STUDENT, {});
-    w.eval("seedDemoLearnerData()");
+    check("no seed: a new learner starts with no bookings", (state(w).bookings || []).length === 0);
+    check("no seed: and no conversations invented for them", Object.keys(state(w).msgs || {}).length === 0);
+    check("no seed: the seeding function is gone from the build", w.eval("typeof seedDemoLearnerData") === "undefined");
+    /* what a learner does have is what they did: a session they request is
+       Confirmed only when a tutor confirms it, and it carries its length */
+    w.eval('pfRequestSession({ tutorId: "t1", subject: "Mathematics", slot: "Sat 9:00–11:00 AM" })');
     const s = state(w);
-    check(
-      "demo: the learner has a confirmed session",
-      (s.bookings || []).some((b) => b.status === "Confirmed")
-    );
-    check("demo: the learner has a conversation", Object.keys(s.msgs || {}).length > 0);
-    check(
-      "demo: the session carries an agreed length",
-      (s.bookings || []).every((b) => b.minutes > 0)
-    );
+    check("a real request: lands as Requested, not confirmed", (s.bookings || []).every((b) => b.status === "Requested"));
+    check("a real request: carries the agreed length", (s.bookings || []).every((b) => b.minutes > 0));
+    check("a real request: and opens a conversation", Object.keys(s.msgs || {}).length > 0);
   }
 
   const failed = results.filter((r) => !r.ok);

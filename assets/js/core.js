@@ -72,7 +72,6 @@ let S = Object.assign(
     syncQueue: [],
     notes: [],
     notesSeeded: false,
-    demoSeeded: false,
     adminLog: [],
     /* Tutor payouts an admin recorded by hand: {id,tutor,ts,due,gross,commission,fee,send,lessonIds,mode,receipt}. */
     payouts: [],
@@ -87,7 +86,7 @@ let S = Object.assign(
        everywhere through pfRefundFee(). */
     refundFee: 0.15,
     /* A tutor's own hourly rate, by tutor id: { t1: 600 }. Their edit wins over
-       the shipped number, and pfApplyRates() writes it back into PF_TUTORS so
+       the loaded directory row, and pfApplyRates() writes it back so
        every reader — list, profile, checkout, fee, M-Pesa amount — is the same. */
     rates: {},
     verifySub: {},
@@ -96,9 +95,13 @@ let S = Object.assign(
        Bytes live in the same localStorage record as everything else, so a
        missing `data` means the file was too big to keep — the UI says so. */
     verifyDocs: {},
-    /* Admin messaging threads: {id, withRole, name, subject, demo, msgs[]} */
+    /* Admin messaging threads: {id, withRole, name, subject, msgs[]} */
     threads: [],
     threadsSeeded: false,
+    /* Conversations with no session yet, one per (learner, tutor) pair, read
+       from direct_inbox. `msgs` is keyed by thread id in S.dmsgs. */
+    dthreads: [],
+    dmsgs: {},
     reviews: [],
     sessionLog: [],
     adQ: "",
@@ -265,8 +268,8 @@ function pfHydrateProfile() {
      grades, answers, the career check result, the shortlist and the compare
      tray, the tracker's assessments and targets, the notification stack.
 
-   Without this a new account opened on a device the demo used would land in
-   somebody else's grades, and "new user sees mock data" is exactly the bug. */
+   Without this a new account opened on a shared phone would land in somebody
+   else's grades, and "new user sees mock data" is exactly the bug. */
 const PF_PERSONAL = [
   "grades",
   "answers",
@@ -316,22 +319,8 @@ function pfPersonalBlank() {
 /* Shelf the person who is leaving, hand the arriving account its own work.
 
    `prevId` is the account that was signed in a moment ago and `acc` the one
-   arriving. A demo account keeps its showcase; a real account with no record on
-   this device starts blank, and any demo rows another session left in the shared
-   slices are cleared out of its way. */
-/* The demo account's own sample: clearly a sample, one click away for anybody
-   else, automatic only here so the showcase is never an empty page. */
-function pfSeedDemoGrades() {
-  if (typeof stageSubjects !== "function" || typeof isCBC !== "function") return;
-  const subs = mySubjects();
-  const set = isCBC()
-    ? ["ME", "ME", "ME", "AE", "AE", "EE"]
-    : ["B+", "B", "B", "B+", "B", "B-", "A-", "B", "B-", "C+", "B+", "A-"];
-  S.grades = {};
-  subs.forEach((s2, i) => {
-    S.grades[s2] = set[i % set.length];
-  });
-}
+   arriving. An account with no record on this device starts blank, and rows
+   another account left in the shared slices are cleared out of its way. */
 function pfSwitchAccount(prevId, acc) {
   S.acctWork = S.acctWork || {};
   if (prevId && prevId !== (acc && acc.id)) S.acctWork[prevId] = pfPersonalNow();
@@ -342,26 +331,16 @@ function pfSwitchAccount(prevId, acc) {
     PF_PERSONAL.forEach((k) => {
       S[k] = k in stored ? stored[k] : blank[k];
     });
-  } else if (acc.demo) {
-    /* The demo account never shows the last person's work either: it starts
-       blank and gets its own sample back, which is what makes it a demo. */
-    PF_PERSONAL.forEach((k) => {
-      S[k] = blank[k];
-    });
-    if (typeof pfSeedDemoGrades === "function") pfSeedDemoGrades();
-    S.acctWork[acc.id] = pfPersonalNow();
-    return;
   } else {
+    /* a brand-new account on a shared phone starts blank: nothing the last
+       person typed is inherited */
     PF_PERSONAL.forEach((k) => {
       S[k] = blank[k];
     });
-    /* a demo request or note must not appear in a real person's list */
-    S.bookings = (S.bookings || []).filter((b) => !b.demoSeed);
+    S.bookings = S.bookings || [];
     Object.keys(S.msgs || {}).forEach((id) => {
       if (!(S.bookings || []).some((b) => String(b.id) === String(id))) delete S.msgs[id];
     });
-    S.notes = (S.notes || []).filter((n) => !n.demo);
-    S.demoSeeded = false;
   }
   S.acctWork[acc.id] = pfPersonalNow();
 }
@@ -548,8 +527,7 @@ function pfRafThrottle(fn) {
 /* ---------- what broke, and what happened next ----------
    Two signals can leave the device: a short error report and a named funnel
    step. Both are capped per session, neither carries free text a learner typed,
-   and both are no-ops until the build is live — a demo that phones home would be
-   worse than one that says nothing. */
+   and both are no-ops until the build is live. */
 const PF_SIGNAL = { errors: 0, events: 0, seen: {}, sent: [] };
 function pfSignalLive() {
   return typeof sb !== "undefined" && sb.enabled();
@@ -650,78 +628,23 @@ if (pfHasDOM) document.documentElement.setAttribute("data-side", pfSideState());
 /* hydrate before anything can save, or the first save would copy the default
    profile over the shelf and wipe the picture that was already stored */
 pfHydrateProfile();
-/* ---------- who gets the samples ----------
+/* ---------- a real deployment, or a device on its own ----------
    A build with Supabase credentials is a real deployment: people are signing up
    with real addresses and expecting to see real people. Nothing in this file
-   seeds demonstration accounts there, and no real account is ever offered a
-   sample tutor. The samples survive only for a build with no backend, where
-   they are the whole product. */
+   seeds demonstration accounts, and there is no sample tutor anywhere in the
+   code: the directory is the database's, on every build. */
 const pfLiveDeploy = () => typeof sb !== "undefined" && !!sb.enabled();
 /* what came back from the database this session: the directory, and (for an
-   admin) every profile. Both are memory-only — a stale copy of other people's
-   names in localStorage is exactly the thing not to do. */
+   admin) every profile. Both are memory-only. The one thing kept on the device
+   is the last real directory read (see data.js), which is the same public list
+   every signed-in learner sees, and signOut() removes it. */
 let PF_LIVE_TUTORS = [];
 let PF_LIVE_ACCOUNTS = null;
 const pfHasLiveTutors = () => PF_LIVE_TUTORS.length > 0;
 
-/* The three demonstration accounts, kept out of the way.
-   On a build with no backend they are seeded as before. On a real deployment
-   they exist only after somebody presses "Explore the demo" on the sign-in page
-   — so a real learner never finds an imaginary classmate in their list, and the
-   demo can still be shown to a teacher, a reviewer or a buyer without a second
-   build. A demo session carries no token, so it cannot read or write anything
-   belonging to a real account. */
-const PF_DEMO_ACCOUNTS = [
-  {
-    id: "demo-stu",
-    name: "Wanjiku Muthoni",
-    email: "student@demo.pathfinder.ke",
-    role: "student",
-    county: "Nakuru",
-    demo: true,
-    created: Date.now() - 864e5 * 12
-  },
-  {
-    id: "demo-tut",
-    name: "Brian Otieno",
-    email: "tutor@demo.pathfinder.ke",
-    role: "tutor",
-    county: "Nairobi",
-    tutorId: "t1",
-    demo: true,
-    created: Date.now() - 864e5 * 40
-  },
-  {
-    id: "demo-adm",
-    name: "Terry P.",
-    email: "admin@demo.pathfinder.ke",
-    role: "admin",
-    county: "Nairobi",
-    demo: true,
-    created: Date.now() - 864e5 * 90
-  }
-];
-
-/* write the demo accounts into this device, once, and only on request */
-function pfEnsureDemoAccounts() {
-  let c = false;
-  PF_DEMO_ACCOUNTS.forEach((d) => {
-    if (!ACCOUNTS.find((a) => a.id === d.id)) {
-      ACCOUNTS.push(d);
-      c = true;
-    }
-  });
-  if (c) {
-    saveAccounts();
-    /* they have already "signed" the safety documents — see the note below */
-    S.onboarding = S.onboarding || {};
-    PF_DEMO_ACCOUNTS.forEach((d) => {
-      if (!S.onboarding[d.id]) S.onboarding[d.id] = { completed: true, legacy: true, ts: d.created };
-    });
-    save();
-  }
-  return true;
-}
+/* There are no demonstration accounts. Every account is a real one: created
+   through sign-up, or a row in the profiles table. Nothing in this build seeds
+   an imaginary learner, tutor or admin onto a device. */
 
 /* ---------- what this build no longer keeps ----------
    Two things were written to this device that should never have been kept, and a
@@ -758,15 +681,9 @@ function pfEnsureDemoAccounts() {
   if (c) save();
 })();
 
-/* a local build seeds them at once: they are the whole product there */
-(function () {
-  if (pfLiveDeploy()) return;
-  pfEnsureDemoAccounts();
-})();
-
 /* Accounts that existed before the safety check shipped are not forced through
-   it — a demo account has already "signed". Accounts created from now on carry
-   needsOnboarding:true and must finish the flow before they can use the app. */
+   it. Accounts created from now on carry needsOnboarding:true and must finish
+   the flow before they can use the app. */
 (function seedSafetyRecords() {
   S.onboarding = S.onboarding || {};
   let c = false;
@@ -859,34 +776,32 @@ async function hashPw(pw, salt) {
     return "fallback_" + h;
   }
 }
-/* ---------- whose directory is this? ----------
-   The eight tutors in the pilot directory are samples. A person who created a
-   real account, with a real email and a real password, is not here to be shown
-   somebody else's make-believe; they get the real directory (empty until real
-   tutors join) and a switch that says exactly what the samples are, for anyone
-   who wants to see the shape of the thing before it is full. A demo account,
-   and a signed-out visitor, get the samples with the DEMO label on them. */
-const pfDemoAccount = () => !!(SESSION && SESSION.demo);
-
-/* The sample directory belongs to the demo account and to a build with no
-   backend. Nothing else: a real learner, a guardian, or a visitor on the live
-   site gets the real tutors or an honest empty page, never eight fictions with
-   a sample badge on them. */
-function pfDemoDirectoryOn() {
-  if (pfLiveDeploy()) return pfDemoAccount();
-  return pfDemoAccount() || !SESSION;
-}
-function pfSetDemoDirectory(on) {
-  S.showDemoDirectory = !!on;
-  save();
-}
-/* One list, whatever its source: samples in local demo mode, the database
-   everywhere else. `PF_LIVE_TUTORS` is filled by tutorDirectoryLoad() in
-   supabase.js and is empty until the fetch lands, which is why every caller
-   that paints from it has a loading state. */
-const allTutors = () => (pfDemoDirectoryOn() ? PF_TUTORS : PF_LIVE_TUTORS);
+/* ---------- the tutor directory is real, and only real ----------
+   There is no sample directory to fall back on: `tutor_directory` is the one
+   source (verified, non-suspended tutors, read by tutorDirectoryLoad() in
+   supabase.js). It is empty until that read lands, which is why every caller
+   painting from it has a loading state — and empty for good when nobody has
+   been verified yet, which the pages say plainly. */
+/* One list, and it is the database's.
+   `PF_LIVE_TUTORS` holds what this session's read returned and `loadedAt` says
+   the read has happened — whether it found tutors, found none, or failed. Until
+   it happens the list is the last real read this device kept (`PF_TUTORS`, see
+   data.js), so a returning learner is not staring at an empty directory while
+   the request is in flight. Once it lands, only the read counts: a failed read
+   shows the error and the way to try again, never a stale list and never a
+   sample. */
+const allTutors = () => (PF_LIVE_TUTORS.loadedAt ? PF_LIVE_TUTORS : PF_TUTORS);
 const activeTutors = () => allTutors().filter((t) => !S.suspended[t.id]);
 const findTutor = (id) => allTutors().find((t) => String(t.id) === String(id)) || null;
+/* The number beside "Find a tutor" in a learner's sidebar. It is shown only
+   when there is a directory to count: a read that has not landed yet, or that
+   failed, says nothing rather than "0", which would claim an empty directory.
+   A read that landed and found nobody does say 0 — that is the truth. */
+function tutorCountBadge() {
+  if (PF_LIVE_TUTORS.error) return "";
+  if (!PF_LIVE_TUTORS.loadedAt && !PF_TUTORS.length) return "";
+  return String(activeTutors().length);
+}
 
 /* What a learner can actually book.
    A tutor publishes week windows on the availability grid ("Mon|10 AM–12").
@@ -976,9 +891,9 @@ function pfSlotsAreDefault(slots) {
   return list.every((s) => want[s.d + "|" + s.t]);
 }
 /* A tutor's name, whichever list holds them: a real deployment reads the
-   directory (findTutor), a demo build reads the samples. Pages that print a
-   tutor's name should call this rather than searching PF_TUTORS, which only ever
-   holds the demonstration tutors and answers undefined on a live build. */
+   directory (findTutor), and a device that has not read it yet has nobody in
+   it. Pages that print a tutor's name should call this rather than reaching
+   into a list of their own. */
 function pfTutorName(id, fallback) {
   const t = typeof findTutor === "function" ? findTutor(id) : null;
   return (t && t.name) || fallback || "";
@@ -993,13 +908,12 @@ function checksOf(t) {
    on the card, sometimes about the same person. There is now one function and one
    label, and every surface reads it:
 
-     Sample                a demonstration record — never a claim about a person
      Verified              every one of the four checks recorded, on a real row
      Awaiting verification a real tutor a reviewer has not finished with
 
    The four per-check badges stay (TSC, identity, conduct, safeguarding) because
-   each one is a separate fact a reviewer recorded. A sample gets no check badges
-   at all: there is nobody behind them. */
+   each one is a separate fact a reviewer recorded. There are no sample records
+   any more (Ask 7): every row in the directory is a person. */
 function tutorChecks(t) {
   const ov = (typeof S !== "undefined" && S && S.verify && S.verify[t && t.id]) || {};
   const base = (t && t.checks) || {};
@@ -1010,10 +924,6 @@ function tutorChecks(t) {
   return out;
 }
 function tutorStatus(t) {
-  const demo =
-    !!(t && (t.demo === true || t.sample === true)) ||
-    (typeof pfDemoAccount === "function" && pfDemoAccount() && !(t && t.live));
-  if (demo) return { k: "sample", label: "Sample", tone: "", n: 0 };
   const c = tutorChecks(t);
   const n = ["tsc", "id", "conduct", "safe"].filter((k) => c[k]).length;
   const four = (t && t.verified === true) || n === 4;
@@ -1025,14 +935,10 @@ function tutorStatus(t) {
 function tutorStatusChip(t) {
   const st = tutorStatus(t);
   return `<span class="chip ${st.tone}" title="${
-    st.k === "sample"
-      ? "Demonstration record: not a real tutor, and nothing here can be booked or paid for"
-      : st.k === "verified"
-        ? "All four checks recorded by a reviewer"
-        : "A reviewer has recorded " + st.n + " of 4 checks"
-  }">${st.k === "sample" ? ic("i-info", "sm") : st.k === "verified" ? ic("i-shield", "sm") : ic("i-clock", "sm")} ${st.label}</span>`;
+    st.k === "verified" ? "All four checks recorded by a reviewer" : "A reviewer has recorded " + st.n + " of 4 checks"
+  }">${st.k === "verified" ? ic("i-shield", "sm") : ic("i-clock", "sm")} ${st.label}</span>`;
 }
-/* the four check badges, but never on a demonstration row */
+/* the four check badges, one per fact a reviewer recorded */
 function vBadges(t) {
   if (tutorStatus(t).k === "sample") return "";
   const ov = S.verify[t.id] || {},
@@ -1353,17 +1259,17 @@ function pfRefundOf(gross) {
 function pfRateOf(tutorId) {
   const own = Number((S.rates || {})[tutorId]);
   if (Number.isFinite(own) && own > 0) return Math.round(own);
-  const t = (PF_TUTORS || []).find((x) => x.id === tutorId);
-  const shipped = Math.round(Number(t && t.rate));
+  const t = (typeof findTutor === "function" ? findTutor(tutorId) : null) || {};
+  const shipped = Math.round(Number(t.rate));
   return Number.isFinite(shipped) && shipped > 0 ? shipped : 0;
 }
-/* Write the stored rates back into PF_TUTORS, so every page that already reads
+/* Write the stored rates back into the loaded directory rows, so every page that already reads
    t.rate (list, profile, checkout, fee, M-Pesa amount) is correct without being
    touched. Called once at boot, and again after every edit. */
 function pfApplyRates() {
   const rates = S && S.rates && typeof S.rates === "object" ? S.rates : {};
   Object.keys(rates).forEach((id) => {
-    const t = (PF_TUTORS || []).find((x) => x.id === id);
+    const t = typeof findTutor === "function" ? findTutor(id) : null;
     const kes = Number(rates[id]);
     if (t && Number.isFinite(kes) && kes > 0) t.rate = Math.round(kes);
   });

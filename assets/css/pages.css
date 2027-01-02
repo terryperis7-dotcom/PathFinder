@@ -261,6 +261,89 @@ body[data-page="tutors"] {
   color: var(--px-red);
 }
 
+/* ---------- tutor overview (121614) ----------
+   The reference drew the overview at 125%: a 45px heading, 45px KPI numerals,
+   28px corners, 30px of padding inside every card. Against the rest of the
+   workspace — page titles at 27px, cards at 16–20px — it read as a poster beside
+   a form, which is exactly the complaint ("too big, not the same size as the
+   other pages"). The shape stays the reference's; the scale matches the app. */
+.px-overview {
+  font-size: 14px;
+  line-height: 21px;
+}
+.px-overview .px-head {
+  margin-bottom: 16px;
+  padding-top: 4px;
+}
+.px-overview .px-head h1 {
+  font-size: 26px;
+  line-height: 32px;
+  letter-spacing: -0.018em;
+}
+.px-overview .px-head p {
+  margin-top: 4px;
+  font-size: 13.5px;
+  line-height: 20px;
+}
+.px-overview .px-head-acts .px-btn {
+  height: 34px;
+  padding: 0 12px;
+  font-size: 13px;
+  border-radius: 10px;
+  gap: 6px;
+}
+.px-overview .px-kpis {
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.px-overview .px-kpi {
+  padding: 14px 16px;
+  border-radius: 16px;
+}
+.px-overview .px-kpi .px-chip {
+  padding: 3px 10px;
+  font-size: 11.5px;
+}
+.px-overview .px-kpi b {
+  margin-top: 8px;
+  font-size: 24px;
+  line-height: 30px;
+}
+.px-overview .px-kpi small {
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 17px;
+}
+.px-overview .px-list {
+  padding: 16px 16px 14px;
+  border-radius: 18px;
+}
+.px-overview .px-list > h2 {
+  margin-bottom: 12px;
+  font-size: 15px;
+}
+.px-overview .px-req {
+  gap: 14px;
+  padding: 12px 14px;
+  border-radius: 14px;
+}
+.px-overview .px-req-who b {
+  font-size: 14px;
+}
+.px-overview .px-req-who span,
+.px-overview .px-req-who em {
+  font-size: 12.5px;
+}
+.px-overview .px-req-acts .px-btn,
+.px-overview .px-req-acts .px-select {
+  height: 32px;
+  font-size: 12.5px;
+}
+.px-overview .px-none {
+  font-size: 13px;
+  padding: 14px 4px;
+}
+
 /* ---------- tutor overview (121614) ---------- */
 .px-kpis {
   display: grid;
@@ -642,6 +725,44 @@ body[data-page="tspace"] .topbar #pubSite {
 /* ---------- App health & data sources (121904) ---------- */
 .px-health {
   padding: 29px;
+}
+/* a failing check is news: it goes above everything, in its own bordered block,
+   before the twenty-four that held */
+.px-health-bad {
+  margin-bottom: 20px;
+  padding: 14px;
+  border: 1px solid var(--px-red);
+  border-radius: 18px;
+  background: var(--px-red-bg);
+}
+.px-health-bad > b {
+  display: block;
+  margin: 0 4px 10px;
+  font-family: "Manrope", "DM Sans", sans-serif;
+  font-size: 15px;
+  color: var(--px-red);
+}
+.px-health-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.px-health-gh {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 2px 9px;
+}
+.px-health-gh b {
+  font-family: "Manrope", "DM Sans", sans-serif;
+  font-size: 13.5px;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  color: var(--px-ink);
+}
+.px-health-gh .chip {
+  font-size: 11px;
+  padding: 2px 8px;
 }
 .px-health-top {
   display: flex;
@@ -1669,12 +1790,32 @@ body[data-page="admin"] .ac-head .ac-mark {
 .ov-kpis {
   margin-bottom: 14px;
 }
+.ov-kpis {
+  /* six numbers now: accounts, requests, reports, blocks, tutors to pay,
+     learners to refund. auto-fit keeps one honest row on a desk and lets the
+     two money tiles come first on a phone. */
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+}
 .ov-kpis .ac-kpi {
   border-radius: 20px;
   border: 1px solid var(--px-line);
   background: var(--px-card);
   box-shadow: var(--px-shadow);
   padding: 18px 18px 16px;
+}
+.ov-kpis .ac-kpi.pay b {
+  color: var(--px-text);
+}
+.ov-kpis .ac-kpi.refund b {
+  color: var(--px-amber);
+}
+.ov-kpis .ac-kpi.refund {
+  border-color: rgba(180, 83, 9, 0.3);
+  background: var(--px-amber-bg);
+}
+.ov-kpis .ac-kpi.pay {
+  border-color: var(--px-tint-line);
+  background: var(--px-wash);
 }
 .ov-ledger-card {
   border-radius: 24px;
@@ -1768,6 +1909,15 @@ body[data-page="admin"] .ac-head .ac-mark {
   font-size: 12px;
   color: var(--px-muted);
   line-height: 1.35;
+}
+/* the head-count, beside the shillings: "2 learners to refund", "1 tutor to pay" */
+.ov-cash-count {
+  display: inline-block;
+  font-style: normal;
+  font-size: 12.5px;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  color: var(--px-ink);
 }
 .ov-split {
   display: grid;

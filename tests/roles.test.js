@@ -9,21 +9,19 @@ const fs = require("fs"),
   path = require("path");
 const ROOT = path.resolve(__dirname, "..");
 
-const ADMIN = { id: "demo-adm", name: "Terry P.", email: "admin@demo.pathfinder.ke", role: "admin", demo: true };
+const ADMIN = { id: "u-adm-1", name: "Terry P.", email: "terry@pathfinder.ke", role: "admin" };
 const TUTOR = {
-  id: "demo-tut",
+  id: "u-tut-1",
   name: "Brian Otieno",
-  email: "tutor@demo.pathfinder.ke",
+  email: "brian@example.ke",
   role: "tutor",
-  tutorId: "t1",
-  demo: true
+  tutorId: "t1"
 };
 const STUDENT = {
-  id: "demo-stu",
+  id: "u-stu-1",
   name: "Wanjiku Muthoni",
-  email: "student@demo.pathfinder.ke",
-  role: "student",
-  demo: true
+  email: "wanjiku@example.ke",
+  role: "student"
 };
 
 const now = Date.now();
@@ -79,6 +77,72 @@ const REPORTS = [
 ];
 const APP = { name: "Mercy Njeri", subject: "Chemistry", rate: 420, phone: "hidden", reviewed: false };
 const SEED = { bookings: BOOKINGS, reports: REPORTS, tutorApp: APP, tutorSeeded: true, grades: {} };
+/* the accounts table a real device has in it: the three people above, the
+   learner first so the first Delete button in the table is theirs */
+const ACCTS = [STUDENT, TUTOR, ADMIN].map((a, i) => Object.assign({ created: now - (i + 1) * 864e5 }, a));
+
+/* the tutor directory is the database's (`tutor_directory`): rows as PostgREST
+   returns them, and the record shape the device keeps of the last real read.
+   There is no shipped sample list, so this is the only tutor source a page has. */
+const TUTROW = (o) => {
+  const c = Object.assign({ tsc: true, id: true, conduct: true, safe: true }, o.checks || {});
+  const four = c.tsc && c.id && c.conduct && c.safe;
+  return {
+    tutor_id: o.id,
+    profile_id: "p-" + o.id,
+    name: o.name,
+    county: o.county || "Nairobi",
+    area: o.area || o.county || "Nairobi",
+    subjects: o.subjects || ["Mathematics"],
+    mode: o.mode || "both",
+    rate_kes: o.rate === undefined ? 450 : o.rate,
+    bio: o.bio || "",
+    check_tsc: c.tsc,
+    check_id: c.id,
+    check_conduct: c.conduct,
+    check_safe: c.safe,
+    verified: four,
+    verified_at: four ? "2026-01-02T08:00:00Z" : null,
+    slots: o.slots || [],
+    created_at: "2026-01-02T08:00:00Z",
+    avatar_url: ""
+  };
+};
+/* eight tutors, as a real directory read returns them — the first has all four
+   checks recorded, the fourth and seventh are each a check short */
+const TUTDIR = [
+  TUTROW({ id: "t1", name: "Brian Otieno", subjects: ["Mathematics", "Physics"], rate: 500, bio: "Nine years coaching KCSE candidates.", slots: ["Mon|4:00–6:00 PM", "Wed|4:00–6:00 PM", "Sat|9:00–11:00 AM"] }),
+  TUTROW({ id: "t2", name: "Faith Wanjiku", subjects: ["Chemistry", "Biology"], rate: 450, slots: ["Tue|5:00–7:00 PM", "Thu|5:00–7:00 PM", "Sun|2:00–4:00 PM"] }),
+  TUTROW({ id: "t3", name: "Kevin Mwangi", subjects: ["English", "Kiswahili"], rate: 400, mode: "online", slots: ["Mon|6:00–8:00 PM", "Fri|4:00–6:00 PM", "Sat|10:00 AM–12:00 PM"] }),
+  TUTROW({ id: "t4", name: "Achieng Odhiambo", subjects: ["Business", "History", "Geography"], rate: 400, county: "Kisumu", checks: { safe: false }, slots: ["Wed|5:00–7:00 PM", "Sat|2:00–4:00 PM"] }),
+  TUTROW({ id: "t5", name: "Yusuf Abdi", subjects: ["Mathematics", "Computer Studies"], rate: 450, mode: "online", slots: ["Tue|7:00–9:00 PM", "Thu|7:00–9:00 PM", "Sun|4:00–6:00 PM"] }),
+  TUTROW({ id: "t6", name: "Grace Muthoni", subjects: ["Geography", "Agriculture", "CRE"], rate: 350, county: "Nyeri", mode: "inperson", slots: ["Sat|9:00 AM–12:00 PM", "Sun|2:00–5:00 PM"] }),
+  TUTROW({ id: "t7", name: "Dennis Kiprop", subjects: ["Physics", "Mathematics"], rate: 400, county: "Uasin Gishu", checks: { conduct: false }, slots: ["Mon|5:00–7:00 PM", "Wed|5:00–7:00 PM", "Sat|8:00–10:00 AM"] }),
+  TUTROW({ id: "t8", name: "Joy Akinyi", subjects: ["Computer Studies", "Biology"], rate: 400, county: "Kisumu", slots: ["Tue|4:00–6:00 PM", "Thu|4:00–6:00 PM", "Sun|10:00 AM–12:00 PM"] })
+];
+const TUTREC = TUTDIR.map((r) => ({
+  id: r.tutor_id,
+  profileId: r.profile_id,
+  name: r.name,
+  subjects: r.subjects,
+  area: r.area,
+  county: r.county,
+  mode: r.mode,
+  rate: r.rate_kes,
+  bio: r.bio,
+  checks: { tsc: r.check_tsc, id: r.check_id, conduct: r.check_conduct, safe: r.check_safe },
+  verified: r.verified,
+  verifiedAt: r.verified_at,
+  suspended: false,
+  avatarUrl: "",
+  slots: (r.slots || []).map((x) => {
+    const [d, ...rest] = String(x).split("|");
+    return { d, t: rest.join("|"), key: String(x) };
+  }),
+  rating: null,
+  sessions: 0,
+  live: true
+}));
 
 function inline(page) {
   const dir = path.dirname(path.join(ROOT, page));
@@ -107,6 +171,17 @@ function load(page, session, state, pre) {
       beforeParse(w) {
         w.localStorage.setItem("pf-session-v1", JSON.stringify(session));
         w.localStorage.setItem("pf-state-v1", JSON.stringify(state || {}));
+        /* the accounts on this device: the people in the fixture, real rows */
+        w.localStorage.setItem("pf-accounts-v1", JSON.stringify(ACCTS));
+        /* the directory request is answered from the fixture above, and the
+           device holds the last real read of it */
+        w.localStorage.setItem("pf-tutdir-cache-v1", JSON.stringify(TUTREC));
+        w.fetch = (u) => {
+          const url = String(u);
+          if (/tutor_directory/.test(url))
+            return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(TUTDIR) });
+          return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve([]) });
+        };
         /* a load can stub fetch before the scripts run, so a live page never
            reaches the network inside a test */
         if (typeof pre === "function") pre(w);
@@ -295,7 +370,7 @@ const fire = (w, el) => el && el.dispatchEvent(new w.MouseEvent("click", { bubbl
     const saved2 = JSON.parse(w.localStorage.getItem("pf-accounts-v1") || "[]");
     check(
       "users: and the account is gone, not suspended",
-      !(saved2 || []).some((a) => a.id === "demo-stu") && !(saved2 || []).some((a) => a.suspended),
+      !(saved2 || []).some((a) => a.id === "u-stu-1") && !(saved2 || []).some((a) => a.suspended),
       JSON.stringify((saved2 || []).map((a) => a.id))
     );
     const rowsNow = $$("#adBox tbody tr", w).map(txt).join(" ");
@@ -982,28 +1057,28 @@ const fire = (w, el) => el && el.dispatchEvent(new w.MouseEvent("click", { bubbl
     );
   }
 
-  /* a learner with no session yet: Message has to lead somewhere too */
+  /* a learner with no session yet: Message opens the conversation itself —
+     "message any time", not a request sheet standing in for a conversation */
   {
     const fresh = { bookings: [], msgs: {}, tutTab: "find" };
     const { w } = await load("student/tutors.html", STUDENT, fresh);
     click(w, $("[data-msg-tutor]", w));
-    const slots = $$("#reqSlots [data-slot]", w);
-    check("message: with no session yet, Message opens the request sheet", slots.length > 0);
     check(
-      "sheet: a published band says AM or PM at both ends",
-      slots.every((b) => !/–\s*12\b(?!\s*[AP]M)/.test(txt(b))),
-      slots.map(txt).join(" | ").slice(0, 120)
+      "message: with no session yet, Message opens the conversation",
+      String(w.eval("PF_CHAT && PF_CHAT.kind")) === "direct",
+      String(w.eval("PF_CHAT && PF_CHAT.kind"))
     );
-    click(w, $("#reqSend", w));
-    const made = st(w).bookings[0];
-    check("message: sending the request creates the session", !!made, JSON.stringify((st(w).bookings || []).length));
-    /* the thread opens on the next tick, after the request is written */
-    await new Promise((r) => setTimeout(r, 300));
     check(
-      "message: and opens the thread with that tutor",
-      !!made && String(w.eval("PF_CHAT && PF_CHAT.bid")) === String(made.id),
-      String(w.eval("PF_CHAT && PF_CHAT.bid")) + " vs " + String(made && made.id)
+      "message: the conversation names the tutor it is with",
+      /Brian Otieno/.test(String(w.eval("PF_CHAT && PF_CHAT.otherName"))),
+      String(w.eval("PF_CHAT && PF_CHAT.otherName"))
     );
+    check(
+      "message: and says plainly that no session is booked yet",
+      /No session booked yet/.test(txt($("#modalBox", w) || w.document.body)),
+      txt($("#modalBox", w) || w.document.body).slice(0, 120)
+    );
+    check("message: no request sheet is put in the way", !$("#reqSlots", w));
   }
 
   /* a tutor who never touched the grid is not offered 35 promises. Every cell

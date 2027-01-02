@@ -40,8 +40,7 @@ function addNote(o) {
     body: o.body || "",
     link: o.link || "",
     ts: Date.now(),
-    read: false,
-    demo: false
+    read: false
   };
   S.notes.unshift(n);
   S.notes = S.notes.slice(0, 60);
@@ -138,7 +137,7 @@ function paintNotif() {
                 return `<div class="nitem${n.read ? "" : " unread"}" data-note="${esc(n.id)}" role="button" tabindex="0" aria-label="${esc(n.title)}">
           <span class="ntile ${k.tone}">${ic(k.icon)}</span>
           <span class="nmain">
-            <span class="nrow"><b>${esc(n.title)}</b>${n.demo ? `<span class="ndemo">DEMO</span>` : ""}</span>
+            <span class="nrow"><b>${esc(n.title)}</b></span>
             <span class="nbody">${esc(n.body)}</span>
             <span class="nmeta">${esc(n.from)} · ${esc(ago(n.ts))}</span>
           </span>
@@ -284,97 +283,12 @@ function noteComposer() {
   });
 }
 
-/* ---------- seeded demo rows ----------
-   Clearly labelled, no counts that could fall out of date, and only
-   added once per device. */
+/* ---------- no seeded rows ---------- */
 function seedNotes() {
-  /* Only the demo accounts get a stocked inbox. A real person who has just
-     signed up starts with no notifications and an honest empty panel. */
-  if (S.notesSeeded) return;
-  if (!(typeof SESSION !== "undefined" && SESSION && SESSION.demo)) {
-    S.notesSeeded = true;
-    return;
-  }
-  const now = Date.now(),
-    H = 36e5,
-    D = 864e5;
-  const demo = [
-    {
-      to: "student",
-      kind: "system",
-      from: "PathFinder team",
-      title: "Karibu — your plan starts here",
-      body: "Add your grades, then take the 6-question career check. Everything you enter stays on this device.",
-      link: "quiz",
-      ts: now - 2 * H
-    },
-    {
-      to: "student",
-      kind: "message",
-      from: "Tutor · Brian Otieno",
-      title: "Two evening slots opened for Physics",
-      body: "Tue and Thu, 7–9 PM, online. Requests go through the app — contact details stay hidden.",
-      link: "tutors",
-      ts: now - 5 * H
-    },
-    {
-      to: "student",
-      kind: "funding",
-      from: "HELB",
-      title: "Loan applications usually open in January",
-      body: "We track the official portal and link you straight to it. No agents, no fees.",
-      link: "funding",
-      ts: now - 26 * H
-    },
-    {
-      to: "tutor",
-      kind: "system",
-      from: "PathFinder review",
-      title: "Verification is part-way done",
-      body: "Your TSC and ID records are in. Conduct and safeguarding checks decide whether badges show to learners.",
-      link: "tutor-profile",
-      ts: now - 3 * H
-    },
-    {
-      to: "tutor",
-      kind: "safety",
-      from: "Safeguarding",
-      title: "Messages are filtered before sending",
-      body: "Phone numbers, social handles and abusive language are blocked automatically and logged. That protects you too.",
-      link: "tutor-students",
-      ts: now - 9 * H
-    },
-    {
-      to: "tutor",
-      kind: "message",
-      from: "Administrator · Terry",
-      title: "Keep your availability current",
-      body: "Learners can only request the slots you have opened. Update them from Availability.",
-      link: "tutor-schedule",
-      ts: now - 2 * D
-    },
-    {
-      to: "admin",
-      kind: "system",
-      from: "Console",
-      title: "How the counts work",
-      body: "Every number on the console is read from this browser's state. Seeded rows carry a DEMO label — nothing is dressed up as real.",
-      link: "admin-data",
-      ts: now - 4 * H
-    },
-    {
-      to: "admin",
-      kind: "safety",
-      from: "Safety queue",
-      title: "Reports arrive here first",
-      body: "A learner report names the tutor and the reason. You can suspend immediately; the learner sees the outcome, not your identity.",
-      link: "admin-safety",
-      ts: now - 20 * H
-    }
-  ];
-  S.notes = (S.notes || []).concat(demo.map((n, i) => Object.assign({ id: "seed" + i, read: false, demo: true }, n)));
+  /* Nothing is seeded. The bell counts what really happened on this account:
+     a session requested, a message that arrived, a payment that settled. A new
+     account starts with an empty panel and an honest "nothing yet" in it. */
   S.notesSeeded = true;
-  save();
 }
 
 /* ============================================================

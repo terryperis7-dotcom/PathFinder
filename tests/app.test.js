@@ -87,7 +87,7 @@ for (const f of files) {
 /* expose the lexical declarations we want to assert on */
 vm.runInContext(
   `globalThis.T = {
-  GRADES, SUBJECTS, COUNTIES, PF_PATHS, PF_QUESTIONS, PF_CLUSTERS, PF_INST, PF_FUNDS, PF_SCH, PF_TUTORS,
+  GRADES, SUBJECTS, COUNTIES, PF_PATHS, PF_QUESTIONS, PF_CLUSTERS, PF_INST, PF_FUNDS, PF_SCH, PF_TUTORS, allTutors,
   LETTER_APP, gradePts, ptsToGrade, initials, esc, genAvatar, computeCluster, slotCluster,
   scorePaths, safetyCheck, S, save, checksOf, pfTutorSlots, pfSlotOrder, pfBandStart, SCHED_BANDS,
   PF_STAGES, STAGE_ALIASES, CBC_LEVELS, KJSEA_BANDS, CBE_PATHWAYS, CBE_CORE,
@@ -668,22 +668,16 @@ group("a tutor's slots read in week order");
 }
 
 group("tutors");
-eq("8 pilot tutors", T.PF_TUTORS.length, 8);
+/* Ask 7: the directory is the database's, read at run time. There is no shipped
+   sample list, so a fresh device lists nobody and says so. */
+eq("no tutors are shipped in the code", T.PF_TUTORS.length, 0);
 ok(
-  "rates stay inside the pilot band 350–600",
-  T.PF_TUTORS.every((t) => t.rate >= 350 && t.rate <= 600)
+  "the empty directory is an empty array, not undefined",
+  Array.isArray(T.PF_TUTORS)
 );
 ok(
-  "every tutor declares checks",
-  T.PF_TUTORS.every((t) => t.checks && typeof t.checks.tsc === "boolean")
-);
-ok(
-  "every tutor has at least one subject and slot",
-  T.PF_TUTORS.every((t) => t.subjects.length && t.slots.length)
-);
-ok(
-  "no tutor claims a badge without a check",
-  T.PF_TUTORS.every((t) => T.checksOf(t).length === 4)
+  "a device with no directory read has no tutor records",
+  T.allTutors().length === 0
 );
 
 group("state defaults");

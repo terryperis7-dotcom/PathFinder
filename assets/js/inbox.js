@@ -29,7 +29,7 @@ function myTutorId() {
   return (typeof SESSION !== "undefined" && SESSION && SESSION.tutorId) || "";
 }
 /* My bookings: a learner sees the ones they made, a tutor sees the ones sent to
-   them. Guest learners see local `mine` rows, which is what the demo writes. */
+   them. A device with no server sees only local `mine` rows. */
 function myBookings() {
   const all = Array.isArray(S.bookings) ? S.bookings : [];
   if (meRole() === "tutor") {
@@ -73,11 +73,10 @@ function myThreads() {
   const byPerson = new Map();
   const rows = [];
 
-  /* The tutor record has to come from the *directory*, not the sample list.
-     `PF_TUTORS` holds the demonstration tutors only; a real session carries the
-     id of a real tutor row, so looking them up there found nothing and every
-     live booking was dropped on the floor — which is why a tutor with sessions
-     was told "No conversations yet", and why there was nothing to send into. */
+  /* The tutor record has to come from the *directory*. A real session carries
+     the id of a real tutor row, so looking it up in a shipped list found
+     nothing and every live booking was dropped on the floor — which is why a
+     tutor with sessions was told "No conversations yet". */
   const tutorFor = (b) => {
     const found =
       (typeof findTutor === "function" ? findTutor(b.tutorId) : null) ||
@@ -137,6 +136,66 @@ function myThreads() {
       msgs,
       unread: msgs.filter(isUnreadFromOther).length,
       ts: msgs.length ? msgs[msgs.length - 1].ts : (current && current.ts) || 0
+    });
+  });
+
+  /* ---------- conversations with no session yet ----------
+     One row per direct thread the database handed back for this account (the
+     direct_inbox view already filters to the caller's own threads). A person
+     who also has a session keeps the session row — the one conversation they
+     already had — and the direct messages are folded into it so the same
+     person never appears twice in the list. */
+  (S.dthreads || []).forEach((d) => {
+    const tid = Number(d.threadId) || d.threadId;
+    const name = role === "tutor" ? d.learnerName || "Learner" : d.tutorName || "Tutor";
+    const key = role === "tutor" ? "n-" + personKeyOf(name) : "t-" + d.tutorId;
+    const existing = byPerson.get(key);
+    const dmsgs = ((S.dmsgs && S.dmsgs[tid]) || []).slice();
+    if (existing) {
+      /* Same person, and they now have a session as well. The conversation
+         they started before the session must not disappear when the session is
+         agreed: its messages are folded into the person's one thread. A booking
+         thread stores absolute sides ("me" = the learner, "tutor" = the tutor),
+         while a direct row's "me" is whoever is reading — so the tutor's view
+         turns them round. */
+      const row = rows.find((r) => r.kind === "person" && r.key === key);
+      if (!row) return;
+      dmsgs.forEach((m) => {
+        const abs = role === "tutor" ? (m.from === "me" ? "tutor" : "me") : m.from === "me" ? "me" : "tutor";
+        if (row.msgs.some((x) => x.direct && x.sid && m.sid && String(x.sid) === String(m.sid))) return;
+        row.msgs.push(Object.assign({ direct: true, threadId: tid, from: abs }, m));
+        row.ts = Math.max(row.ts || 0, m.ts || 0);
+      });
+      row.msgs.sort((a, b) => (a.ts || 0) - (b.ts || 0));
+      return;
+    }
+    const asMsgs = dmsgs.map((m) => Object.assign({ direct: true, threadId: tid }, m));
+    rows.push({
+      id: "d" + tid,
+      kind: "direct",
+      threadId: tid,
+      key: "d-" + tid,
+      name,
+      tutorId: d.tutorId,
+      tutor: {
+        id: d.tutorId,
+        name: d.tutorName || "Tutor",
+        subjects: [],
+        avatarUrl: d.tutorAvatar || ""
+      },
+      learnerAvatar: d.learnerAvatar || "",
+      bookings: [],
+      current: null,
+      bookingId: "",
+      subject: "Conversation",
+      meta: "No session yet",
+      phase: "",
+      status: "",
+      msgs: asMsgs,
+      /* a direct row's messages come from this account ("me") or the other
+         person ("tutor"), whichever role is reading — an unread one is theirs */
+      unread: asMsgs.filter((m) => !m.read && m.from !== "me").length,
+      ts: d.lastAt ? Date.parse(d.lastAt) || 0 : 0
     });
   });
 
@@ -466,6 +525,32 @@ async function msPreloadLive() {
         });
     }
     if (typeof pfLiveRefresh === "function") await pfLiveRefresh();
+    /* conversations with no session yet: one list call, then the messages of
+       each thread that has any. A thread with no messages still needs its
+       inbox row, so the list is read first and the messages after it. */
+    if (typeof directInboxLoad === "function") {
+      const list = await directInboxLoad().catch(() => []);
+      if (list.length) {
+        for (const d of list.slice(0, 12)) {
+          if (!d.threadId) continue;
+          if (S.dmsgs && S.dmsgs[d.threadId] && S.dmsgs[d.threadId].length) continue;
+          const rows = await directThreadMessagesLoad(d.threadId).catch(() => []);
+          if (!rows.length) continue;
+          S.dmsgs = S.dmsgs || {};
+          S.dmsgs[d.threadId] = rows.map((r) => ({
+            sid: r.id,
+            from: (!!r.from_learner) === (meRole() !== "tutor") ? "me" : "tutor",
+            text: r.body,
+            ts: Date.parse(r.created_at) || Date.now(),
+            read: true,
+            avatar: r.sender_avatar || "",
+            doc: typeof pfDocFromRow === "function" ? pfDocFromRow(r) || undefined : undefined
+          }));
+        }
+        save();
+        msRefreshRows();
+      }
+    }
     if (typeof sessionMessagesLoad === "function") {
       const threads = myThreads().filter((t) => t.kind === "person" && t.current);
       let any = false;
@@ -519,9 +604,22 @@ function renderInbox() {
   }
   box.innerHTML = inboxHTML();
   wireInbox(box);
+  msWireSearch(box);
   msDeepLink();
   msPreloadLive();
   reveal();
+}
+/* the search box is part of the markup, so it is a new element every render:
+   its listener goes on each time, not once with the delegated ones */
+function msWireSearch(box) {
+  const search = $("#msSearch", box);
+  if (!search) return;
+  search.addEventListener("input", () => {
+    const q = search.value.trim().toLowerCase();
+    $$(".ms-row", box).forEach((r) => {
+      r.hidden = !!q && !r.textContent.toLowerCase().includes(q);
+    });
+  });
 }
 /* one delegated handler, so repainting rows never leaves a dead button */
 function wireInbox(box) {
@@ -545,14 +643,6 @@ function wireInbox(box) {
     e.preventDefault();
     msOpen(row.dataset.threadOpen);
   });
-  const search = $("#msSearch", box);
-  if (search)
-    search.addEventListener("input", () => {
-      const q = search.value.trim().toLowerCase();
-      $$(".ms-row", box).forEach((r) => {
-        r.hidden = !!q && !r.textContent.toLowerCase().includes(q);
-      });
-    });
 }
 function msReport(id) {
   const th = myThreads().find((x) => String(x.id) === String(id));
@@ -596,6 +686,20 @@ function msOpen(id) {
 function openMyThread(th) {
   if (!th) return;
   const host = $("#msConvo") ? "#msConvo" : undefined; /* undefined → the page itself */
+  if (th.kind === "direct") {
+    th.msgs.forEach((m) => {
+      if (m.from !== "me") m.read = true;
+    });
+    save();
+    if (typeof openDirectThread === "function") {
+      openDirectThread(
+        Object.assign({}, th.tutor || { id: th.tutorId, name: th.name }, { threadId: th.threadId, name: th.name, tutorId: th.tutorId }),
+        host,
+        th.threadId
+      );
+    }
+    return;
+  }
   if (th.kind === "person") {
     const side = meRole() === "tutor" ? "tutor" : "learner";
     const b = th.current || th.bookings[th.bookings.length - 1];
@@ -626,7 +730,22 @@ function msDeepLink() {
     const b = q.get("b");
     const t = q.get("t");
     const p = q.get("p");
+    const dt = q.get("dt");
+    const dtutor = q.get("dtutor");
     const rows = myThreads();
+    /* a conversation with no session yet: opened by thread id, or by the tutor
+       when the thread is being created as the page loads */
+    if (!b && !t && !p && (dt || dtutor)) {
+      const drow = dt ? rows.find((x) => x.kind === "direct" && String(x.threadId) === String(dt)) : null;
+      if (drow) return msOpen(drow.id);
+      if (typeof openTutorChat === "function") {
+        const found =
+          (typeof findTutor === "function" ? findTutor(dtutor) : null) ||
+          (PF_TUTORS || []).find((x) => String(x.id) === String(dtutor));
+        if (found) openTutorChat(found, "#msConvo");
+        return;
+      }
+    }
     let th = null;
     if (b) th = rows.find((x) => (x.bookings || []).some((bk) => String(bk.id) === String(b)));
     if (!th && p) th = rows.find((x) => x.key === p || x.id === "p" + p);
@@ -690,11 +809,11 @@ function sessCardHTML(b) {
             (typeof pfPayPaid === "function" ? pfPayPaid(b) : pfIsPaid(b))
             ? `<a class="btn btn-lime btn-sm" href="${call}">${ic("i-video", "sm")} Join the call</a>`
             : role === "student"
-              ? /* only a deployment that *says* it is a simulator offers the
-                   simulator: an unanswered health check is not a demo */
-                `<button class="btn btn-lime btn-sm" type="button" ${
-                  typeof pfPayMode === "function" && pfPayMode() === "demo" ? "data-pay-demo" : "data-pay-start"
-                }="${b.id}">${ic("i-coins", "sm")} Pay KES ${esc(typeof pfSessFee === "function" ? pfSessFee(b) : t.rate)}</button>`
+              ? /* one pay button, and it sends a real prompt: with payments
+                   off there is nothing honest to offer here */
+                (typeof pfPayMode !== "function" || pfPayMode() === "live" || pfPayMode() === "asking"
+                  ? `<button class="btn btn-lime btn-sm" type="button" data-pay-start="${b.id}">${ic("i-coins", "sm")} Pay KES ${esc(typeof pfSessFee === "function" ? pfSessFee(b) : t.rate)}</button>`
+                  : `<span class="tiny muted">Payments are not switched on yet</span>`)
               : ""
           : "";
 

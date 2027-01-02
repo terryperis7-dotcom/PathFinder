@@ -1,9 +1,9 @@
 /* Admin console: one shell, seven tabs, seven real URLs.
 
    Every number on this screen is computed from data that is actually in the app
-   or from accounts on this device — nothing is pre-filled. Anything seeded for
-   demonstration is labelled DEMO, and a check is never shown as passed until
-   something real recorded it.
+   or from accounts on this device — nothing is pre-filled and nothing is seeded
+   for demonstration. A check is never shown as passed until something real
+   recorded it.
    Load order: shell.js → auth.js → this file. Tab state lives in S.adTab. */
 /* ---------- Admin ---------- */
 const AD_TABS = [
@@ -44,24 +44,24 @@ const AD_SECTION = {
 
 /* ---------- derived state ---------- */
 const adTab = () => (AD_TABS.some((t) => t.k === S.adTab) ? S.adTab : "dash");
-/* Ask 5: a DEMO row is a sample this browser made. On a live console it is a
-   fake booking in a real queue, so it is dropped from every list here — the
-   rows still sit in local storage, they just cannot be mistaken for real work. */
-const adDemoDrop = (rows) => (adIsLive() ? rows.filter((r) => !(r && r.demo)) : rows);
+/* Ask 7: nothing seeds demonstration rows any more, but a device that ran an
+   older build can still hold one. They are dropped from every list here, on
+   every console — a fake booking must never be mistaken for real work. */
+const adDemoDrop = (rows) => rows.filter((r) => !(r && r.demo));
 const adBookings = () => adDemoDrop(Array.isArray(S.bookings) ? S.bookings : []);
 const adReports = () => adDemoDrop(Array.isArray(S.reports) ? S.reports : []);
 const adPending = () => adBookings().filter((b) => pfIs(b, "Requested"));
 const adOpenReports = () => adReports().filter((r) => r.status === "open");
 const adResolved = () => adReports().filter((r) => r.status !== "open");
 const adSuspendedIds = () => Object.keys(S.suspended || {}).filter((k) => S.suspended[k]);
-const adSuspended = () => PF_TUTORS.filter((t) => (S.suspended || {})[t.id]);
+const adSuspended = () => allTutors().filter((t) => (S.suspended || {})[t.id]);
 /* the tutors a reviewer has not finished with — from the database when the
-   console is live, from the samples when it is not */
+   console is live, from the directory this device has read when it is not */
 const adLiveTutorRows = () => (PF_LIVE_ACCOUNTS || []).filter((a) => a.tutorRow).map((a) => a.tutorRow);
 const adUnverified = () => {
   const live = adLiveTutorRows();
   if (live.length) return live.filter((t) => !(t.check_tsc && t.check_id && t.check_conduct && t.check_safe));
-  return PF_TUTORS.filter((t) => checksOf(t).filter(Boolean).length < 4);
+  return allTutors().filter((t) => checksOf(t).filter(Boolean).length < 4);
 };
 const adHref = (pageKey) => PF_ROOT + (URLS[pageKey] || "admin/dashboard.html");
 const adTabCount = (k) => {
@@ -75,9 +75,8 @@ const adTabCount = (k) => {
   return 0;
 };
 const adHot = (k) => k === "requests" || k === "safety";
-/* Ask 5: is this console connected to the database right now? One place, so
-   every "demo" phrase and every sample-derived row below can be dropped the
-   moment it is, instead of a live console describing itself as a demo. */
+/* Is this console connected to the database right now? One place, so every
+   phrase about what the console is showing follows the same answer. */
 const adIsLive = () => {
   try {
     return typeof sb !== "undefined" && typeof sb.live === "function" && sb.live();
@@ -89,14 +88,13 @@ const adContact = (b) => {
   const acct = ACCOUNTS.find((a) => a.name === b.learner && a.email);
   if (acct) return acct.email;
   if (SESSION && SESSION.email && SESSION.name === b.learner) return SESSION.email;
-  /* on a live console the demo phrase would be a lie: a real request simply
-     has no address recorded against it here */
-  return adIsLive() ? "No email on file" : "Not captured in this demo";
+  /* a request with no account behind it simply has no address recorded here */
+  return "No email on file";
 };
 const adMask = (v) => {
   const s = String(v || "");
   if (!s.includes("@")) {
-    // a phrase ("not captured in this demo") carries no personal data — mask real numbers only
+    // a phrase ("No email on file") carries no personal data — mask real numbers only
     return /\d/.test(s) && s.length > 4 ? s.slice(0, 2) + "•".repeat(Math.max(3, s.length - 4)) + s.slice(-2) : s;
   }
   const [u, d] = s.split("@");
@@ -229,10 +227,10 @@ function adHead() {
   const mode = live
     ? "Supabase connected"
     : sb.enabled()
-      ? "Supabase configured · demo data"
-      : "Local demo · nothing leaves this device";
+      ? "Supabase configured · not signed in to it"
+      : "Not connected · nothing leaves this device";
   return `<div class="ac-head"><span class="ac-mark" aria-hidden="true">${ic("i-shield")}</span>
-    <div class="ac-eyebrow">Admin console · ${live ? "live data" : "local demo"}</div>
+    <div class="ac-eyebrow">Admin console · ${live ? "live data" : "not connected"}</div>
     <h1>Run the platform honestly.</h1>
     <p>Accounts, learning requests, learner safety, reference data and deployment in one console. Separate from learner marks and tutor sessions — no student grade is readable from here.</p>
     <div class="ac-meta">
@@ -296,7 +294,7 @@ function adExport(rows, name) {
   return pfExportPDF({
     title: meta[0],
     subtitle: meta[1],
-    chips: [body.length + (body.length === 1 ? " row" : " rows"), /demo/i.test(key) ? "DEMO" : "this device"],
+    chips: [body.length + (body.length === 1 ? " row" : " rows"), "this device"],
     sections: [{ type: "table", head, rows: body, align, empty: "Nothing in this range." }],
     note: "Exported from the PathFinder admin console. Rows come from this device's records; nothing here is a claim about the server unless the console says Supabase is connected."
   });
@@ -341,7 +339,7 @@ function adActivity() {
         icon: "i-user",
         tone: "sky",
         title: a.name,
-        text: a.role + (a.demo ? " · DEMO" : " · real account")
+        text: a.role + " · real account"
       })
     );
   return events
@@ -385,7 +383,7 @@ function adTodayBar() {
     <div class="ac-today-l"><span class="eyebrow">${esc(when)}</span>
       <b>Signed in as ${esc((SESSION && SESSION.name) || "an admin")}</b></div>
     <div class="ac-today-r">
-      <span class="chip ${live ? "green" : "amber"}">${live ? "Supabase connected" : "Local demo"}</span>
+      <span class="chip ${live ? "green" : "amber"}">${live ? "Supabase connected" : "Not connected"}</span>
       <span class="chip">${ic("i-shield", "sm")} Admin only</span>
       <a class="btn btn-dark btn-sm" href="${adHref("admin-payments")}">${ic("i-coins", "sm")} Payouts &amp; refunds</a>
     </div>
@@ -401,7 +399,7 @@ function adDash() {
   const disputes = typeof adDisputeRows === "function" ? adDisputeRows() : [];
   const refundDue = typeof adRefundRows === "function" ? adRefundRows() : [];
   const refundSent = typeof adRefundSentRows === "function" ? adRefundSentRows() : [];
-  const docs = PF_TUTORS.reduce((n, t) => n + (typeof docsAwaiting === "function" ? docsAwaiting(t.id) : 0), 0);
+  const docs = allTutors().reduce((n, t) => n + (typeof docsAwaiting === "function" ? docsAwaiting(t.id) : 0), 0);
 
   /* Exact reconciled cashflow: money in from M-Pesa, money owed back to learners,
      money owed out to tutors, and net commission + fees kept by PathFinder. */
@@ -439,6 +437,11 @@ function adDash() {
   const tutorOwedTotal = tutorRows.reduce((s, r) => s + r.send, 0);
   const refundDueTotal = refundDue.reduce((s, r) => s + r.send, 0);
   const disputeHoldTotal = disputes.reduce((s, d) => s + d.paid, 0);
+  /* "whom to refund" is two different people: the approved refund waiting for
+     M-Pesa, and the dispute an admin still has to decide inside 72 hours. The
+     counts on the tiles are that split, so the work is one look away. */
+  const refundWait = refundDue.length + disputes.length;
+  const payWait = tutorRows.length;
   const cutPc = pfCommissionPct();
   const refundFeePc = typeof pfRefundFeePct === "function" ? pfRefundFeePct() : 15;
   const keptFees = refundDue.reduce((s, r) => s + r.fee, 0) + refundSent.reduce((s, r) => s + r.fee, 0);
@@ -548,6 +551,8 @@ function adDash() {
     ${adKpi(requestsTotal, "Learner requests", pend ? pend + " awaiting a decision" : "Queue clear", pend ? "warn" : "good")}
     ${adKpi(open, "Open reports", open ? "Safety queue" : "Nothing to review", open ? "warn" : "good")}
     ${adKpi(susp, "Blocks", susp ? "Tutors hidden from learners" : "No tutor blocked", susp ? "warn" : "good")}
+    ${adKpi(tutorRows.length, "Tutors to pay", tutorRows.length ? tutorOwedTotal ? adPayMoney(tutorOwedTotal) + " owed across " + tutorRows.length + " tutor" + (tutorRows.length === 1 ? "" : "s") : "Net share after commission" : "Nothing to pay out", tutorRows.length ? "pay" : "good")}
+    ${adKpi(refundWait, "Learners to refund", refundWait ? adPayMoney(refundDueTotal) + " ready to send" + (disputes.length ? " · " + disputes.length + " in dispute" : "") : "No refund due", refundWait ? "refund" : "good")}
   </div>
 
   <section class="ac-panel ov-ledger-card" aria-label="Payouts and refunds">
@@ -569,21 +574,23 @@ function adDash() {
         <b>${adPayMoney(collected)}</b>
         <small>${settledPays.length ? settledPays.length + " settled payment" + (settledPays.length === 1 ? "" : "s") : "From settled sessions"}</small>
       </div>
-      <div class="ov-cash-tile ${refundDueTotal + disputeHoldTotal > 0 ? "is-refund" : ""}">
+      <div class="ov-cash-tile ${refundWait ? "is-refund" : ""}">
         <span>Refunds to learners</span>
         <b>${adPayMoney(refundDueTotal)}</b>
+        <em class="ov-cash-count">${refundWait ? refundWait + " learner" + (refundWait === 1 ? "" : "s") + " to refund" : "0 to refund"}</em>
         <small>${
           refundDue.length || disputes.length
             ? refundDue.length + " ready to send" + (disputes.length ? " · " + disputes.length + " dispute" + (disputes.length === 1 ? "" : "s") + " (" + adPayMoney(disputeHoldTotal) + " held)" : "")
-            : "0 learners waiting on a refund"
+            : "Nobody is waiting on a refund"
         }</small>
       </div>
       <div class="ov-cash-tile ${tutorOwedTotal > 0 ? "is-pay" : ""}">
         <span>Owed to tutors</span>
         <b>${adPayMoney(tutorOwedTotal)}</b>
+        <em class="ov-cash-count">${payWait ? payWait + " tutor" + (payWait === 1 ? "" : "s") + " to pay" : "0 to pay"}</em>
         <small>${
           tutorRows.length
-            ? tutorRows.length + " tutor" + (tutorRows.length === 1 ? "" : "s") + " · run " + adPayDay(adPayRun(Date.now()))
+            ? "next run " + adPayDay(adPayRun(Date.now()))
             : "All settled lessons paid out"
         }</small>
       </div>
@@ -601,8 +608,8 @@ function adDash() {
             <h3>${ic("i-refresh", "sm")} Learners to refund</h3>
             <span>Disputes within 72h &amp; cancelled paid sessions</span>
           </div>
-          <span class="chip ${disputes.length + refundDue.length ? "amber" : "green"}">${
-            disputes.length + refundDue.length ? disputes.length + refundDue.length + " pending" : "0 due"
+          <span class="chip ${refundWait ? "amber" : "green"}">${
+            refundWait ? refundWait + " learner" + (refundWait === 1 ? "" : "s") : "0 due"
           }</span>
         </div>
         ${
@@ -619,7 +626,7 @@ function adDash() {
             <span>Net payout after ${cutPc}% commission (excludes refunds)</span>
           </div>
           <span class="chip ${tutorRows.length ? "green" : ""}">${
-            tutorRows.length ? tutorRows.length + " to pay" : "0 due"
+            tutorRows.length ? tutorRows.length + " tutor" + (tutorRows.length === 1 ? "" : "s") + " · " + adPayMoney(tutorOwedTotal) : "0 due"
           }</span>
         </div>
         ${
@@ -646,8 +653,6 @@ function adDash() {
         <div class="ac-li"><span class="ac-dot amber">${ic("i-shield")}</span><div class="ac-mid"><b>Live verification</b><span>manual 4-check review · ${thin} pending checks</span></div><a class="btn btn-ghost btn-sm" href="${adHref("admin-users")}">Inspect</a></div>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
-        ${adSeedBtn("seed-request", "Seed request")}
-        ${adSeedBtn("seed-report", "Seed report", "i-flag")}
         <a class="btn btn-ghost btn-sm" href="${adHref("admin-deployment")}">${ic("i-server", "sm")} Deployment status</a>
       </div>
     </div>
@@ -702,7 +707,7 @@ function adDash() {
 
 /* ---------- requests ---------- */
 function adRequestCard(b) {
-  const tutor = (typeof findTutor === "function" ? findTutor(b.tutorId) : null) || PF_TUTORS.find((t) => t.id === b.tutorId);
+  const tutor = (typeof findTutor === "function" ? findTutor(b.tutorId) : null) || allTutors().find((t) => t.id === b.tutorId);
   const shown = S.adReveal && S.adReveal[b.id];
   const contact = adContact(b);
   const phase = pfPhase(b);
@@ -712,7 +717,7 @@ function adRequestCard(b) {
   return `<article class="ac-req">
     <div class="ac-req-top">
       ${tutor ? tutorAvatar(tutor, 40) : `<span class="avatar" style="width:40px;height:40px;flex-basis:40px">${esc(initials(b.learner || "L"))}</span>`}
-      <div class="ac-mid"><b>${esc(b.learner || "Learner")}${b.demo ? ' <span class="chip demo" style="font-size:9px">DEMO</span>' : ""}</b>
+      <div class="ac-mid"><b>${esc(b.learner || "Learner")}</b>
         <span class="tiny muted">${esc(b.subject || "Session")} · with ${esc(tutor ? tutor.name : "unassigned tutor")} · ${esc(b.mode || "Online")}</span></div>
       <span class="status-pill ${tone}">${esc(label)}</span>
     </div>
@@ -758,20 +763,10 @@ function adRequests() {
   ${adFilterBar("requests")}
   ${sorted.length ? sorted.map(adRequestCard).join("") : adEmpty(adQ() || f !== "all" ? "Nothing matches that filter" : "No learning requests yet", adQ() || f !== "all" ? "Clear the search or pick another status to see the rest of the queue." : "When a learner requests a session it lands here first.")}
   <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px">
-    ${adSeedBtn("seed-request", "Add DEMO request")}
     <button class="btn btn-ghost btn-sm" data-adact="export-requests">${ic("i-download", "sm")} Export PDF</button>
   </div>`;
 }
 
-/* ---------- sample rows are a local-build tool ----------
-   "Add DEMO request" writes a fake booking into this browser. On a real
-   deployment that is a fake row in a real queue, and an admin who clicks it has
-   polluted their own console. So the buttons only exist where the samples do. */
-const adCanSeed = () => !(typeof pfLiveDeploy === "function" && pfLiveDeploy());
-const adSeedBtn = (verb, label, icon) =>
-  adCanSeed()
-    ? `<button class="btn btn-ghost btn-sm" data-adact="${verb}">${ic(icon || "i-spark", "sm")} ${label}</button>`
-    : "";
 
 /* ---------- users ---------- */
 function adminsLeft() {
@@ -791,9 +786,9 @@ function adUsers() {
       .map((a) => {
         const self = SESSION && SESSION.id === a.id;
         /* live: the tutor row came from tutor_profiles with the account, so the
-           check count is the database's. Local demo: the sample by id or name. */
+           check count is the database's. Otherwise: the directory's record. */
         const tp = a.tutorRow || null;
-        const tutor = a.live ? null : PF_TUTORS.find((t) => t.id === a.tutorId) || PF_TUTORS.find((t) => t.name === a.name);
+        const tutor = a.live ? null : allTutors().find((t) => t.id === a.tutorId) || allTutors().find((t) => t.name === a.name);
         const liveChecks = tp ? [tp.check_tsc, tp.check_id, tp.check_conduct, tp.check_safe].filter(Boolean).length : 0;
         const checks = tp ? liveChecks : tutor ? checksOf(tutor).filter(Boolean).length : 0;
         const tutorRef = tp ? tp.id : tutor ? tutor.id : null;
@@ -816,7 +811,7 @@ function adUsers() {
       </div></td>
       <td><span class="chip role-chip role-${esc(a.role)}" title="An admin can change this. Every change is logged with who made it.">${ic(a.role === "tutor" ? "i-shield" : a.role === "admin" ? "i-lock" : "i-users", "sm")} ${esc(a.role)}</span></td>
       <td class="small">${esc(a.county || "—")}</td>
-      <td>${a.demo ? '<span class="chip demo">DEMO</span>' : a.suspended ? `<span class="chip red" title="Banned${adSuspensionLine(a.id) ? " " + adSuspensionLine(a.id) : ""}">suspended${adSuspensionLine(a.id) ? " · " + adSuspensionLine(a.id) : ""}</span>` : `<span class="chip green">${a.live ? "live" : "real"}</span>`}</td>
+      <td>${a.suspended ? `<span class="chip red" title="Banned${adSuspensionLine(a.id) ? " " + adSuspensionLine(a.id) : ""}">suspended${adSuspensionLine(a.id) ? " · " + adSuspensionLine(a.id) : ""}</span>` : `<span class="chip green">${a.live ? "live" : "real"}</span>`}</td>
       <td>${tp || tutor ? `<span class="chip ${checks === 4 ? "green" : "amber"}" style="font-size:10.5px">${checks}/4 checks</span>` : a.role === "tutor" && a.live ? '<span class="chip amber" style="font-size:10.5px" title="This account has the tutor role but no tutor record yet. Use Make tutor to create one.">no record</span>' : '<span class="chip" style="font-size:10.5px">—</span>'}</td>
       <td><div class="ac-acts">${
         self ? "" : `<button class="btn btn-ghost btn-sm" data-adact="reach:${esc(a.id)}" title="WhatsApp, email or an in-app thread">${ic("i-send", "sm")} Message</button>`
@@ -888,7 +883,7 @@ function adUsers() {
           const c = checksOf(t).filter(Boolean).length;
           const dn = Object.keys((S.verifyDocs || {})[t.id] || {}).length;
           const st = verifyStatus(t);
-          return `<div class="ac-li"><span class="ac-dot ${st.tone === "green" ? "green" : "amber"}">${ic("i-shield")}</span><div class="ac-mid"><b>${esc(t.name)}${t.fromSubmission ? ' <span class="chip demo" style="font-size:9.5px">SIGNED UP HERE</span>' : ""}${dn ? ` <span class="chip ${dn >= 4 ? "lime" : "lav"}" style="font-size:9.5px">${dn} doc${dn > 1 ? "s" : ""}</span>` : ""}${st.word ? ` <span class="chip ${st.tone}" style="font-size:9.5px">${st.word}</span>` : ""}</b><span>${c}/4 checks · ${c === 4 ? "badge live for learners" : "learners see pending"}${st.at ? " · review closed " + esc(adWhen(st.at)) : ""}
+          return `<div class="ac-li"><span class="ac-dot ${st.tone === "green" ? "green" : "amber"}">${ic("i-shield")}</span><div class="ac-mid"><b>${esc(t.name)}${t.fromSubmission ? ' <span class="chip" style="font-size:9.5px">SIGNED UP HERE</span>' : ""}${dn ? ` <span class="chip ${dn >= 4 ? "lime" : "lav"}" style="font-size:9.5px">${dn} doc${dn > 1 ? "s" : ""}</span>` : ""}${st.word ? ` <span class="chip ${st.tone}" style="font-size:9.5px">${st.word}</span>` : ""}</b><span>${c}/4 checks · ${c === 4 ? "badge live for learners" : "learners see pending"}${st.at ? " · review closed " + esc(adWhen(st.at)) : ""}
           ${docsAwaiting(t.id) ? " · " + docsAwaiting(t.id) + " document" + (docsAwaiting(t.id) > 1 ? "s" : "") + " awaiting your review" : ""}</span></div><button class="btn btn-ghost btn-sm" data-adact="verify:${esc(t.id)}">Open</button></div>`;
         })
         .join("")}</div>
@@ -897,7 +892,7 @@ function adUsers() {
       <div class="ac-list">
         <div class="ac-li"><span class="ac-dot green">${ic("i-check")}</span><div class="ac-mid"><b>Sign-up can only create a learner</b><span>Tutor is a reviewed pilot role; admin is assigned in the database.</span></div></div>
         <div class="ac-li"><span class="ac-dot green">${ic("i-check")}</span><div class="ac-mid"><b>Admin access is granted by an admin</b><span>Never yourself, never the last one, and always logged.</span></div></div>
-        <div class="ac-li"><span class="ac-dot amber">${ic("i-info")}</span><div class="ac-mid"><b>Banning is one tap and logged</b><span>A ban closes sign-in and sending; a second tap lifts it. Removing a demo account still arms for 2.5 seconds.</span></div></div>
+        <div class="ac-li"><span class="ac-dot amber">${ic("i-info")}</span><div class="ac-mid"><b>Delete is one button and logged</b><span>A delete is asked for twice — it cannot be undone — and the reason is kept in the trail.</span></div></div>
         <div class="ac-li"><span class="ac-dot sky">${ic("i-db")}</span><div class="ac-mid"><b>Supabase mode</b><span>Roles live in <code>profiles.role</code> behind RLS and <code>is_admin()</code>.</span></div></div>
       </div>
     </div>
@@ -951,7 +946,7 @@ const targetOf = (r) =>
   adReportKind(r) === "learner" ? r.learner || r.targetName || "Learner" : r.tutor || r.targetName || "Tutor";
 function adReportCard(r) {
   const kind = adReportKind(r);
-  const tutor = (typeof findTutor === "function" ? findTutor(r.tutorId) : null) || PF_TUTORS.find((t) => t.id === r.tutorId);
+  const tutor = (typeof findTutor === "function" ? findTutor(r.tutorId) : null) || allTutors().find((t) => t.id === r.tutorId);
   const urgent = /phone|handle|instagram|whatsapp|money|deposit|photo|meet/i.test(
     (r.reason || "") + " " + (r.details || "")
   );
@@ -961,7 +956,6 @@ function adReportCard(r) {
       <div class="ac-mid"><b>${esc(targetOf(r))}</b>
         <span class="chip ${kind === "tutor" ? "rose" : "amber"}" style="font-size:9.5px">${kind === "learner" ? "Learner" : kind === "team" ? "Team" : "Tutor"}</span>
         <span class="tiny muted">${esc(r.reason || "Reported")} · reported by ${esc(r.by || "a learner")}${r.byRole ? " (" + esc(r.byRole) + ")" : ""} · ${esc(adWhen(r.ts || Date.now()))}</span></div>
-      ${r.demo ? '<span class="chip demo" style="font-size:9.5px">DEMO</span>' : ""}
       <span class="chip ${r.status === "open" ? (urgent ? "red" : "amber") : "green"}" style="font-size:10.5px">${r.status === "open" ? (urgent ? "Urgent" : "Review") : esc(r.status)}</span>
     </div>
     ${r.details ? `<p class="ac-quote">“${esc(r.details)}”</p>` : ""}
@@ -1012,7 +1006,7 @@ function adSafety() {
   ${adFilterBar("safety")}
   <div class="ac-grid two">
     <div>
-      ${open.length ? open.map(adReportCard).join("") : adEmpty(adQ() ? "Nothing matches that search" : "No open reports", "The learner directory is clean right now. Reports arrive here with reason, reference and risk flag.", adSeedBtn("seed-report", "Add DEMO report"))}
+      ${open.length ? open.map(adReportCard).join("") : adEmpty(adQ() ? "Nothing matches that search" : "No open reports", "The learner directory is clean right now. Reports arrive here with reason, reference and risk flag.")}
       <h3 style="font-size:15px;margin:16px 0 8px">Resolved (${resolved.length})</h3>
       ${resolved.length ? resolved.map(adReportCard).join("") : `<div class="ac-empty"><b>Nothing resolved yet</b><p>Dismissed and suspended reports are kept for the audit trail.</p></div>`}
     </div>
@@ -1058,9 +1052,8 @@ function adSafety() {
 /* ---------- data audit ---------- */
 function adAudit() {
   const rows = [];
-  /* `demoOnly` marks a check that is about the browser's samples rather than
-     the platform's data. In live mode those rows are dropped rather than shown
-     as a pass — a live console has no pilot-tutor list of eight. */
+  /* `demoOnly` marks a check the console must not report as a pass — a claim
+     about data this build has not read cannot be shown green. */
   const push = (s, t, d, demoOnly) => rows.push({ s, t, d, demoOnly: !!demoOnly });
   const ok = (cond, t, d, adv) =>
     cond ? push("pass", t, d) : push(adv ? "adv" : "fail", t, d);
@@ -1098,8 +1091,9 @@ function adAudit() {
     "KUCCPS-style weighted points."
   );
   ok(PF_PATHS.length === 6, "6 pathways", PF_PATHS.map((p) => p.name.split(" ")[0]).join(" · "));
-  /* Ask 5: the pilot list is the demo's. Live, the same line reports the
-     database's tutor records instead; with none loaded it is left out. */
+  /* the tutor count is the database's: when this console is connected it
+     reports the real records, and when it is not it says so instead of
+     counting something it cannot see. */
   if (adIsLive()) {
     const lv = adLiveTutorRows();
     if (lv.length)
@@ -1110,7 +1104,11 @@ function adAudit() {
           " with incomplete checks (learners see them as pending)."
       );
   } else {
-    ok(PF_TUTORS.length === 8, "8 pilot tutors", adUnverified().length + " with incomplete checks (labelled pending).", false, true);
+    push(
+      "adv",
+      "The tutor directory has not been read from the database",
+      "This console is not connected, so it cannot say how many tutors are listed or how many checks are recorded."
+    );
   }
   ok(
     PF_QUESTIONS.length === 6 && PF_QUESTIONS.every((q) => (q.options || q.o || []).length === 4),
@@ -1179,15 +1177,15 @@ function adHealth() {
   const bill = (rate, minutes) => {
     /* the same arithmetic a lesson is priced with, on a lesson nobody booked */
     const id = "health-check";
-    const had = PF_TUTORS.find((t) => t.id === id);
+    const had = allTutors().find((t) => t.id === id);
     const probe = had || { id, rate };
     probe.rate = rate;
-    if (!had) PF_TUTORS.push(probe);
+    if (!had) allTutors().push(probe);
     const now = Date.now();
     try {
       return pfSessFee({ tutorId: id, status: "Ended", minutes, startedAt: now - minutes * 60000, endedAt: now });
     } finally {
-      if (!had) PF_TUTORS.splice(PF_TUTORS.indexOf(probe), 1);
+      if (!had) allTutors().splice(allTutors().indexOf(probe), 1);
     }
   };
 
@@ -1204,10 +1202,17 @@ function adHealth() {
   add("Datasets", PF_SCH.length + " scholarships all linking to https", PF_SCH.length >= 12 && PF_SCH.every((s) => https(s.url)));
   add("Datasets", "Institution websites all https (where listed)", PF_INST.every((i) => !i.site || https(i.site)));
   add("Datasets", PF_FUNDS.length + " HEF funding bands", PF_FUNDS.length === 5);
-  if (adIsLive()) {
-    const live = adLiveTutorRows();
-    add("Datasets", live.length + " tutor record" + (live.length === 1 ? "" : "s") + " in the database", Array.isArray(live));
-  } else add("Datasets", PF_TUTORS.length + " pilot tutor profiles present", PF_TUTORS.length === 8);
+  /* Ask 7: there is no sample tutor list to count. Every record the pages can
+     see came from a real directory read (`live: true`); an empty list is the
+     honest state of a device that has not read one yet. */
+  add(
+    "Datasets",
+    allTutors().length
+      ? allTutors().length + " tutor record" + (allTutors().length === 1 ? "" : "s") + " from the directory"
+      : "No tutor record has been read on this device yet",
+    allTutors().every((t) => t && t.live === true),
+    "A record that did not come from the database was in the list."
+  );
   add(
     "Datasets",
     PF_QUESTIONS.length + " quiz questions, each with 4 options",
@@ -1221,7 +1226,7 @@ function adHealth() {
   add("Fees", "1 minute at KES 400/hr is KES " + bill(400, 1), bill(400, 1) === 10);
   add("Fees", "30 minutes at KES 460/hr is KES " + bill(460, 30), bill(460, 30) === 230);
   add("Fees", "Commission and tutor share add up to the fee", pfTutorNet(1000) + 1000 * pfCommission() === 1000);
-  add("Fees", "No demo receipts in the ledger", !(S.payments || []).some((r) => r && (r.mode === "demo" || /^DEMO/i.test(r.receipt || ""))));
+  add("Fees", "No demonstration receipts in the ledger", !(S.payments || []).some((r) => r && (r.mode === "demo" || /^DEMO/i.test(r.receipt || ""))));
   add("Safety", "Chat filter stops 0712 345 678", safetyCheck("call me on 0712 345 678").length > 0);
   add("Safety", "Chat filter stops @handles and social apps", safetyCheck("find me @brian_k").length > 0 && safetyCheck("message me on WhatsApp").length > 0);
   add("Safety", "Chat filter lets a normal question through", safetyCheck("Can we go over question 4 of paper 2 on Saturday?").length === 0);
@@ -1247,38 +1252,98 @@ const AD_SOURCES = [
   ["KMTC", "https://kmtc.ac.ke/", "KMTC campuses and courses"],
   ["KNEC", "https://www.knec.ac.ke/", "KCSE results and examination circulars"]
 ];
+/* What was on the health page the last time it was run: one timestamp for the
+   whole sheet, written when the checks execute so the page can say when "now"
+   was. A reviewer reading a printed audit needs to know the minute it ran. */
+let AD_HEALTH_AT = 0;
+function adHealthRun() {
+  AD_HEALTH_AT = Date.now();
+  return adHealth();
+}
+function adHealthGroups(rows) {
+  const order = [];
+  const by = {};
+  (rows || []).forEach((r) => {
+    const k = r.cat || "Checks";
+    if (!by[k]) {
+      by[k] = [];
+      order.push(k);
+    }
+    by[k].push(r);
+  });
+  /* a failing category first, so the thing that needs attention is at the top */
+  order.sort((a, b) => {
+    const fa = by[a].filter((r) => !r.ok).length;
+    const fb = by[b].filter((r) => !r.ok).length;
+    return fb - fa;
+  });
+  /* a failing row is printed once, in the block above; the groups carry the
+     rows that held. total/bad still report the whole category so the score on
+     the group is honest. */
+  return order.map((k) => ({
+    cat: k,
+    rows: by[k].filter((r) => r.ok),
+    total: by[k].length,
+    bad: by[k].filter((r) => !r.ok).length
+  }));
+}
+function adHealthWhen(ts) {
+  const d = new Date(ts || Date.now());
+  return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+}
 function adData() {
-  const rows = adHealth();
+  const rows = adHealthRun();
   const pass = rows.filter((r) => r.ok).length;
+  const failed = rows.length - pass;
   const live = adIsLive();
+  const groups = adHealthGroups(rows);
   const tick = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>';
   const cross = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>';
+  const check = (r) =>
+    `<div class="px-check${r.ok ? "" : " is-bad"}">${r.ok ? tick : cross}<div><span>[${esc(r.cat)}]</span>${esc(r.text)}${
+      r.ok ? "" : `<small>${esc(r.why)}</small>`
+    }</div></div>`;
+  /* the failures first and alone, then the rest grouped — a page of 25 green
+     ticks with one red buried at position 19 is a page that hides its own news */
+  const badRows = rows.filter((r) => !r.ok);
   return `<div class="px">
     <header class="px-head">
       <div><h1>App health &amp; data sources</h1>
         <p>Role-gated reviewer console · ${
           live
             ? "Every check below reads what this build is serving right now, so you can audit it before a learner does."
-            : "In demo mode anyone can preview it so you can audit every workflow safely."
+            : "This console is not signed in to a database, so the checks below describe the local build only."
         }</p></div>
-      <div class="px-head-acts">${
-        live
-          ? `<a class="px-btn" href="${urlFor("institutions")}">Open the public directory</a>`
-          : `<button class="px-btn" type="button" data-demo="student">Back to student view</button>`
-      }</div>
+      <div class="px-head-acts"><a class="px-btn" href="${urlFor("institutions")}">Open the public directory</a></div>
     </header>
     <section class="px-card px-health" aria-live="polite">
       <div class="px-health-top">
-        <div><h2 class="px-h2"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m8.5 12.2 2.4 2.4 4.6-4.9"/></svg> ${pass} of ${rows.length} automated checks passing</h2>
-          <p>Executed live in JavaScript inside this browser right now — not hard-coded text.</p></div>
+        <div><h2 class="px-h2"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m8.5 12.2 2.4 2.4 4.6-4.9"/></svg> ${
+          failed
+            ? failed + " of " + rows.length + " checks failing"
+            : pass + " of " + rows.length + " automated checks passing"
+        }</h2>
+          <p>Executed live in JavaScript inside this browser at ${esc(adHealthWhen(AD_HEALTH_AT))} — not hard-coded text.${
+            failed ? " The failing checks are listed first, with the reason each one gave." : ""
+          }</p></div>
         <button class="px-btn is-go" type="button" data-adact="rerun-audit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg> Re-run all checks</button>
       </div>
-      <div class="px-checks">${rows
+      ${
+        badRows.length
+          ? `<div class="px-health-bad" role="alert"><b>${badRows.length} check${badRows.length === 1 ? "" : "s"} did not hold</b>
+              <div class="px-checks">${badRows.map(check).join("")}</div></div>`
+          : ""
+      }
+      <div class="px-health-groups">${groups
+        .filter((g) => g.rows.length)
         .map(
-          (r) =>
-            `<div class="px-check${r.ok ? "" : " is-bad"}">${r.ok ? tick : cross}<div><span>[${esc(r.cat)}]</span>${esc(r.text)}${
-              r.ok ? "" : `<small>${esc(r.why)}</small>`
-            }</div></div>`
+          (g) =>
+            `<div class="px-health-group">
+          <div class="px-health-gh"><b>${esc(g.cat)}</b><span class="chip ${g.bad ? "red" : "green"}">${
+            g.total - g.bad
+          }/${g.total}</span></div>
+          <div class="px-checks">${g.rows.map(check).join("")}</div>
+        </div>`
         )
         .join("")}</div>
     </section>
@@ -1498,7 +1563,7 @@ function adDeployRows() {
   chk(
     sb.enabled(),
     "Supabase keys configured",
-    sb.enabled() ? "Hosted auth and cloud sync are live." : "Local demo mode — add url + anon key to go live.",
+    sb.enabled() ? "Hosted auth and cloud sync are live." : "No database configured — add url + anon key to go live.",
     true
   );
   chk(
@@ -1616,7 +1681,7 @@ function adSignals() {
             ? "not read yet"
             : sb.enabled()
               ? "sign in to a hosted admin to read"
-              : "local demo — nothing is sent"
+              : "not connected — nothing is sent"
       }</span>
     </div>
   </div>`;
@@ -1691,7 +1756,7 @@ function adPayRows() {
   const findTutName = (tid, bk) => {
     const t =
       (typeof findTutor === "function" && tid ? findTutor(tid) : null) ||
-      (PF_TUTORS || []).find((x) => String(x.id) === String(tid || bk.tutorId));
+      (allTutors() || []).find((x) => String(x.id) === String(tid || bk.tutorId));
     return (t && t.name) || bk.tutorName || bk.tutor || "";
   };
   const local = (Array.isArray(S.payments) ? S.payments : []).filter(money).map((r) => {
@@ -1810,11 +1875,11 @@ function adPayouts() {
         const byName =
           (typeof PF_LIVE_TUTORS !== "undefined" && Array.isArray(PF_LIVE_TUTORS)
             ? PF_LIVE_TUTORS.find((x) => x && String(x.name || "").toLowerCase() === key)
-            : null) || (PF_TUTORS || []).find((x) => String(x.name || "").toLowerCase() === key);
+            : null) || (allTutors() || []).find((x) => String(x.name || "").toLowerCase() === key);
         const byId =
           !r.tutor && r.tutorId
             ? (typeof findTutor === "function" ? findTutor(r.tutorId) : null) ||
-              (PF_TUTORS || []).find((x) => String(x.id) === String(r.tutorId))
+              (allTutors() || []).find((x) => String(x.id) === String(r.tutorId))
             : null;
         const tutObj = byName || byId || { id: r.tutorId || key, name };
         const acc = (ACCOUNTS || []).find(
@@ -1866,7 +1931,7 @@ function adPayUnpaid() {
   return adBookings()
     .filter((b) => pfPhase(b) === "Ended" && !b.paid)
     .map((b) => {
-      const t = (PF_TUTORS || []).find((x) => x.id === b.tutorId) || {};
+      const t = (allTutors() || []).find((x) => x.id === b.tutorId) || {};
       return {
         id: b.id,
         learner: b.learner || "Learner",
@@ -2268,7 +2333,7 @@ function adPayments() {
 
   /* On a live deployment the week's payout sheet is the first thing on the page:
      it is the actual question ("what do I send this week?") and it is answered by
-     the database. The on-device ledger below it stays as the demo build's view,
+     the database. The on-device ledger below it is what this device has seen,
      and both say which one is which. */
   const sheetLive = sb.live() ? adSheetBlock() : "";
   return (
@@ -2308,7 +2373,7 @@ function adDisputeRows() {
           : { paid, used: 0, earned: 0, tutorNet: 0, unearned: paid, feePct: 15, fee: Math.round(paid * 0.15), net: Math.round(paid * 0.85) };
       const t =
         (typeof findTutor === "function" ? findTutor(b.tutorId) : null) ||
-        (PF_TUTORS || []).find((x) => String(x.id) === String(b.tutorId)) ||
+        (allTutors() || []).find((x) => String(x.id) === String(b.tutorId)) ||
         {};
       const leftHrs = b.refundDueAt ? Math.round((b.refundDueAt - Date.now()) / 3600000) : 72;
       return {
@@ -2411,7 +2476,7 @@ function adRefundRows() {
     const pay = adPaymentForBooking(b);
     const t =
       (typeof findTutor === "function" ? findTutor(b.tutorId) : null) ||
-      (PF_TUTORS || []).find((x) => String(x.id) === String(b.tutorId)) ||
+      (allTutors() || []).find((x) => String(x.id) === String(b.tutorId)) ||
       {};
     const feePct = Number(b.cancel.feePct) || 0;
     const by = b.cancel.by || "learner";
@@ -2449,7 +2514,7 @@ function adRefundSentRows() {
   return list.map((b) => {
     const t =
       (typeof findTutor === "function" ? findTutor(b.tutorId) : null) ||
-      (PF_TUTORS || []).find((x) => String(x.id) === String(b.tutorId)) ||
+      (allTutors() || []).find((x) => String(x.id) === String(b.tutorId)) ||
       {};
     return {
       id: b.id,
@@ -2739,7 +2804,7 @@ function adPaySave(name) {
 function adMoney() {
   const cfg = (typeof PF_PAY !== "undefined" && PF_PAY.cfg) || null;
   const state = !sb.enabled()
-    ? { chip: "amber", label: "local demo", line: "No Supabase, so no prompt can be sent. Nothing is charged." }
+    ? { chip: "amber", label: "not connected", line: "No Supabase, so no prompt can be sent. Nothing is charged." }
     : !cfg
       ? { chip: "amber", label: "asking…", line: "Checking whether this deployment has Daraja secrets." }
       : /* a usable address is not enough on its own: Safaricom refuses the whole
@@ -2856,7 +2921,7 @@ function adDeploy() {
             )
             .join("")}
         </div>
-        <div class="alert-violet" style="margin-top:10px">${ic("i-info", "sm")} This console says "local demo" until keys are present <b>and</b> a request has succeeded. It never claims a connection it has not tested.</div>
+        <div class="alert-violet" style="margin-top:10px">${ic("i-info", "sm")} This console says "not connected" until keys are present <b>and</b> a request has succeeded. It never claims a connection it has not tested.</div>
       </div>
       <div class="ac-panel"><h3>Data Protection Act, 2019</h3><p class="small muted" style="line-height:1.6">PathFinder processes grades, contact details and session notes as a data controller under the DPA 2019. Data is never sold or shared with agents, and is exportable on request. Appoint a DPO and register with the ODPC before production.</p><a class="btn btn-ghost btn-sm" style="margin-top:8px" href="${adHref("admin-dpa")}">Open data protection register</a></div>
     </div>
@@ -2868,7 +2933,7 @@ function adPosture() {
   return [
     {
       s: "pass",
-      t: "Local-only demo storage",
+      t: "Local-only storage",
       d: "Profiles, grades and reports stay in this browser until a hosted backend is configured."
     },
     {
@@ -2919,7 +2984,7 @@ function adDpa() {
   const inventory = [
     ["pf-state-v1", "Grades, targets, assessments, shortlist, bookings, reports, blocked messages", "This browser"],
     ["pf-accounts-v1", "Name, email, role, county, PBKDF2 hash + salt (60k iterations)", "This browser"],
-    ["pf-session-v1", "Signed-in user id, role, demo flag, access token in hosted mode", "This browser"],
+    ["pf-session-v1", "Signed-in user id, role, access token in hosted mode", "This browser"],
     ["Supabase (optional)", "Same rows under RLS: profiles, learner, tutor, safety", "Your project, HTTPS"]
   ];
   return `${adSection("dpa")}
@@ -3028,7 +3093,7 @@ function adSessions() {
               const tone = pfPhaseTone(st);
               return `<tr>
                 <td class="tiny muted">${esc(adWhen(b.ts))}</td>
-                <td><b style="color:var(--pine3)">${esc(b.learner || "—")}</b>${b.demo ? ' <span class="chip demo">DEMO</span>' : ""}</td>
+                <td><b style="color:var(--pine3)">${esc(b.learner || "—")}</b></td>
                 <td class="small">${esc(pfTutorName(b.tutorId) || "—")}</td>
                 <td class="small">${esc(b.subject || "—")}</td>
                 <td class="small">${esc(b.slot || "—")}<br><span class="tiny muted">${esc(b.mode || "")}</span></td>
@@ -3054,7 +3119,6 @@ function adSessions() {
     }
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
       <button class="btn btn-ghost btn-sm" data-adact="export-sessions">${ic("i-download", "sm")} Export diary (PDF)</button>
-      ${adSeedBtn("seed-request", "Add DEMO request")}
     </div>
   </div>`;
 }
@@ -3110,55 +3174,17 @@ function adRefundPanel() {
 
 /* ---------- messaging ---------- */
 function adThreads() {
-  if (adIsLive()) return (Array.isArray(S.threads) ? S.threads : []).filter((t) => !(t && t.demo));
-  S.threads = Array.isArray(S.threads) ? S.threads : [];
-  if (!S.threadsSeeded) {
+  /* Ask 7: the console used to seed three demonstration conversations into a
+     local build. Nothing is seeded now — a moderator's inbox holds the threads
+     they actually have, and an empty inbox says so. Rows a demo build left on a
+     device are hidden rather than shown as work. */
+  const all = Array.isArray(S.threads) ? S.threads : [];
+  const kept = all.filter((t) => !(t && t.demo));
+  /* the list the console reads IS the one it writes to: a new thread is
+     unshifted into S.threads, so this returns that array and not a copy */
+  S.threads = kept;
+  if (S.threadsSeeded !== true || kept.length !== all.length) {
     S.threadsSeeded = true;
-    /* the seeded threads belong to the demo console; a real moderator starts
-       with an empty inbox rather than three conversations they never had */
-    if (!(SESSION && SESSION.demo)) return S.threads;
-    const now = Date.now();
-    S.threads = [
-      {
-        id: "th-demo-1",
-        withRole: "tutor",
-        name: "Brian Otieno",
-        subject: "Safeguarding refresher",
-        demo: true,
-        msgs: [
-          {
-            id: "m1",
-            from: "them",
-            text: "Hello — I uploaded my safeguarding certificate this morning. Could you confirm it reached the reviewer?",
-            ts: now - 36e5 * 5,
-            read: false
-          }
-        ]
-      },
-      {
-        id: "th-demo-2",
-        withRole: "student",
-        name: "Wanjiku Muthoni",
-        subject: "Session moved to Saturday",
-        demo: true,
-        msgs: [
-          {
-            id: "m1",
-            from: "admin",
-            text: "Your Saturday session with Brian is confirmed for 9:00–11:00. Bring your mock paper.",
-            ts: now - 36e5 * 26,
-            read: true
-          },
-          {
-            id: "m2",
-            from: "them",
-            text: "Thank you — should I send the questions beforehand?",
-            ts: now - 36e5 * 25,
-            read: false
-          }
-        ]
-      }
-    ].concat(S.threads);
     save();
   }
   return S.threads;
@@ -3188,7 +3214,7 @@ function adMessages() {
             const u = adThreadUnread(t);
             return `<div class="ac-li thread${u ? " unread" : ""}">
               <span class="ac-dot ${t.withRole === "tutor" ? "sky" : "green"}">${ic(t.withRole === "tutor" ? "i-users" : "i-user")}</span>
-              <div class="ac-mid"><b>${esc(t.name)}${t.demo ? ' <span class="chip demo">DEMO</span>' : ""} <span class="chip" style="font-size:9.5px">${esc(t.withRole)}</span></b>
+              <div class="ac-mid"><b>${esc(t.name)} <span class="chip" style="font-size:9.5px">${esc(t.withRole)}</span></b>
                 <span>${esc(t.subject || "No subject")} — ${esc(last.text).slice(0, 90)}</span>
                 <span class="tiny muted">${esc(adWhen(last.ts))}</span></div>
               ${u ? `<span class="chip amber" style="font-size:10px">${u} new</span>` : ""}
@@ -3221,7 +3247,7 @@ function openThread(id) {
       .join("") || `<p class="tiny muted" style="text-align:center;padding:18px 0">No messages yet.</p>`;
   openModal(`<div style="display:flex;gap:12px;align-items:center;margin-bottom:8px">
       <span class="avatar" style="width:44px;height:44px;flex-basis:44px">${esc(initials(th.name))}</span>
-      <div style="flex:1;min-width:0"><h3 style="font-size:17px">${esc(th.name)}${th.demo ? ' <span class="chip demo">DEMO</span>' : ""}</h3>
+      <div style="flex:1;min-width:0"><h3 style="font-size:17px">${esc(th.name)}</h3>
         <p class="tiny muted">${esc(th.withRole)} · ${esc(th.subject || "No subject")}</p></div>
       <button class="modal-x" data-close>${ic("i-x")}</button></div>
     <div class="chat-msgs" id="thMsgs" style="max-height:44vh">${paint()}</div>
@@ -3270,7 +3296,7 @@ function openThread(id) {
 function newThread() {
   const people = []
     .concat(ACCOUNTS.filter((a) => a.role !== "admin").map((a) => ({ role: a.role, name: a.name })))
-    .concat(PF_TUTORS.map((t) => ({ role: "tutor", name: t.name })));
+    .concat(allTutors().map((t) => ({ role: "tutor", name: t.name })));
   const seen = {};
   const opts = people
     .filter((p) => {
@@ -3306,7 +3332,6 @@ function newThread() {
       withRole: role,
       name,
       subject: $("#thSubj").value.trim(),
-      demo: false,
       msgs: [{ id: "m" + Date.now(), from: "admin", text, ts: Date.now(), read: true }]
     };
     adThreads().unshift(th);
@@ -3340,12 +3365,12 @@ const AD_CHECK_NAMES = {
    with the record/revoke controls. The reviewer cannot record a check without
    the document in front of them — that is the whole point of the panel. */
 /* ---------- who is waiting for a review ----------
-   The drawer used to look tutors up in PF_TUTORS alone. A tutor who signed up
-   on this device has no row in the demo directory — their evidence was filed
+   The drawer used to look tutors up in allTutors() alone. A tutor who signed up
+   on this device has no row in the directory yet — their evidence was filed
    under "tx-<account>", which no page ever listed, so it went nowhere. This
    list is the directory plus everyone who has actually sent something. */
 function adTutorList() {
-  const out = PF_TUTORS.slice();
+  const out = allTutors().slice();
   const seen = new Set(out.map((t) => t.id));
   const add = (tid, name, email) => {
     if (!tid || seen.has(tid)) return;
@@ -3384,10 +3409,10 @@ function adTutorList() {
     add(tid, first.ownerName, first.ownerEmail);
   });
   /* Tutors who exist in the database. Without this the console could only open a
-     verification panel for the sample list and for submissions typed in on this
-     device — so a real tutor could never be verified, and (because the directory
-     lists verified tutors only) never be found by a learner. The id is the
-     tutor_profiles row, which is what pf_record_check() takes. */
+     verification panel for submissions typed in on this device — so a real tutor
+     could never be verified, and (because the directory lists verified tutors
+     only) never be found by a learner. The id is the tutor_profiles row, which
+     is what pf_record_check() takes. */
   (ACCOUNTS || [])
     .filter((a) => a && a.live && a.tutorRow)
     .forEach((a) => {
@@ -3723,12 +3748,12 @@ function renderAdmin() {
       if (adTab() === "deploy") renderAdmin();
     });
   }
-  if ((k === "payments" || (k === "dash" && !(SESSION && SESSION.demo))) && sb.live() && !window.__adPay) {
+  if ((k === "payments" || k === "dash") && sb.live() && !window.__adPay) {
     adPaymentsLoad().then(() => {
       if (adTab() === "payments" || adTab() === "dash") renderAdmin();
     });
   }
-  if ((k === "payments" || (k === "dash" && !(SESSION && SESSION.demo))) && sb.live() && !window.__adSheet) {
+  if ((k === "payments" || k === "dash") && sb.live() && !window.__adSheet) {
     adSheetLoad().then(() => {
       if (adTab() === "payments" || adTab() === "dash") renderAdmin();
     });
@@ -3741,43 +3766,6 @@ function renderAdmin() {
 }
 
 /* ---------- actions ---------- */
-function adSeedRequest() {
-  const id = "DEMO-" + Math.random().toString(36).slice(2, 6).toUpperCase();
-  adBookings().unshift({
-    id: "seed-" + Date.now(),
-    tutorId: "t1",
-    subject: "Nursing routes",
-    slot: "Sat · 9:00–11:00 AM",
-    mode: "Online",
-    note: "Sample request: I scored a C+ and want to compare a KMTC diploma with a B.Sc Nursing degree, and check what HEF needs.",
-    status: "Requested",
-    ts: Date.now(),
-    learner: "Demo Learner",
-    mine: false,
-    demo: true,
-    demoRef: id
-  });
-  save();
-  renderAdmin();
-  toast("DEMO request added — clearly labelled.", "i-spark");
-}
-function adSeedReport() {
-  adReports().unshift({
-    id: Date.now(),
-    tutorId: "t2",
-    tutor: "Brian Otieno",
-    by: "Anonymous learner",
-    reason: "Asked me to move to WhatsApp",
-    details: "Sample report: the tutor asked for my number to continue outside the app.",
-    ts: Date.now(),
-    status: "open",
-    demo: true
-  });
-  save();
-  renderAdmin();
-  adLog("Seeded DEMO report", "Brian Otieno", "amber");
-  toast("DEMO report added to the safety queue.", "i-flag");
-}
 function adSetBooking(id, status) {
   const b = adBookings().find((x) => String(x.id) === String(id));
   if (!b) return;
@@ -3814,7 +3802,7 @@ function adSetBooking(id, status) {
     status === "Declined" ? "rose" : status === "Requested" ? "amber" : "green"
   );
   if (typeof addNote === "function") {
-    const tutor = (typeof findTutor === "function" ? findTutor(b.tutorId) : null) || PF_TUTORS.find((t) => t.id === b.tutorId);
+    const tutor = (typeof findTutor === "function" ? findTutor(b.tutorId) : null) || allTutors().find((t) => t.id === b.tutorId);
     const who = tutor ? tutor.name : "your tutor";
     addNote({
       to: "student",
@@ -4158,9 +4146,6 @@ function adClick(e) {
   }
   if (verb === "thread-new") return newThread();
   if (verb === "export-sessions") return adExportSessions();
-  if (verb === "seed-request") return adSeedRequest();
-  if (verb === "seed-report" && !adCanSeed()) return toast("Sample data is only in the local build.", "i-info");
-  if (verb === "seed-report") return adSeedReport();
   if (verb === "approve") return adSetBooking(a, "Confirmed");
   if (verb === "decline") return adSetBooking(a, "Declined");
   if (verb === "review") return adSetBooking(a, "In review");
@@ -4183,7 +4168,7 @@ function adClick(e) {
     renderAdmin();
     adLog("Reinstated tutor", pfTutorName(a, String(a)), "green");
     if (typeof addNote === "function") {
-      const t = PF_TUTORS.find((x) => x.id === a);
+      const t = allTutors().find((x) => x.id === a);
       addNote({
         to: "tutor",
         kind: "safety",
@@ -4241,7 +4226,7 @@ function adClick(e) {
           x.email,
           x.role,
           x.county || "",
-          x.demo ? "DEMO" : "real",
+          "real",
           new Date(x.created || Date.now()).toISOString()
         ])
       ],
@@ -4417,21 +4402,42 @@ function adClick(e) {
     return;
   }
   if (verb === "rerun-audit") {
+    /* Render first: adData() calls adHealthRun() itself, so the sheet on screen
+       and the toast read the same execution instead of two runs a second apart. */
     renderAdmin();
     const n = adHealth();
-    return toast(n.filter((r) => r.ok).length + " of " + n.length + " checks passed just now", "i-check");
+    const bad = n.length - n.filter((r) => r.ok).length;
+    return toast(
+      bad
+        ? bad + " of " + n.length + " checks failing — see the list above"
+        : n.filter((r) => r.ok).length + " of " + n.length + " checks passed just now",
+      bad ? "i-info" : "i-check"
+    );
   }
   if (verb === "rerun-deploy") return renderAdmin();
   if (verb === "signals")
     return adSignalsLoad().then((d) => {
       renderAdmin();
-      toast(d.live ? "Signals read" : "Nothing to read — this build is in demo mode", "i-chart");
+      toast(d.live ? "Signals read" : "Nothing to read — this console is not connected to the database", "i-chart");
     });
-  if (verb === "export-audit")
+  if (verb === "export-audit") {
+    /* The button sits on App health & data sources, above a list of adHealth()
+       checks. It used to export adAudit() — the Data audit tab's sixteen rows —
+       so the file a reviewer saved was not the list they were reading. The
+       export is the screen: same rows, same order, same pass/fail. */
+    const rows = adHealth();
     return adExport(
-      [["Check", "Result", "Detail"], ...adAudit().map((r) => [r.t, r.s, r.d])],
+      [
+        ["Check", "Result", "Detail"],
+        ...rows.map((r) => [
+          "[" + r.cat + "] " + r.text,
+          r.ok ? "pass" : "fail",
+          r.ok ? "Held when run in this browser" : r.why || "Did not hold"
+        ])
+      ],
       "pathfinder-data-audit.csv"
     );
+  }
   if (verb === "export-deploy")
     return adExport(
       [["Check", "Result", "Detail"], ...adDeployRows().map((r) => [r.t, r.s, r.d])],
@@ -4548,7 +4554,7 @@ function adFilterType(e) {
 function adResolveReport(id) {
   const r = adReports().find((x) => String(x.id) === String(id));
   if (!r) return;
-  const tutor = (typeof findTutor === "function" ? findTutor(r.tutorId) : null) || PF_TUTORS.find((t) => t.id === r.tutorId);
+  const tutor = (typeof findTutor === "function" ? findTutor(r.tutorId) : null) || allTutors().find((t) => t.id === r.tutorId);
   openModal(`<div style="display:flex;gap:12px;align-items:center;margin-bottom:8px"><span class="ac-dot ${"rose"}">${ic("i-flag")}</span>
       <div style="flex:1;min-width:0"><h3 style="font-size:18px">Resolve this report</h3><p class="tiny muted">${esc(r.tutor || (tutor ? tutor.name : "Tutor"))} · ${esc(r.reason || "Reported")}</p></div>
       <button class="modal-x" data-close>${ic("i-x")}</button></div><div class="divider"></div>
@@ -4680,7 +4686,7 @@ function adSuspensionLine(id) {
 }
 
 function adSuspendSheet(tutorId, reportId) {
-  const t = (typeof findTutor === "function" ? findTutor(tutorId) : null) || PF_TUTORS.find((x) => x.id === tutorId) || { name: tutorId, email: "", phone: "" };
+  const t = (typeof findTutor === "function" ? findTutor(tutorId) : null) || allTutors().find((x) => x.id === tutorId) || { name: tutorId, email: "", phone: "" };
   const acc = (ACCOUNTS || []).find((a) => a.tutorId === tutorId || a.id === tutorId);
   const email = (acc && acc.email) || t.email || "";
   let length = "7d";
@@ -4752,7 +4758,7 @@ function adSuspendApply(tutorId, reportId, opt, reason, sendEmail, email) {
   };
   const rep = adReports().find((r) => String(r.id) === String(reportId));
   if (rep) rep.status = "suspended";
-  const t = (typeof findTutor === "function" ? findTutor(tutorId) : null) || PF_TUTORS.find((x) => x.id === tutorId);
+  const t = (typeof findTutor === "function" ? findTutor(tutorId) : null) || allTutors().find((x) => x.id === tutorId);
   adLog("Suspended tutor · " + opt.label, (t ? t.name : tutorId) + (sendEmail && email ? " · email queued" : ""), "rose");
   if (typeof addNote === "function") {
     addNote({
@@ -4801,7 +4807,7 @@ function adSuspendApply(tutorId, reportId, opt, reason, sendEmail, email) {
    ============================================================ */
 function adReach(kind, id) {
   const acc = (ACCOUNTS || []).find((a) => String(a.id) === String(id));
-  const tutor = (typeof findTutor === "function" ? findTutor(id) : null) || PF_TUTORS.find((x) => String(x.id) === String(id));
+  const tutor = (typeof findTutor === "function" ? findTutor(id) : null) || allTutors().find((x) => String(x.id) === String(id));
   const person = acc || (tutor ? { id: tutor.id, name: tutor.name, role: "tutor", email: tutor.email } : null);
   if (!person) return toast("That person has no contact record on this device.", "i-info", true);
   const phone = String(person.phone || (acc && acc.phone) || "").replace(/[^\d+]/g, "");

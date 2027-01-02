@@ -6,9 +6,13 @@
    (a session card, the tutor workspace, the class room) mounts the same code
    in a modal — same stream, same composer, same stored messages.
 
-   Attachments are limited to what this pilot can honestly do:
-     • documents keep the real name, type and size, and reopen in the tab that
-       picked them; nothing is uploaded to a server that is not switched on;
+   Files now actually travel. On a live deployment the bytes go to a private
+   Storage bucket and the other person opens them through a short-lived signed
+   URL — the server writes the row that names the path (send_message_file) and
+   checks the type, the mime and the size itself, so the paperclip's own check
+   is a courtesy and not the rule. With no backend (a page with no server, or
+   with no session) the file stays on the device and the card says so: the
+   words "this device only" are never replaced by a promise that was not kept.
      • a link that arrives in a thread is shown as a card, and only a plain
        web address becomes clickable.
 
@@ -77,6 +81,12 @@ function pfChatMsgs() {
     const th = (S.threads || []).find((x) => x.id === PF_CHAT.threadId);
     return th ? th.msgs || [] : [];
   }
+  if (PF_CHAT.kind === "direct") {
+    /* a thread with no session behind it: keyed on the pair, not on a booking */
+    S.dmsgs = S.dmsgs || {};
+    if (!S.dmsgs[PF_CHAT.threadId]) S.dmsgs[PF_CHAT.threadId] = [];
+    return S.dmsgs[PF_CHAT.threadId];
+  }
   S.msgs = S.msgs || {};
   if (!S.msgs[PF_CHAT.bid]) S.msgs[PF_CHAT.bid] = [];
   /* a conversation is a person: read every session's rows with them, oldest
@@ -90,6 +100,7 @@ function pfChatMsgs() {
 function pfChatMine(m) {
   if (!PF_CHAT || !m) return false;
   if (PF_CHAT.kind === "team") return msgSide(m, "person") === "me";
+  if (PF_CHAT.kind === "direct") return m.from === "me";
   return PF_CHAT.side === "tutor" ? m.from === "tutor" : m.from === "me" || m.from === "learner";
 }
 function pfChatCanSend() {
@@ -100,15 +111,34 @@ function pfChatCanSend() {
 }
 
 /* ---------- rendering ---------- */
+/* A file on a message has three lives:
+     • `doc.url`  — the server minted a signed URL for it a moment ago, or this
+                    device made a blob URL: the card is a link that opens it;
+     • `doc.fileId` and the URL could not be had — the card is a button that
+                    asks the server for one when it is pressed;
+     • neither — it was sent from another device without a backend behind it,
+                    and the card says that plainly instead of pretending.
+   `doc.pending` means the upload is still running. */
 function pfChatDocHTML(m) {
   const d = m.doc || {};
-  const url = PF_BLOB[m.id];
-  const meta = [d.kind || "File", d.size].filter(Boolean).join(" · ");
+  const online = m.id && PF_BLOB[m.id];
+  const href = d.url || online || "";
+  const kindWord = d.kind || "File";
+  const meta = [kindWord, d.size].filter(Boolean).join(" · ");
   const inner = `<span class="mf-ic">${ic("i-file", "sm")}</span>
     <span class="mf-t"><b>${esc(d.name || "Document")}</b><span>${esc(meta)}</span></span>`;
-  return url
-    ? `<a class="msg-file" href="${esc(url)}" download="${esc(d.name || "document")}">${inner}<span class="mf-a">${ic("i-download", "sm")}</span></a>`
-    : `<div class="msg-file" data-no-file="${esc(d.name || "")}" role="note">${inner}<span class="mf-a">Sent</span></div>`;
+  /* a picture sent in a lesson is worth more as a picture than as a row */
+  const isPic = /^image\/(png|jpe?g)$/i.test(d.mime || "") && href;
+  const thumb = isPic
+    ? `<span class="mf-thumb"><img src="${esc(href)}" alt="${esc(d.name || "Image")}" loading="lazy" decoding="async"></span>`
+    : "";
+  if (d.pending)
+    return `<div class="msg-file is-up" role="note">${inner}<span class="mf-a">${esc(d.pct != null ? Math.round(d.pct) + "%" : "Sending…")}</span></div>`;
+  if (href)
+    return `<a class="msg-file${thumb ? " has-thumb" : ""}" href="${esc(href)}"${d.url ? ' target="_blank" rel="noopener noreferrer"' : ` download="${esc(d.name || "document")}"`}>${thumb}${inner}<span class="mf-a">${ic(d.url ? "i-download" : "i-download", "sm")}</span></a>`;
+  if (d.fileId)
+    return `<button class="msg-file" type="button" data-open-file="${esc(String(d.fileId))}" data-file-name="${esc(d.name || "")}">${inner}<span class="mf-a">${ic("i-download", "sm")}</span></button>`;
+  return `<div class="msg-file" data-no-file="${esc(d.name || "")}" role="note">${inner}<span class="mf-a">${esc(d.remote === false ? "This device" : "Sent")}</span></div>`;
 }
 function pfChatLinkHTML(m) {
   const l = m.link || {};
@@ -203,6 +233,9 @@ function pfChatPaint() {
   const box = $("#chatMsgs");
   if (!box) return;
   box.innerHTML = pfChatStreamHTML();
+  /* a file's signed url lives a minute, so it is minted when the row is drawn
+     rather than stored: a url kept from an earlier minute is already dead */
+  pfChatLoadFileUrls(pfChatMsgs());
   box.scrollTop = box.scrollHeight;
   /* one frame later the columns have their real height — stay at the newest */
   if (typeof requestAnimationFrame === "function")
@@ -301,6 +334,7 @@ function pfChatPush(extra) {
     extra
   );
   if (PF_CHAT.kind === "team") entry.from = "person";
+  else if (PF_CHAT.kind === "direct") entry.from = "me";
   else entry.from = PF_CHAT.side === "tutor" ? "tutor" : "me";
   msgs.push(entry);
   save();
@@ -341,11 +375,12 @@ function pfChatStopWatch() {
 }
 function pfChatWatch() {
   pfChatStopWatch();
-  if (!PF_CHAT || PF_CHAT.kind !== "booking") return;
+  if (!PF_CHAT || (PF_CHAT.kind !== "booking" && PF_CHAT.kind !== "direct")) return;
   if (typeof sb === "undefined" || !sb.live || !sb.live()) return;
-  const bid = PF_CHAT.bid;
+  const bid = PF_CHAT.kind === "direct" ? PF_CHAT.threadId : PF_CHAT.bid;
   PF_CHAT_TIMER = setInterval(() => {
-    if (!PF_CHAT || PF_CHAT.bid !== bid) return pfChatStopWatch();
+    if (!PF_CHAT) return pfChatStopWatch();
+    if ((PF_CHAT.kind === "direct" ? PF_CHAT.threadId : PF_CHAT.bid) !== bid) return pfChatStopWatch();
     if (typeof document !== "undefined" && document.hidden) return;
     if (typeof pfChatReload === "function") pfChatReload().catch(() => {});
     if (typeof flushSync === "function") flushSync();
@@ -353,7 +388,8 @@ function pfChatWatch() {
 }
 if (typeof window !== "undefined") {
   window.addEventListener("focus", () => {
-    if (typeof pfChatReload === "function" && PF_CHAT && PF_CHAT.kind === "booking") pfChatReload().catch(() => {});
+    if (typeof pfChatReload === "function" && PF_CHAT && (PF_CHAT.kind === "booking" || PF_CHAT.kind === "direct"))
+      pfChatReload().catch(() => {});
   });
 }
 
@@ -361,12 +397,60 @@ if (typeof window !== "undefined") {
    Until v37 the thread only ever held what this device typed, so a real learner
    and a real tutor could not have a conversation at all. session_messages
    carries the body and the sender's side, filtered to the two participants. */
+async function pfChatReloadDirect() {
+  if (!PF_CHAT || PF_CHAT.kind !== "direct" || !PF_CHAT.threadId) return false;
+  if (typeof sb === "undefined" || !sb.live() || !SESSION || SESSION.demo) return false;
+  if (typeof directThreadMessagesLoad !== "function") return false;
+  let rows = [];
+  try {
+    rows = await directThreadMessagesLoad(PF_CHAT.threadId);
+  } catch (e) {
+    return false;
+  }
+  if (!rows.length) return false;
+  S.dmsgs = S.dmsgs || {};
+  const list = (S.dmsgs[PF_CHAT.threadId] = S.dmsgs[PF_CHAT.threadId] || []);
+  let changed = false;
+  const fresh = [];
+  rows.forEach((r) => {
+    if (list.some((m) => m.sid === r.id)) return;
+    const ts = Date.parse(r.created_at) || Date.now();
+    const twin = list.find((m) => !m.sid && m.text === r.body && Math.abs((m.ts || 0) - ts) < 12e4);
+    if (twin) {
+      twin.sid = r.id;
+      const doc = pfDocFromRow(r);
+      if (doc && !twin.doc) {
+        twin.doc = doc;
+        fresh.push(twin);
+      }
+      return;
+    }
+    const mine = !!r.from_learner === (PF_CHAT.side !== "tutor");
+    if (!mine && r.sender_avatar && !PF_CHAT.otherAvatar) PF_CHAT.otherAvatar = r.sender_avatar;
+    const row = { sid: r.id, from: mine ? "me" : "tutor", text: r.body, ts, read: true, avatar: r.sender_avatar || "" };
+    const doc = pfDocFromRow(r);
+    if (doc) row.doc = doc;
+    list.push(row);
+    if (doc) fresh.push(row);
+    changed = true;
+  });
+  list.sort((a, b) => (a.ts || 0) - (b.ts || 0));
+  if (fresh.length) pfChatLoadFileUrls(fresh);
+  if (changed) {
+    save();
+    if (typeof pfChatPaint === "function") pfChatPaint();
+    if (typeof msRefreshRows === "function") msRefreshRows();
+  }
+  return changed;
+}
 async function pfChatReload() {
+  if (PF_CHAT && PF_CHAT.kind === "direct") return pfChatReloadDirect();
   if (!PF_CHAT || PF_CHAT.kind !== "booking") return false;
   if (typeof sb === "undefined" || !sb.live() || !SESSION || SESSION.demo) return false;
   if (typeof sessionMessagesLoad !== "function") return false;
   const ids = PF_CHAT.bids && PF_CHAT.bids.length ? PF_CHAT.bids : [PF_CHAT.bid];
   let changed = false;
+  const fresh = [];
   for (const bid of ids) {
     const bk = (S.bookings || []).find((x) => String(x.id) === String(bid));
     if (bk && bk.localPending && !bk.serverId) continue;
@@ -393,11 +477,16 @@ async function pfChatReload() {
       if (!pfChatMine({ from }) && r.sender_avatar && PF_CHAT && !PF_CHAT.otherAvatar) {
         PF_CHAT.otherAvatar = r.sender_avatar;
       }
-      list.push({ sid: r.id, from, text: r.body, ts, read: true, avatar: r.sender_avatar || "" });
+      const row = { sid: r.id, from, text: r.body, ts, read: true, avatar: r.sender_avatar || "" };
+      const doc = pfDocFromRow(r);
+      if (doc) row.doc = doc;
+      list.push(row);
+      if (doc) fresh.push(row);
       changed = true;
     });
     list.sort((a, b) => (a.ts || 0) - (b.ts || 0));
   }
+  if (fresh.length) pfChatLoadFileUrls(fresh);
   if (changed) {
     save();
     if (typeof pfChatRefreshHead === "function") pfChatRefreshHead();
@@ -408,37 +497,81 @@ async function pfChatReload() {
   return changed;
 }
 
-function pfChatAutoReply() {
-  if (!PF_CHAT || PF_CHAT.kind !== "booking") return;
-  /* A real deployment never answers on somebody's behalf. The canned reply is
-     demonstration behaviour and stays behind the demo account. */
-  if (typeof pfLiveDeploy === "function" && pfLiveDeploy() && !(SESSION && SESSION.demo)) return;
-  const bid = PF_CHAT.bid;
-  setTimeout(() => {
-    if (!PF_CHAT || PF_CHAT.bid !== bid) return;
-    const r =
-      PF_CHAT.side === "tutor"
-        ? ["Got it — noted.", "Asante! See you then."]
-        : ["Okay, thank you!", "Noted — I'll do that.", "Great, see you then."];
-    S.msgs[bid] = S.msgs[bid] || [];
-    S.msgs[bid].push({
-      from: PF_CHAT.side === "tutor" ? "me" : "tutor",
-      text: r[Math.floor(Math.random() * r.length)],
-      ts: Date.now()
-    });
-    save();
-    pfChatPaint();
-    if (typeof msRefreshRows === "function") msRefreshRows();
-  }, 1600);
-}
 function chatSendText(raw) {
   const text = String(raw || "").trim();
   if (!text) return false;
+  /* no conversation open: openChat() declines a session whose tutor has no
+     record and no name on the row, and a send into nothing must be a no-op */
+  if (!PF_CHAT) return false;
   if (!pfChatCanSend()) return false;
   const bad = typeof safetyCheck === "function" ? safetyCheck(text) : [];
   if (bad.length) return pfChatBlocked(text, bad);
   const entry = pfChatPush({ text });
   if (typeof msRefreshRows === "function") msRefreshRows();
+  /* A thread with no session behind it: send_direct_message() is the same
+     moderated path as a session message — same filter, same rate, same audit
+     log — only the key is the pair instead of a booking. */
+  if (PF_CHAT.kind === "direct") {
+    if (typeof sb !== "undefined" && sb.rpc && sb.live && sb.live() && !(SESSION && SESSION.demo)) {
+      /* a draft thread has no id until its first message: start_thread is
+         idempotent, so ask for the thread then post into it */
+      const needThread = !Number(PF_CHAT.threadId);
+      const ready = needThread ? sb.rpc("start_thread", { p_tutor: String(PF_CHAT.tutorId) }) : Promise.resolve(PF_CHAT.threadId);
+      ready
+        .then((tid) => {
+          if (!tid) throw new Error("The conversation could not be opened");
+          PF_CHAT.threadId = Number(tid);
+          S.dthreads = S.dthreads || [];
+          if (!S.dthreads.some((d) => String(d.threadId) === String(tid))) {
+            S.dthreads.push({
+              threadId: Number(tid),
+              tutorId: String(PF_CHAT.tutorId),
+              tutorName: PF_CHAT.otherName || "Tutor",
+              tutorAvatar: PF_CHAT.otherAvatar || "",
+              learnerName: (typeof pfMyName === "function" ? pfMyName() : "") || "You",
+              learnerAvatar: "",
+              count: 0,
+              lastAt: new Date().toISOString()
+            });
+          }
+          if (S.dmsgs && entry) {
+            /* the draft lived under key 0: move it under the real thread */
+            S.dmsgs[tid] = S.dmsgs[tid] || [];
+            if (S.dmsgs[0] && S.dmsgs[0].indexOf(entry) >= 0) {
+              S.dmsgs[0].splice(S.dmsgs[0].indexOf(entry), 1);
+              S.dmsgs[tid].push(entry);
+            }
+          }
+          return sb.rpc("send_direct_message", { p_thread: Number(tid), p_body: text });
+        })
+        .then((row) => {
+          if (row && row.id) {
+            if (entry) entry.sid = row.id;
+            if (row.blocked) {
+              if (entry) {
+                entry.failed = true;
+                entry.why = row.reason || "";
+              }
+            }
+            save();
+            pfChatPaint();
+          }
+        })
+        .catch((e) => {
+          if (entry) {
+            entry.failed = true;
+            entry.why = (e && e.message) || "";
+          }
+          save();
+          pfChatPaint();
+        });
+    } else if (entry) {
+      entry.failed = true;
+      save();
+      pfChatPaint();
+    }
+    return true;
+  }
   /* the browser filter above is a courtesy; the server runs its own and decides
      whether the row is blocked. Queued when offline, sent at once when not.
      `push` needs the row's *database* id: a booking made on this device has a
@@ -485,11 +618,91 @@ function chatSendText(raw) {
       body: text.slice(0, 90),
       link: "admin-messages"
     });
-  pfChatAutoReply();
   return true;
 }
-/* Documents: checked by type and size, stored with the caption, reopened while
-   this tab is open. */
+/* ---------- files ----------
+   A row that arrives from the database can carry a file: the view exposes
+   file_id, the name, the mime, the size and whether the bytes landed. This
+   turns that row into the same `doc` shape the sender's own card uses, so one
+   renderer draws both sides of the conversation. */
+function pfDocFromRow(r) {
+  if (!r || !r.file_id) return null;
+  const name = String(r.file_name || "Document");
+  const ext = name.split(".").pop().toLowerCase();
+  return {
+    name,
+    kind: PF_DOC_KINDS[ext] || "File",
+    size: pfDocSize(r.file_bytes),
+    fileId: r.file_id,
+    path: r.file_path || "",
+    mime: r.file_mime || "",
+    ready: r.file_ready !== false,
+    remote: true
+  };
+}
+/* Signed URLs are minted per read and live a minute, so they are fetched when
+   the card is drawn, not stored: a link kept in localStorage would be dead by
+   the time somebody opened the thread again. One call per file still missing a
+   url, and a failure leaves the card as a button that asks again. */
+function pfChatLoadFileUrls(list) {
+  if (!list || !list.length) return;
+  if (typeof sb === "undefined" || !sb.fileUrl || !sb.live || !sb.live()) return;
+  list.forEach((m) => {
+    const d = m && m.doc;
+    if (!d || !d.fileId || d.url || d.pending || !d.ready || d._asking) return;
+    if (PF_BLOB[m.id]) return;
+    d._asking = true;
+    sb.fileUrl(d.fileId)
+      .then((url) => {
+        d.url = url;
+        d._asking = false;
+        pfChatPaint();
+      })
+      .catch(() => {
+        d._asking = false;
+      });
+  });
+}
+/* ---------- what gets sent ----------
+   The paperclip's own check runs first so a wrong type is refused before a byte
+   moves. Then the row is registered on the server (which checks the type, the
+   mime and the size again, and decides the path), the bytes are uploaded to
+   that path, and only then is the message marked ready for the other side.
+   With no live backend there is no server to register on, so the file stays on
+   this device and the card says so — nothing here claims it arrived. */
+function pfChatIsLive() {
+  return (
+    PF_CHAT &&
+    typeof sb !== "undefined" &&
+    sb.live &&
+    sb.live() &&
+    !(typeof SESSION !== "undefined" && SESSION && SESSION.demo)
+  );
+}
+function pfChatFileServerId() {
+  /* the database is told by its own bigint id: a booking created on this phone
+     has a timestamp id until it syncs, and sending that to the server as a
+     booking id would be a different session or none */
+  if (PF_CHAT && PF_CHAT.kind === "direct") return Number(PF_CHAT.threadId) || 0;
+  if (!PF_CHAT || PF_CHAT.kind !== "booking") return 0;
+  const row = (S.bookings || []).find((x) => String(x.id) === String(PF_CHAT.bid));
+  const id = Number((row && (row.serverId || row.id)) || PF_CHAT.bid);
+  return isFinite(id) && id > 0 ? id : 0;
+}
+const PF_MIME_FOR = {
+  pdf: "application/pdf",
+  doc: "application/msword",
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  ppt: "application/vnd.ms-powerpoint",
+  pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  xls: "application/vnd.ms-excel",
+  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  txt: "text/plain",
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  zip: "application/zip"
+};
 function chatSendDoc(info) {
   const o = info || {};
   const bytes = typeof o.size === "number" ? o.size : Number(String(o.size || "").replace(/[^\d]/g, "")) || 0;
@@ -499,20 +712,70 @@ function chatSendDoc(info) {
     return false;
   }
   if (!pfChatCanSend()) return false;
+  const name = String(o.name || "document").slice(0, 120);
+  const caption = String(o.caption || "")
+    .trim()
+    .slice(0, 200);
+  const live =
+    pfChatIsLive() && pfChatFileServerId() > 0 && o.file && (PF_CHAT.kind === "booking" || PF_CHAT.kind === "direct");
   const entry = pfChatPush({
-    doc: { name: String(o.name || "document").slice(0, 120), kind: check.kind, size: pfDocSize(bytes) },
-    text: String(o.caption || "")
-      .trim()
-      .slice(0, 200)
+    doc: { name, kind: check.kind, size: pfDocSize(bytes), pending: !!live, remote: live },
+    text: caption
   });
   if (o.file && typeof URL !== "undefined" && URL.createObjectURL) {
     try {
+      /* an object URL is shown at once for the sender's own eyes. On a live
+         send it is replaced by the server's URL when the upload lands. */
       PF_BLOB[entry.id] = URL.createObjectURL(o.file);
     } catch (e) {
       /* no object URLs (very old browser) — the card still carries the name */
     }
   }
+  if (live) pfChatUpload(o, entry, caption, bytes);
   return true;
+}
+/* Register the row, put the bytes at the path the server chose, then say the
+   upload finished. Each step can fail on its own and the card says which. */
+function pfChatUpload(o, entry, caption, bytes) {
+  const bid = pfChatFileServerId();
+  const direct = PF_CHAT && PF_CHAT.kind === "direct";
+  const ext = String(o.name || "").split(".").pop().toLowerCase();
+  const mime = (o.file && o.file.type) || PF_MIME_FOR[ext] || "";
+  const done = (patch) => {
+    if (entry && entry.doc) Object.assign(entry.doc, patch);
+    save();
+    pfChatPaint();
+  };
+  sb.rpc("send_message_file", {
+    p_booking: direct ? null : bid,
+    p_thread: direct ? bid : null,
+    p_name: String(o.name || "document").slice(0, 120),
+    p_mime: mime,
+    p_bytes: bytes,
+    p_caption: caption
+  })
+    .then((res) => {
+      const r = res || {};
+      if (!r.file_id) throw new Error("the file was not registered");
+      if (r.blocked) {
+        done({ pending: false, remote: false, why: r.reason || "held back by the safety filter" });
+        toast("That caption was held back — keep it on PathFinder", "i-shield", true);
+        return null;
+      }
+      return sb.uploadObject("chat-files", r.path, o.file).then(() => r);
+    })
+    .then((r) => {
+      if (!r) return null;
+      return sb.rpc("message_file_sent", { p_file: r.file_id }).then(() => r);
+    })
+    .then((r) => {
+      if (!r) return null;
+      done({ pending: false, fileId: r.file_id, path: r.path, remote: true });
+    })
+    .catch((e) => {
+      done({ pending: false, remote: false, why: (e && e.message) || "the upload did not finish" });
+      toast("That file did not upload — " + ((e && e.message) || "try again"), "i-file", true);
+    });
 }
 /* ---------- wiring ---------- */
 function pfChatWire() {
@@ -560,6 +823,31 @@ function pfChatWire() {
       const noFile = t.closest("[data-no-file]");
       if (noFile) {
         toast("That document was sent from another device — ask them to send it again", "i-file");
+        return;
+      }
+      /* a file row whose url has not been minted yet: ask the server now */
+      const openFile = t.closest("[data-open-file]");
+      if (openFile) {
+        const fid = openFile.getAttribute("data-open-file");
+        if (!fid) return;
+        if (typeof sb === "undefined" || !sb.fileUrl) {
+          toast("Files open on the account that owns them — sign in to fetch it", "i-file");
+          return;
+        }
+        openFile.classList.add("is-up");
+        sb.fileUrl(fid)
+          .then((url) => {
+            const m = pfChatMsgs().find((x) => x.doc && String(x.doc.fileId) === String(fid));
+            if (m && m.doc) m.doc.url = url;
+            if (url && /^https?:\/\//i.test(url)) {
+              window.open(url, "_blank", "noopener");
+            }
+            pfChatPaint();
+          })
+          .catch(() => {
+            openFile.classList.remove("is-up");
+            toast("That file cannot be opened right now — ask them to send it again", "i-file", true);
+          });
         return;
       }
       const openLink = t.closest("[data-open-link]");
@@ -663,7 +951,7 @@ function pfChatRefreshHead() {
 
 function openChat(bid, side, host) {
   const b = (S.bookings || []).find((x) => String(x.id) === String(bid));
-  /* a real tutor is not in the sample list: the directory is the only source of
+  /* a real tutor is not in a shipped list: the directory is the only source of
      tutor records, and the board carries the name, so a live thread opens even
      before the directory has loaded */
   const foundTut =
@@ -774,6 +1062,132 @@ function openChat(bid, side, host) {
       if (tutorSide) reportPersonModal({ kind: "learner", name: b.learner || "Learner", bookingId: b.id });
       else reportPersonModal({ kind: "tutor", id: t.id, name: t.name, bookingId: b.id });
     });
+}
+
+/* ---------- a conversation with no session yet ----------
+   The learner tapped Message on a tutor card and there is no booking between
+   them. That used to open the request sheet, which made "message any time"
+   untrue. A direct thread is keyed on the pair, so the conversation opens
+   straight away; when a session is agreed later it is the same person, and the
+   inbox shows whichever exists.
+
+   `tutor` is the directory record. `threadId` is present when the inbox already
+   knows the thread; when it is missing the id is created on the server on the
+   first send (start_thread is idempotent, so two taps are one thread). A draft
+   with no server yet still renders and still accepts words — they queue with
+   the rest and are posted once the thread exists. */
+let PF_DRAFT_THREAD = null;
+function openDirectThread(tutor, host, threadId) {
+  const t = tutor || {};
+  if (!t.id && !t.tutorId) return false;
+  const tid = Number(threadId || (t.threadId || 0)) || 0;
+  const side = (typeof meRole === "function" && meRole() === "tutor") ? "tutor" : "learner";
+  const name = side === "tutor" ? t.learnerName || t.name || "Learner" : t.name || "Tutor";
+  PF_CHAT = {
+    kind: "direct",
+    side,
+    threadId: tid,
+    tutorId: t.tutorId || t.id,
+    tutorProfileId: t.profileId || "",
+    otherName: name,
+    otherAvatar: (side === "tutor" ? t.learnerAvatar : t.avatarUrl) || "",
+    subject: t.subject || (t.subjects && t.subjects[0]) || "",
+    slot: "",
+    status: ""
+  };
+  if (tid) {
+    S.dmsgs = S.dmsgs || {};
+    if (!S.dmsgs[tid]) S.dmsgs[tid] = [];
+    S.dmsgs[tid].forEach((m) => {
+      if (m.from !== "me") m.read = true;
+    });
+  }
+  save();
+  const pane = typeof host === "string" && !!host;
+  const head = pfChatHeadHTML({
+    host: pane,
+    name,
+    /* no session yet is said plainly, so nobody waits for a call button that is
+       not there — the session is agreed in the conversation */
+    sub: [PF_CHAT.subject, "No session booked yet"].filter(Boolean).join(" · "),
+    avatar:
+      side === "tutor"
+        ? esc(initials(name))
+        : typeof tutorAvatar === "function"
+          ? tutorAvatar(t, 40)
+          : esc(initials(name)),
+    report: side === "tutor" ? "Report learner" : "Report tutor"
+  });
+  const inner = `${head}${pfChatPanelHTML()}`;
+  if (pane) {
+    const el = $(host);
+    if (!el) return false;
+    el.innerHTML = inner;
+  } else if (host === true) openModal(inner);
+  else {
+    location.href = pfChatPageUrl(tid ? { dt: tid } : { dtutor: PF_CHAT.tutorId });
+    return true;
+  }
+  pfChatWire();
+  pfChatPaint();
+  if (tid && typeof pfChatReload === "function") pfChatReload().catch(() => {});
+  pfChatWatch();
+  const rep = $("[data-chat-report]");
+  if (rep)
+    rep.addEventListener("click", () => {
+      if (!pane) closeModal();
+      reportPersonModal({
+        kind: side === "tutor" ? "learner" : "tutor",
+        id: PF_CHAT.tutorId,
+        name,
+        bookingId: ""
+      });
+    });
+  return true;
+}
+/* The first tap on a tutor with no thread yet: ask the server for the thread
+   (or the one it already has) and open it. If there is no backend — a build
+   with no URL — the draft opens anyway and says so. */
+function openTutorChat(tutor, host) {
+  const t = tutor || {};
+  if (!t.id && !t.tutorId) return false;
+  const known = (S.dthreads || []).find((d) => String(d.tutorId) === String(t.tutorId || t.id));
+  if (known) return openDirectThread(Object.assign({}, t, { threadId: known.threadId }), host, known.threadId);
+  const side = (typeof meRole === "function" && meRole() === "tutor") ? "tutor" : "learner";
+  /* a tutor opening the conversation from a learner card cannot start a thread:
+     start_thread is the learner's call. Only the learner drafts here. */
+  const canStart =
+    side !== "tutor" &&
+    typeof sb !== "undefined" &&
+    sb.rpc &&
+    sb.live &&
+    sb.live() &&
+    !(typeof SESSION !== "undefined" && SESSION && SESSION.demo) &&
+    /^[0-9a-f-]{36}$/i.test(String(t.tutorId || t.id || ""));
+  if (!canStart) return openDirectThread(t, host, 0);
+  sb.rpc("start_thread", { p_tutor: String(t.tutorId || t.id) })
+    .then((tid) => {
+      if (!tid) return openDirectThread(t, host, 0);
+      S.dthreads = S.dthreads || [];
+      if (!S.dthreads.some((d) => String(d.threadId) === String(tid))) {
+        S.dthreads.push({
+          threadId: Number(tid),
+          tutorId: String(t.tutorId || t.id),
+          tutorName: t.name || "Tutor",
+          tutorAvatar: t.avatarUrl || "",
+          learnerName: (typeof pfMyName === "function" ? pfMyName() : "") || "You",
+          learnerAvatar: "",
+          count: 0,
+          lastAt: new Date().toISOString()
+        });
+        save();
+      }
+      openDirectThread(Object.assign({}, t, { threadId: Number(tid) }), host, Number(tid));
+    })
+    .catch(() => {
+      openDirectThread(t, host, 0);
+    });
+  return true;
 }
 
 function openTeamThread(threadId, host) {

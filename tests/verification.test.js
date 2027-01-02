@@ -22,16 +22,58 @@ const fs = require("fs"),
   path = require("path");
 const ROOT = path.resolve(__dirname, "..");
 
-const NEW_TUTOR = { id: "u-faith-1", name: "Faith Wanjiku", email: "faith@example.ke", role: "tutor", demo: true };
+const NEW_TUTOR = { id: "u-faith-1", name: "Faith Wanjiku", email: "faith@example.ke", role: "tutor" };
 const DEMO_TUTOR = {
-  id: "demo-tut",
+  id: "u-tut-1",
   name: "Brian Otieno",
-  email: "tutor@demo.pathfinder.ke",
+  email: "brian@example.ke",
   role: "tutor",
-  tutorId: "t1",
-  demo: true
+  tutorId: "t1"
 };
-const ADMIN = { id: "demo-adm", name: "Terry P.", email: "admin@demo.pathfinder.ke", role: "admin", demo: true };
+const ADMIN = { id: "u-adm-1", name: "Terry P.", email: "terry@pathfinder.ke", role: "admin" };
+/* the tutor directory is the database's: one verified row (all four checks) */
+const TUTROW = {
+  tutor_id: "t1",
+  profile_id: "p-t1",
+  name: "Brian Otieno",
+  county: "Nairobi",
+  area: "Nairobi",
+  subjects: ["Mathematics", "Physics"],
+  mode: "both",
+  rate_kes: 500,
+  bio: "",
+  check_tsc: true,
+  check_id: true,
+  check_conduct: true,
+  check_safe: true,
+  verified: true,
+  verified_at: "2026-01-02T08:00:00Z",
+  slots: ["Sat|9:00–11:00 AM"],
+  created_at: "2026-01-02T08:00:00Z",
+  avatar_url: ""
+};
+const TUTREC = [
+  {
+    id: "t1",
+    profileId: "p-t1",
+    name: "Brian Otieno",
+    subjects: ["Mathematics", "Physics"],
+    area: "Nairobi",
+    county: "Nairobi",
+    mode: "both",
+    rate: 500,
+    bio: "",
+    checks: { tsc: true, id: true, conduct: true, safe: true },
+    verified: true,
+    verifiedAt: "2026-01-02T08:00:00Z",
+    suspended: false,
+    avatarUrl: "",
+    slots: [{ d: "Sat", t: "9:00–11:00 AM", key: "Sat|9:00–11:00 AM" }],
+    rating: null,
+    sessions: 0,
+    live: true
+  }
+];
 
 function inline(page) {
   const dir = path.dirname(path.join(ROOT, page));
@@ -63,6 +105,13 @@ function load(page, session, seed) {
         w.localStorage.setItem("pf-session-v1", JSON.stringify(session));
         w.localStorage.setItem("pf-state-v1", JSON.stringify(seed && seed.state ? seed.state : {}));
         if (seed && seed.docs) w.localStorage.setItem("pf-docs-v1", JSON.stringify(seed.docs));
+        w.localStorage.setItem("pf-tutdir-cache-v1", JSON.stringify(TUTREC));
+        w.fetch = (u) => {
+          const url = String(u);
+          if (/tutor_directory/.test(url))
+            return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve([TUTROW]) });
+          return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve([]) });
+        };
       }
     });
     const w = dom.window;
@@ -243,22 +292,23 @@ async function attachAndSend(env, key) {
     }
   }
 
-  /* ---------- the demo tutor: verified, and still able to attach ----------
+  /* ---------- a verified tutor: four on the record, and still able to attach ----------
      Four ticks on the record used to hide the upload button entirely, which is
-     how "uploading does nothing" started: there was nothing to press. */
+     how "uploading does nothing" started: there was nothing to press. Ask 7: the
+     record comes from the directory (a real row), not from a shipped sample. */
   const demo = await load("tutor/profile.html", DEMO_TUTOR);
   check(
-    "demo tutor: all four checks are on the record",
+    "verified tutor: all four checks are on the record",
     (text(demo.w, "#tsBox").match(/Recorded ✓/g) || []).length === 4 && /4\/4 recorded/.test(text(demo.w, "#tsBox")),
     text(demo.w, "#tsBox").slice(0, 60)
   );
   check(
-    "demo tutor: there is still a button for each document",
+    "verified tutor: there is still a button for each document",
     demo.d.querySelectorAll("[data-vsub]").length === 4,
     demo.d.querySelectorAll("[data-vsub]").length
   );
   check(
-    "demo tutor: the button still offers an upload",
+    "verified tutor: the button still offers an upload",
     /upload/i.test(text(demo.w, '[data-vsub^="tsc:"]')),
     text(demo.w, '[data-vsub^="tsc:"]')
   );
@@ -302,17 +352,23 @@ async function attachAndSend(env, key) {
   }
 
   /* ---------- one label, derived from data (All-24) ----------
-     A demonstration row, a real row with all four checks, and a real row with
-     two of them. The directory, the card and the checkout used to decide this
-     separately and disagreed; now every surface reads `tutorStatus()`. */
+     a real row with all four checks and a real row with two of them. The
+     directory, the card and the checkout used to decide this separately and
+     disagreed; now every surface reads `tutorStatus()`. Ask 7: there are no
+     demonstration rows left to label — every row is real and judged by its
+     checks. */
   {
-    const { w } = await load("student/tutors.html", { id: "demo-stu", role: "student", name: "W", demo: true });
+    const { w } = await load("student/tutors.html", { id: "u-stu-1", role: "student", name: "W" });
     const lab = (t) => w.eval("tutorStatus(" + JSON.stringify(t) + ").label");
-    check("label: a demonstration row is Sample", lab({ id: "t1", name: "Brian", verified: true }) === "Sample", "");
     check(
-      "label: a demonstration row gets no check badges",
-      w.eval("vBadges(" + JSON.stringify({ id: "t1", name: "Brian", verified: true }) + ")") === "",
+      "label: there is no sample state any more",
+      w.eval("tutorStatus({ id: 't1', name: 'Brian', verified: true }).k") !== "sample",
       ""
+    );
+    check(
+      "label: a row with no recorded check is awaiting verification, whatever its id",
+      lab({ id: "t1", name: "Brian", checks: {} }) === "Awaiting verification",
+      lab({ id: "t1", name: "Brian", checks: {} })
     );
     const four = { id: "live-1", live: true, checks: { tsc: true, id: true, conduct: true, safe: true } };
     check("label: a real row with all four checks is Verified", lab(four) === "Verified", "");

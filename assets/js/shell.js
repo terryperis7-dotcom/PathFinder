@@ -185,7 +185,7 @@ const I18N = {
     signout: "Sign out",
     guest: "Guest mode",
     synced: "Cloud sync on",
-    local: "Local demo mode"
+    local: "Saved on this device"
   },
   sw: {
     dashboard: "Muhtasari",
@@ -359,8 +359,7 @@ function renderShell() {
   if (PF_PAGE === "welcome" || PF_PAGE === "tutor-welcome") return;
   const role = SESSION ? SESSION.role : "student";
   const first = SESSION ? SESSION.name.split(" ")[0] : "Guest";
-  const demo =
-    SESSION && SESSION.demo ? ' <span class="chip demo" style="font-size:9px;padding:1px 6px">DEMO</span>' : "";
+
 
   /* "TSC tutor" is a badge, not a job title: it appears only once a reviewer has
      recorded the TSC check on their record */
@@ -372,10 +371,10 @@ function renderShell() {
   })();
   sideRole.innerHTML =
     role === "tutor"
-      ? `${ic("i-users")}<span><b style="font-size:12.5px">${esc(first)}</b> · ${tscOn ? "TSC tutor" : "Tutor"}${demo}</span>`
+      ? `${ic("i-users")}<span><b style="font-size:12.5px">${esc(first)}</b> · ${tscOn ? "TSC tutor" : "Tutor"}</span>`
       : role === "admin"
-        ? `${ic("i-shield")}<span><b style="font-size:12.5px">${esc(first)}</b> · Administrator${demo}</span>`
-        : `${ic("i-cap")}<span><b style="font-size:12.5px">${esc(first)}</b> · ${esc(S.profile.stage || "KCSE Candidate")}${demo}</span>`;
+        ? `${ic("i-shield")}<span><b style="font-size:12.5px">${esc(first)}</b> · Administrator</span>`
+        : `${ic("i-cap")}<span><b style="font-size:12.5px">${esc(first)}</b> · ${esc(S.profile.stage || "KCSE Candidate")}</span>`;
   /* renderShell runs again after every sign-in and every state change */
   sideRole.querySelectorAll(".side-sync").forEach((n) => n.remove());
   sideRole.insertAdjacentHTML(
@@ -449,7 +448,7 @@ function renderShell() {
       ${navLink("tracker", "i-target", t("tracker"), String(S.assessments.length), PF_PAGE === "tracker")}
       ${navLink("cluster", "i-cog", t("cluster"), "", PF_PAGE === "cluster")}
       <h5>${t("support")}</h5>
-      ${navLink("tutors", "i-users", t("tutors"), String(activeTutors().length), PF_PAGE === "tutors")}
+      ${navLink("tutors", "i-users", t("tutors"), tutorCountBadge(), PF_PAGE === "tutors")}
       ${navLink("sessions", "i-cal", "Sessions & calls", myConfirmedCount() || "", PF_PAGE === "sessions")}
       ${navLink("messages", "i-chat", "Messages", myUnreadCount() || "", PF_PAGE === "messages")}`;
   }
@@ -481,11 +480,7 @@ function renderShell() {
      rule hid the span — leaving "Student" on its own. */
   const crumb = document.getElementById("crumb");
   if (crumb && PF_PAGE === "tspace")
-    crumb.innerHTML = `<span class="px-crumb"><span class="px-crumb-1">Tutor workspace${
-      SESSION && SESSION.demo ? '<span class="px-chip is-amber">Sample data</span>' : ""
-    }</span><span class="px-crumb-2">Everything you do here saves automatically${
-      SESSION && SESSION.demo ? " on this device" : ""
-    }</span></span>`;
+    crumb.innerHTML = `<span class="px-crumb"><span class="px-crumb-1">Tutor workspace</span><span class="px-crumb-2">Everything you do here saves automatically</span></span>`;
   else if (crumb)
     crumb.innerHTML = `<span class="cr-role">${esc(SESSION ? (SESSION.role === "admin" ? "Administrator" : SESSION.role === "tutor" ? "Tutor" : "Student") : "Student")}</span><span class="cr-sep" aria-hidden="true">/</span><span class="cr-page">${esc(CRUMB[PF_PAGE] || "")}</span>`;
 
@@ -606,7 +601,7 @@ function safetySheet() {
             .join("")
         : `<div class="ac-empty" style="padding:14px">${ic("i-shield")}<b>No reports yet</b><p>If a tutor makes you uncomfortable, use Report on their profile. You can stay anonymous.</p></div>`
     }
-    <div class="alert-violet" style="margin-top:12px">${ic("i-info", "sm")} <b>In an emergency</b> contact your guardian, school or local police. This demo does not connect to emergency services; reports stay on this device.</div>
+    <div class="alert-violet" style="margin-top:12px">${ic("i-info", "sm")} <b>In an emergency</b> contact your guardian, school or local police. PathFinder does not connect to emergency services.</div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px">
       <a class="btn btn-line btn-sm" href="${urlFor("tutors")}">${ic("i-users", "sm")} Find a tutor</a>
       <a class="btn btn-ghost btn-sm" href="${PF_ROOT}legal/privacy.html">${ic("i-scale", "sm")} Privacy notice</a>
@@ -780,11 +775,6 @@ document.addEventListener("click", (e) => {
     closeModal();
     return;
   }
-  const dm = e.target.closest("[data-demo]");
-  if (dm) {
-    signInDemo(dm.dataset.demo);
-    return;
-  }
   const tf = e.target.closest("[data-tutor-for]");
   if (tf) {
     S._tutorSubject = tf.dataset.tutorFor;
@@ -816,9 +806,11 @@ document.addEventListener("click", (e) => {
       if (live) {
         if (typeof openChat === "function") openChat(live.id, "learner");
         else toast("Open My sessions to read the conversation", "i-chat");
+      } else if (typeof openTutorChat === "function") {
+        /* No session yet used to mean a request sheet: message any time means the
+           conversation itself. The request to book is one tap away inside it. */
+        openTutorChat(tu, true);
       } else if (typeof requestModal === "function") {
-        /* no session yet: the request sheet is the way in, and sending it opens
-           the conversation on the same tap */
         requestModal(tu.id);
         toast("Pick a time and the conversation opens with it", "i-info");
       } else {
@@ -962,9 +954,6 @@ function navTips() {
     try {
       if (!SESSION || SESSION.role !== "student") return;
       if (typeof tutorDirectoryLoad !== "function") return;
-      /* a demo account on a live build reads the sample directory, never the
-         network — the same rule every other write and read follows */
-      if (typeof pfDemoDirectoryOn === "function" ? pfDemoDirectoryOn() : false) return;
       if (typeof pfLiveDeploy === "function" && !pfLiveDeploy()) return;
       if (PF_LIVE_TUTORS.loadedAt || PF_LIVE_TUTORS.loading) return;
       PF_LIVE_TUTORS.loading = true;
@@ -986,6 +975,9 @@ function navTips() {
                true and would otherwise leave "Loading the tutor directory…" */
             if (typeof renderTutors === "function") renderTutors();
             if (typeof renderCheckout === "function") renderCheckout();
+            /* the inbox names a learner's conversations by their tutor, so it
+               is one of the pages that needs the directory in hand */
+            if (typeof renderInbox === "function" && document.getElementById("inboxBox")) renderInbox();
             renderShell();
           } catch (e) {}
         });

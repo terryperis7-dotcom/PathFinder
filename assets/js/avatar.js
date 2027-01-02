@@ -13,8 +13,8 @@
    An old emoji preference is mapped to a face on the way in, so nobody's
    picture silently disappears.
 
-   An upload never leaves the device in demo mode, and it is only ever shown
-   back to the person who set it (plus the profile card).
+   An upload is only ever shown back to the person who set it (plus the profile
+   card).
    ============================================================ */
 
 const AVATAR_COLOURS = [

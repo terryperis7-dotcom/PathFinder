@@ -21,9 +21,6 @@ const LSN = {
   micOn: true,
   camOn: true,
   joined: false,
-  /* true when the call is running on this device with no account and no
-     server — see lessonDemoOffer() in app.js */
-  demo: false,
   leaving: false,
   renewTimer: 0,
   clockTimer: 0,

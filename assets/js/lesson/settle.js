@@ -27,8 +27,6 @@
 
 const Settle = {
   /* clock */
-  /* true in the demo call: the clock and the fee are local, and no request leaves
-     the device — see lessonJoinDemo() */
   startedAt: 0, // ms, from the server, corrected for skew
   endsAt: 0,
   minutes: 60,
@@ -38,7 +36,6 @@ const Settle = {
   ticker: 0,
   autoTimer: 0,
   autoOpened: false,
-  demo: false,
 
   /* settlement */
   open: false,
@@ -332,14 +329,6 @@ async function settleExtend() {
     btn.dataset.label = btn.innerHTML;
     btn.textContent = "Extending…";
   }
-  if (Settle.demo) {
-    settleExtendLocal();
-    if (btn) {
-      btn.disabled = false;
-      if (btn.dataset.label) btn.innerHTML = btn.dataset.label;
-    }
-    return;
-  }
   try {
     const out = await apiExtend(LSN.bookingId, Settle.step);
     Settle.extra = Math.max(0, Math.round(Number((out && out.extra_minutes) || Settle.extra + Settle.step)));
@@ -382,12 +371,12 @@ function stUsedMinutes() {
 function settleAskPaint() {
   const tutor = LSN.role === "tutor";
   /* a live lesson opens on payment, so by now the money is in */
-  const paid = !LSN.demo && Boolean(LSN.brief && LSN.brief.paid);
+  const paid = Boolean(LSN.brief && LSN.brief.paid);
   const used = stUsedMinutes();
   stText("finTime", used + " min");
   stText("finRateLabel", tutor ? "Your rate" : "Tutor rate");
   stText("finRate", Settle.rate ? "KES " + Settle.rate.toLocaleString("en-KE") + "/hr" : "—");
-  stText("finFee", "KES " + settleDemoFee().fee.toLocaleString("en-KE"));
+  stText("finFee", "KES " + settleEstimate().fee.toLocaleString("en-KE"));
   stText(
     "finText",
     "This stops the lesson clock. The fee is worked out from the lesson's own timestamps at " +
@@ -465,11 +454,6 @@ async function settleFinishSigned() {
   const signature = { v: 1, box: "0 0 600 200", d: "", ticked: true, at: new Date().toISOString() };
   const name =
     (LSN.role === "tutor" ? LSN.brief.tutor_name : LSN.brief.learner_name) || (LSN.brief && LSN.brief.my_name) || "";
-  if (Settle.demo) {
-    if (!Settle.settlement) settleFinishLocal(true);
-    settleSignLocal(name, signature, true);
-    return true;
-  }
   if (!Settle.settlement) {
     const settlement = await apiFinish(LSN.bookingId, Settle.startedAt || null);
     settleStop();
@@ -500,14 +484,6 @@ async function settleFinish(auto) {
     btn.disabled = true;
     btn.dataset.label = btn.innerHTML;
     btn.textContent = "Working out the fee…";
-  }
-  if (Settle.demo) {
-    settleFinishLocal();
-    if (btn && btn.dataset.label) {
-      btn.disabled = false;
-      btn.innerHTML = btn.dataset.label;
-    }
-    return;
   }
   try {
     const settlement = await apiFinish(LSN.bookingId, Settle.startedAt || null);
@@ -543,76 +519,19 @@ function settleWriteLocalEnd() {
   });
 }
 
-/* ---------- the demo call's clock and money ----------
-   Same rules as pf_session_fee(): the published rate pro rata for the minutes
-   used, rounded to ten shillings, at least ten, at most a hundred thousand.
-   Nothing here is a promise of a payment — the settlement carries demo: true and
-   the screen says so. */
-function settleDemoFee() {
+/* ---------- the estimate on the finish sheet ----------
+   Before Finish is pressed there is no settlement row to read, so the ask sheet
+   shows what the server is about to charge: the same rules as pf_session_fee(),
+   the published rate pro rata for the minutes used, rounded to ten shillings,
+   at least ten, at most a hundred thousand, and never past the ceiling the
+   server bills to (agreed + extra + 15). It is an estimate and the sheet says
+   the figure comes from the lesson's own timestamps at the end. */
+function settleEstimate() {
   const rate = Math.max(0, Math.round(Number(Settle.rate) || 0));
   const used = Settle.startedAt > 0 ? Math.max(1, Math.round((Date.now() - Settle.startedAt) / 60000)) : Settle.minutes;
-  /* the same ceiling the server bills to (pf_session_fee: agreed + extra + 15).
-     Without the grace a demo lesson that ran five minutes over was priced
-     lower here than the identical lesson priced by the database. */
   const billed = Math.min(Math.max(used, 1), Settle.minutes + Settle.extra + 15);
   const fee = Math.max(10, Math.round((rate * billed) / 60 / 10) * 10);
   return { fee: Math.min(100000, fee), billed: billed };
-}
-
-function settleExtendLocal() {
-  Settle.extra = Settle.extra + Settle.step;
-  settleRecompute();
-  Settle.state = "running";
-  stShow("timeBar", false);
-  if (Settle.autoTimer) clearTimeout(Settle.autoTimer);
-  Settle.autoTimer = 0;
-  Settle.autoOpened = false;
-  Settle.chatWarned = false;
-  settlePaintClock();
-  toast("Extended by " + Settle.step + " minutes. " + stClock(Settle.endsAt - settleNow()) + " left.");
-  settleLocalBooking((b) => {
-    b.extraMinutes = Settle.extra;
-  });
-}
-
-function settleFinishLocal(quiet) {
-  const { fee, billed } = settleDemoFee();
-  settleStop();
-  settleRead({
-    amount_kes: fee,
-    minutes_billed: billed,
-    rate_kes: Math.max(0, Math.round(Number(Settle.rate) || 0)),
-    tutor_name: LSN.brief.tutor_name,
-    learner_name: LSN.brief.learner_name,
-    tutor_signed_at: Settle.demoSigned && Settle.demoSigned.tutor ? Settle.demoSigned.tutor : null,
-    learner_signed_at: Settle.demoSigned && Settle.demoSigned.learner ? Settle.demoSigned.learner : null,
-    agreed_at: null,
-    demo: true
-  });
-  settleWriteLocalEnd();
-  if (!quiet) settleShow();
-}
-
-function settleSignLocal(name, sig, quiet) {
-  const signature = typeof sig === "string" ? { v: 1, d: sig } : sig || { v: 1, d: "" };
-  Settle.demoSigned = Settle.demoSigned || {};
-  Settle.demoSigned[LSN.role === "tutor" ? "tutor" : "learner"] = Object.assign({ name: name, demo: true }, signature);
-  const s = Settle.settlement || {};
-  s[(LSN.role === "tutor" ? "tutor" : "learner") + "_signature"] = Object.assign({ name: name, demo: true }, signature);
-  /* one signature, because one person is in the room. The screen says which. */
-  const signed = Settle.settlement || {};
-  signed.tutor_signed_at = Settle.demoSigned.tutor ? new Date().toISOString() : null;
-  signed.learner_signed_at = Settle.demoSigned.learner ? new Date().toISOString() : null;
-  signed.agreed_at = signed.tutor_signed_at && signed.learner_signed_at ? new Date().toISOString() : null;
-  signed.demo = true;
-  settleRead(signed);
-  if (!quiet) toast(
-    signed.agreed_at
-      ? "Demo settlement signed at " + stKes(Settle.amount) + "."
-      : "Signed as the " + (LSN.role === "tutor" ? "tutor" : "learner") + " — a demo settlement, signed once."
-  );
-  settleWriteLocalEnd();
-  settlePaint();
 }
 
 /* ---------- reading the settlement ---------- */
@@ -948,10 +867,6 @@ async function settleSign() {
   try {
     const name =
       (LSN.role === "tutor" ? LSN.brief.tutor_name : LSN.brief.learner_name) || (LSN.brief && LSN.brief.my_name) || "";
-    if (Settle.demo) {
-      settleSignLocal(name, signature);
-      return;
-    }
     const out = await apiSign(LSN.bookingId, signature, name);
     settleRead(out);
     if (settleBothSigned()) {
@@ -976,7 +891,6 @@ async function settleSign() {
 
 /* ---------- what the other side sees ---------- */
 async function settleRefresh() {
-  if (Settle.demo) return;
   try {
     const state = await apiLessonState(LSN.bookingId);
     if (state && state.timer) settleApplyTimer(state.timer);
@@ -1081,19 +995,6 @@ async function settleRefundSend(btn) {
   };
   if (String(why).trim().length < 10) {
     say("Say what happened — one line is enough, ten characters minimum.");
-    return;
-  }
-  if (LSN.demo) {
-    /* nothing was paid in a demo call: record it on this device only, and say so */
-    settleLocalBooking((b) => {
-      b.status = "Refund requested";
-      b.refundReason = String(why).trim();
-      b.refundAskedAt = Date.now();
-      b.refundDueAt = Date.now() + 72 * 3600 * 1000;
-    });
-    const modal = document.getElementById("refundModal");
-    if (modal) modal.hidden = true;
-    toast("Refund requested on this device (demo) — an admin decides within 3 days.");
     return;
   }
   if (btn) btn.disabled = true;

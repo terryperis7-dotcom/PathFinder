@@ -10591,137 +10591,187 @@ textarea.input {
 }
 
 /* ============================================================
-   Messages — the WhatsApp shape
+   Messages — the new inbox
 
-   The page was a case file with a chat box in it: a "conversation" panel, a
-   subject line per row, session chips, a safety banner above the thread. It
-   worked and nobody wanted to look at it. This layer keeps every one of those
-   facts and moves them where a person already knows to find them:
+   One surface split in two: a rail of people on the left, the open thread on
+   the right. The rail is faces, names, the last line and when; the thread is
+   bubbles on a quiet tinted ground, with a single header that carries who you
+   are talking to and the one door that matters (the call).
 
-     • the list is faces, names, the last line said, the time and a count;
-     • the thread is bubbles on a wallpaper, mine on the right and green;
-     • the composer is one rounded field with the paperclip inside it and a
-       round green send button at the end;
-     • the session — the reason these two people are talking at all — is the
-       line under the name at the top, and the call button next to it.
+   The old layer imitated a phone chat app — green wallpaper, tails, a banner
+   above every thread. This one is drawn for PathFinder: paper grounds, pine
+   for your own words, a context line instead of a stack of strips, and a
+   composer that is one field with the paperclip inside it.
 
-   Everything here is scoped to .ms-wrap, so the same .msg classes can still be
-   used by the quick chat dialog without changing shape under it.
+   Everything is scoped to .ms-wrap so the quick chat dialog keeps its own
+   shape, and every class the pages and tests know (ms-list, ms-row, ms-av,
+   ms-head, ms-convo, ms-stream, ms-history, ms-back, ms-badge, msg-file …)
+   still exists.
    ============================================================ */
 .ms-wrap {
-  --wa-bg: #efeae2;
-  --wa-panel: #ffffff;
-  --wa-head: #f0f2f5;
-  --wa-in: #ffffff;
-  --wa-out: #d9fdd3;
-  --wa-ink: #111b21;
-  --wa-mut: #667781;
-  --wa-line: #e9edef;
-  --wa-green: #00a884;
-  --wa-badge: #25d366;
-  grid-template-columns: 360px minmax(0, 1fr);
+  --ms-panel: var(--card);
+  --ms-rail: #fbfcfb;
+  --ms-ground: #f1f5f3;
+  --ms-in: #ffffff;
+  --ms-in-ink: var(--pine3);
+  --ms-out: var(--pine);
+  --ms-out-ink: #ffffff;
+  --ms-hair: rgba(21, 27, 24, 0.08);
+  --ms-hover: rgba(14, 115, 87, 0.055);
+  --ms-pick: rgba(14, 115, 87, 0.1);
+  --ms-shadow: 0 1px 2px rgba(16, 24, 20, 0.05), 0 10px 24px -18px rgba(16, 24, 20, 0.3);
+  grid-template-columns: 348px minmax(0, 1fr);
   gap: 0;
   border: 1px solid var(--line);
-  border-radius: 18px;
+  border-radius: 20px;
   overflow: hidden;
-  background: var(--wa-panel);
-  /* the page is a messaging client: it takes the whole window under the top bar
-     instead of stopping two-thirds of the way down and leaving a dead band */
+  background: var(--ms-panel);
+  box-shadow: var(--ms-shadow);
+  /* the page is a messaging client: it takes the window under the top bar */
   height: calc(100dvh - 104px);
-  min-height: 520px;
+  min-height: 540px;
 }
 
 [data-theme="dark"] .ms-wrap {
-  --wa-bg: #0b141a;
-  --wa-panel: #111b21;
-  --wa-head: #202c33;
-  --wa-in: #202c33;
-  --wa-out: #005c4b;
-  --wa-ink: #e9edef;
-  --wa-mut: #8696a0;
-  --wa-line: #222d34;
-  --wa-green: #00a884;
-  --wa-badge: #00a884;
+  --ms-panel: var(--card);
+  --ms-rail: #081f17;
+  --ms-ground: #05130e;
+  --ms-in: #16302a;
+  --ms-in-ink: var(--ink);
+  --ms-out: #0e8663;
+  --ms-out-ink: #ffffff;
+  --ms-hair: rgba(236, 246, 241, 0.09);
+  --ms-hover: rgba(127, 224, 192, 0.07);
+  --ms-pick: rgba(127, 224, 192, 0.12);
+  --ms-shadow: 0 1px 2px rgba(0, 0, 0, 0.5), 0 18px 40px -28px rgba(0, 0, 0, 0.8);
 }
 
-/* ---------- the list ---------- */
+/* ---------- the rail ---------- */
 .ms-wrap .ms-list {
   border: 0;
-  border-right: 1px solid var(--wa-line);
+  border-right: 1px solid var(--ms-hair);
   border-radius: 0;
-  background: var(--wa-panel);
+  background: var(--ms-rail);
 }
 
 .ms-wrap .ms-list-head {
-  padding: 14px 16px 8px;
-  align-items: center;
+  padding: 18px 18px 10px;
+  align-items: flex-start;
 }
 
-.ms-wrap .ms-list-head b {
-  font-size: 21px;
-  letter-spacing: -0.02em;
-  color: var(--wa-ink);
+.ms-wrap .ms-h1 {
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  color: var(--pine3);
   font-family: var(--font-d);
+  line-height: 1.1;
 }
 
 .ms-wrap .ms-list-sub {
-  font-size: 11.5px;
-  color: var(--wa-mut);
+  margin-top: 4px;
+  font-size: 12px;
   font-weight: 600;
+  color: var(--muted);
+  letter-spacing: 0;
 }
 
 .ms-wrap .ms-search {
-  margin: 2px 12px 10px;
-  padding: 8px 14px;
-  border: 0;
-  border-radius: 999px;
-  background: var(--wa-head);
+  margin: 6px 14px 10px;
+  padding: 9px 14px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: var(--ms-ground);
+  color: var(--muted);
+  transition: border-color 0.14s, background 0.14s;
+}
+
+.ms-wrap .ms-search:focus-within {
+  border-color: var(--pine-soft);
+  background: var(--ms-panel);
+  box-shadow: var(--ring);
 }
 
 .ms-wrap .ms-search input {
-  font-size: 13.5px;
-  color: var(--wa-ink);
-}
-
-.ms-wrap .ms-rows {
-  padding: 0;
-  gap: 0;
-}
-
-.ms-wrap .ms-row {
-  display: grid;
-  grid-template-columns: 48px minmax(0, 1fr);
-  gap: 12px;
-  align-items: center;
-  padding: 10px 14px;
-  border: 0;
-  border-radius: 0;
-  border-bottom: 1px solid var(--wa-line);
+  font-size: 13px;
+  color: var(--pine3);
   background: transparent;
 }
 
+.ms-wrap .ms-search input::placeholder {
+  color: var(--muted);
+}
+
+.ms-wrap .ms-rows {
+  padding: 2px 8px 10px;
+  gap: 2px;
+}
+
+/* a row: face, name over the last line, and the time and count at the edge */
+.ms-wrap .ms-row {
+  grid-template-columns: 46px minmax(0, 1fr);
+  gap: 12px;
+  align-items: center;
+  padding: 10px 10px;
+  border: 0;
+  border-radius: 14px;
+  background: transparent;
+  transition: background 0.14s;
+}
+
 .ms-wrap .ms-row:hover {
-  background: var(--wa-head);
-  border-color: var(--wa-line);
+  background: var(--ms-hover);
+  border-color: transparent;
 }
 
 .ms-wrap .ms-row.sel,
 .ms-wrap .ms-row.unread.sel {
-  background: var(--wa-head);
+  background: var(--ms-pick);
+}
+
+.ms-wrap .ms-row.sel::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 14px;
+  bottom: 14px;
+  width: 3px;
+  border-radius: 999px;
+  background: var(--accent);
+}
+
+.ms-wrap .ms-row.unread {
+  background: transparent;
 }
 
 .ms-wrap .ms-av {
-  width: 48px;
-  height: 48px;
-  flex-basis: 48px;
-  font-size: 15px;
-  border-radius: 999px;
+  width: 46px;
+  height: 46px;
+  flex-basis: 46px;
+  font-size: 14px;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent-deep);
+}
+
+.ms-wrap .ms-av-team {
+  background: #e9f0ff;
+  color: #3153c9;
+}
+
+[data-theme="dark"] .ms-wrap .ms-av-team {
+  background: rgba(90, 130, 240, 0.2);
+  color: #9db6ff;
+}
+
+.ms-wrap .ms-row.unread .ms-av {
+  box-shadow: 0 0 0 2px var(--ms-panel), 0 0 0 4px var(--accent);
 }
 
 .ms-wrap .ms-row-mid {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 2px;
   min-width: 0;
 }
 
@@ -10733,24 +10783,28 @@ textarea.input {
 }
 
 .ms-wrap .ms-row-top b {
-  font-size: 14.5px;
-  font-weight: 650;
-  color: var(--wa-ink);
   font-family: var(--font-d);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font-size: 14.5px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--pine3);
+}
+
+.ms-wrap .ms-row.unread .ms-row-top b {
+  font-weight: 800;
+  color: var(--pine3);
 }
 
 .ms-wrap .ms-when {
   font-size: 11.5px;
   font-weight: 600;
-  color: var(--wa-mut);
-  flex: 0 0 auto;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
 }
 
 .ms-wrap .ms-row.unread .ms-when {
-  color: var(--wa-badge);
+  color: var(--accent);
+  font-weight: 700;
 }
 
 .ms-wrap .ms-row-bottom {
@@ -10758,16 +10812,19 @@ textarea.input {
   align-items: center;
   gap: 8px;
   min-width: 0;
+  padding-right: 26px;
 }
 
 .ms-wrap .ms-row-last {
   flex: 1;
   min-width: 0;
   font-size: 13px;
-  color: var(--wa-mut);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  color: var(--muted);
+}
+
+.ms-wrap .ms-row.unread .ms-row-last {
+  color: var(--pine3);
+  font-weight: 600;
 }
 
 .ms-wrap .ms-badge {
@@ -10776,337 +10833,539 @@ textarea.input {
   height: 20px;
   padding: 0 6px;
   border-radius: 999px;
-  background: var(--wa-badge);
+  background: var(--accent);
   color: #fff;
-  font-size: 11.5px;
-  font-weight: 700;
+  font-size: 11px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
   display: grid;
   place-items: center;
 }
 
-/* the report control is a promise, not a decoration: it stays, small, and only
-   shows itself on the row you are pointing at */
+[data-theme="dark"] .ms-wrap .ms-badge {
+  color: #04231a;
+}
+
 .ms-wrap .ms-row-flag {
   position: absolute;
   right: 8px;
-  top: 8px;
+  top: auto;
+  bottom: 8px;
   width: 26px;
   height: 26px;
   border-radius: 8px;
   border: 1px solid transparent;
   background: transparent;
-  color: var(--wa-mut);
+  color: var(--muted);
   opacity: 0;
+  transition: opacity 0.14s, background 0.14s, border-color 0.14s;
 }
 
 .ms-wrap .ms-row:hover .ms-row-flag,
 .ms-wrap .ms-row.sel .ms-row-flag,
 .ms-wrap .ms-row-flag:focus-visible {
   opacity: 1;
-  background: var(--wa-panel);
-  border-color: var(--wa-line);
+  background: var(--ms-panel);
+  border-color: var(--ms-hair);
 }
 
-.ms-wrap .ms-note {
-  border-top: 1px solid var(--wa-line);
-  background: var(--wa-panel);
-  color: var(--wa-mut);
-  padding: 9px 14px;
+.ms-wrap .ms-hint {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 0;
+  padding: 18px 14px;
+  font-size: 12.5px;
+  color: var(--muted);
 }
 
-/* ---------- the conversation ---------- */
+/* ---------- the thread ---------- */
 .ms-wrap .ms-convo {
   border: 0;
   border-radius: 0;
-  background: var(--wa-bg);
-  background-image: radial-gradient(rgba(0, 0, 0, 0.035) 1px, transparent 1px);
-  background-size: 18px 18px;
+  background: var(--ms-ground);
   display: flex;
   flex-direction: column;
   min-height: 0;
-}
-
-[data-theme="dark"] .ms-wrap .ms-convo {
-  background-image: radial-gradient(rgba(255, 255, 255, 0.03) 1px, transparent 1px);
+  min-width: 0;
 }
 
 .ms-wrap .ms-head {
-  background: var(--wa-head);
-  border-bottom: 1px solid var(--wa-line);
-  padding: 9px 14px;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 10px 14px 10px 16px;
+  background: var(--ms-panel);
+  border-bottom: 1px solid var(--ms-hair);
 }
 
 .ms-wrap .ms-head .ms-av {
-  width: 40px;
-  height: 40px;
-  flex-basis: 40px;
-  font-size: 13px;
+  width: 42px;
+  height: 42px;
+  flex-basis: 42px;
+  font-size: 13.5px;
+}
+
+.ms-wrap .ms-back {
+  display: none;
+  width: 34px;
+  height: 34px;
+  flex: 0 0 34px;
+  border-radius: 10px;
+  border: 1px solid var(--ms-hair);
+  background: var(--ms-panel);
+  color: var(--pine3);
 }
 
 .ms-wrap .ms-who b {
+  font-family: var(--font-d);
   font-size: 15px;
-  color: var(--wa-ink);
+  font-weight: 800;
+  letter-spacing: -0.015em;
+  color: var(--pine3);
 }
 
 .ms-wrap .ms-who span {
   font-size: 11.5px;
-  color: var(--wa-mut);
+  font-weight: 600;
+  color: var(--muted);
 }
 
+.ms-wrap .ms-who .status-pill {
+  margin-left: 4px;
+}
+
+.ms-wrap .ms-head-acts .btn {
+  min-height: 34px;
+  border-radius: 10px;
+}
+
+/* the context line under the header: the session, said once, without a card */
+.ms-wrap .ms-convo > .sess-strip {
+  margin: 0;
+  padding: 8px 16px;
+  border: 0;
+  border-bottom: 1px solid var(--ms-hair);
+  border-radius: 0;
+  background: var(--ms-panel);
+}
+
+.ms-wrap .ms-convo > .sess-strip .sess-strip-l {
+  font-size: 12px;
+  color: var(--muted);
+  display: flex;
+  align-items: baseline;
+  gap: 2px;
+  flex-wrap: wrap;
+}
+
+.ms-wrap .ms-convo > .sess-strip .sess-strip-l b {
+  font-size: 12.5px;
+  color: var(--pine3);
+}
+
+.ms-wrap .ms-convo > .sess-strip .sess-strip-l svg {
+  width: 14px;
+  height: 14px;
+  margin-right: 2px;
+  color: var(--accent);
+  align-self: center;
+}
+
+.ms-wrap .ms-convo > .sess-strip.over {
+  background: var(--amber-wash-4);
+}
+
+.ms-wrap .ms-convo > .sess-strip.done {
+  background: var(--green-wash-4);
+}
+
+/* the safety line is a whisper under the header, not a banner */
 .ms-wrap .ms-safety {
-  background: var(--wa-head);
-  border-bottom: 1px solid var(--wa-line);
-  color: var(--wa-mut);
-  font-size: 11px;
-  padding: 6px 14px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 16px 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 10.5px;
+  line-height: 1.4;
+}
+
+.ms-wrap .ms-safety svg {
+  width: 12px;
+  height: 12px;
+  flex: 0 0 12px;
+  color: var(--pine-soft);
+}
+
+.ms-wrap .ms-history {
+  margin: 8px 14px 0;
+  border: 1px solid var(--ms-hair);
+  border-radius: 12px;
+  background: var(--ms-panel);
+}
+
+.ms-wrap .ms-history > summary {
+  padding: 8px 12px;
+  font-size: 12px;
+  color: var(--muted);
 }
 
 .ms-wrap .ms-stream,
 .ms-wrap .chat-msgs {
   padding: 16px 18px 8px;
-  gap: 4px;
+  gap: 5px;
   background: transparent;
 }
 
-/* a bubble: the tail is a corner, not an arrow — it reads at a glance */
+/* a bubble — flat, round, no tail: your words are pine, theirs are paper */
 .ms-wrap .msg {
-  max-width: min(74%, 560px);
-  padding: 6px 9px 7px;
-  border-radius: 10px;
-  background: var(--wa-in);
-  color: var(--wa-ink);
+  max-width: min(72%, 560px);
+  padding: 9px 13px 8px;
   border: 0;
-  border-bottom-left-radius: 3px;
+  border-radius: 18px;
+  border-bottom-left-radius: 6px;
+  background: var(--ms-in);
+  color: var(--ms-in-ink);
+  box-shadow: 0 1px 2px rgba(16, 24, 20, 0.05);
   font-size: 14px;
-  line-height: 1.42;
-  box-shadow: 0 1px 1px rgba(11, 20, 26, 0.08);
+  line-height: 1.45;
 }
 
 .ms-wrap .msg.me {
-  background: var(--wa-out);
-  color: var(--wa-ink);
   align-self: flex-end;
-  border-bottom-left-radius: 10px;
-  border-bottom-right-radius: 3px;
+  background: var(--ms-out);
+  color: var(--ms-out-ink);
+  border-bottom-left-radius: 18px;
+  border-bottom-right-radius: 6px;
   background-image: none;
+  box-shadow: 0 1px 2px rgba(11, 95, 71, 0.18);
 }
 
 .ms-wrap .msg.sys {
   align-self: center;
   max-width: 90%;
-  background: var(--wa-head);
+  padding: 5px 12px;
   border: 0;
-  border-radius: 8px;
-  color: var(--wa-mut);
-  font-size: 12px;
-  padding: 6px 12px;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11.5px;
   box-shadow: none;
 }
 
 .ms-wrap .msg small {
-  display: inline;
-  float: right;
-  margin: 6px 0 0 10px;
+  display: block;
+  float: none;
+  margin: 3px 0 0;
   font-size: 10.5px;
   font-weight: 600;
-  color: var(--wa-mut);
-  opacity: 1;
+  color: var(--muted);
+  opacity: 0.9;
+  text-align: right;
   white-space: nowrap;
 }
 
-.ms-wrap .msg .msg-text {
+.ms-wrap .msg.me small {
+  color: var(--ms-out-ink);
+  opacity: 0.72;
+}
+
+.ms-wrap .msg-text {
   display: inline;
+  overflow-wrap: anywhere;
 }
 
 .ms-wrap .msg.has-att .msg-text {
   display: block;
-  margin-top: 4px;
+  margin-top: 5px;
 }
 
-/* day separators: a small sticky-looking chip, centred */
+.ms-wrap .msg-unsent {
+  display: block;
+  margin-top: 4px;
+  font-size: 10.5px;
+  color: var(--red);
+}
+
+/* day separators: centred caps between two hairlines */
 .ms-wrap .ms-day {
   display: flex;
   justify-content: center;
-  margin: 12px 0 8px;
+  margin: 12px 0 6px;
 }
 
 .ms-wrap .ms-day span {
-  background: var(--wa-head);
-  color: var(--wa-mut);
-  font-size: 11.5px;
-  font-weight: 650;
-  padding: 5px 12px;
-  border-radius: 8px;
-  box-shadow: 0 1px 1px rgba(11, 20, 26, 0.06);
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  box-shadow: none;
 }
 
-/* documents and links inside a bubble keep the card, lose the border soup */
+/* ---------- the file card, in both directions ---------- */
 .ms-wrap .msg-file,
 .ms-wrap .msg-link {
-  background: rgba(11, 20, 26, 0.04);
+  gap: 9px;
+  width: 100%;
+  max-width: 100%;
+  padding: 8px;
   border: 0;
-  border-radius: 8px;
+  border-radius: 12px;
+  background: var(--ms-ground);
+  color: var(--ms-in-ink);
+  text-align: left;
 }
 
 [data-theme="dark"] .ms-wrap .msg-file,
 [data-theme="dark"] .ms-wrap .msg-link {
-  background: rgba(255, 255, 255, 0.06);
+  background: rgba(255, 255, 255, 0.07);
 }
 
-/* ---------- the composer ---------- */
-.ms-wrap .chat-compose {
-  background: var(--wa-head);
-  border-top: 1px solid var(--wa-line);
-  padding: 8px 12px;
+.ms-wrap .msg-file:hover,
+.ms-wrap .msg-link:hover {
+  background: var(--accent-soft);
+}
+
+.ms-wrap .msg.me .msg-file,
+.ms-wrap .msg.me .msg-link {
+  background: rgba(255, 255, 255, 0.16);
+  color: var(--ms-out-ink);
+}
+
+.ms-wrap .msg.me .msg-file:hover,
+.ms-wrap .msg.me .msg-link:hover {
+  background: rgba(255, 255, 255, 0.24);
+}
+
+.ms-wrap .msg.me .msg-file .mf-t span,
+.ms-wrap .msg.me .msg-link .ml-t span,
+.ms-wrap .msg.me .msg-file .mf-a,
+.ms-wrap .msg.me .msg-link .ml-a {
+  color: rgba(255, 255, 255, 0.82);
+}
+
+.ms-wrap .msg.me .msg-file .mf-ic,
+.ms-wrap .msg.me .msg-link .ml-ic {
+  background: rgba(255, 255, 255, 0.22);
+  color: #fff;
+}
+
+.ms-wrap .msg-file .mf-ic,
+.ms-wrap .msg-link .ml-ic {
+  width: 34px;
+  height: 34px;
+  flex: 0 0 34px;
+  border-radius: 10px;
+  background: var(--accent-soft);
+  color: var(--accent-deep);
+}
+
+.ms-wrap .msg-file .mf-t b,
+.ms-wrap .msg-link .ml-t b {
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.ms-wrap .msg-file .mf-t span,
+.ms-wrap .msg-link .ml-t span {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.ms-wrap .msg-file .mf-a svg,
+.ms-wrap .msg-link .ml-a svg {
+  width: 15px;
+  height: 15px;
+}
+
+/* a picture sent in the thread opens as a picture, not a row */
+.mf-thumb {
+  display: block;
+  flex: 0 0 auto;
+  width: 54px;
+  height: 54px;
+  border-radius: 9px;
+  overflow: hidden;
+  background: rgba(11, 20, 26, 0.06);
+}
+
+.mf-thumb img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+}
+
+.ms-wrap .msg-file.is-up {
+  opacity: 0.78;
+}
+
+.ms-wrap .msg-file.is-up .mf-a {
+  font-variant-numeric: tabular-nums;
+}
+
+/* messages the other person sent carry their face, small, beside the bubble */
+.ms-wrap .msg.has-face {
+  padding: 0;
+  max-width: min(78%, 596px);
+  background: transparent !important;
+  box-shadow: none !important;
+  border: 0 !important;
+  align-items: flex-end;
   gap: 8px;
-  align-items: center;
+}
+
+.ms-wrap .msg.has-face .msg-face {
+  width: 26px;
+  height: 26px;
+  flex: 0 0 26px;
+}
+
+.ms-wrap .msg.has-face .msg-in {
+  min-width: 0;
+  padding: 9px 13px 8px;
+  border: 0;
+  border-radius: 18px;
+  border-bottom-left-radius: 6px;
+  background: var(--ms-in);
+  color: var(--ms-in-ink);
+  box-shadow: 0 1px 2px rgba(16, 24, 20, 0.05);
+}
+
+.ms-wrap .msg.has-face .msg-in small {
+  color: var(--muted);
+  opacity: 0.9;
+}
+
+/* ---------- the composer: one field with the paperclip inside ---------- */
+.ms-wrap .chat-compose {
+  align-items: flex-end;
+  gap: 8px;
+  padding: 10px 14px 14px;
+  background: var(--ms-panel);
+  border-top: 1px solid var(--ms-hair);
+}
+
+.ms-wrap .compose-tools {
+  flex: 0 0 auto;
 }
 
 .ms-wrap .compose-tools .cmp-btn {
-  width: 40px;
-  height: 40px;
+  width: 42px;
+  height: 42px;
   border: 0;
-  border-radius: 999px;
-  background: transparent;
-  color: var(--wa-mut);
+  border-radius: 12px;
+  background: var(--ms-ground);
+  color: var(--muted);
+  transition: background 0.14s, color 0.14s;
 }
 
 .ms-wrap .compose-tools .cmp-btn:hover {
-  background: rgba(11, 20, 26, 0.06);
-  color: var(--wa-ink);
+  background: var(--accent-soft);
+  color: var(--accent-deep);
 }
 
 .ms-wrap .chat-compose textarea {
-  border: 0;
-  border-radius: 999px;
-  background: var(--wa-panel);
-  color: var(--wa-ink);
-  padding: 11px 16px;
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  max-height: 132px;
+  padding: 12px 16px;
+  border: 1px solid var(--ms-hair);
+  border-radius: 22px;
+  background: var(--ms-ground);
+  color: var(--pine3);
   font-size: 14px;
-  min-height: 42px;
+  line-height: 1.4;
 }
 
 .ms-wrap .chat-compose textarea::placeholder {
-  color: var(--wa-mut);
+  color: var(--muted);
+}
+
+.ms-wrap .chat-compose textarea:focus {
+  outline: none;
+  border-color: var(--pine-soft);
+  background: var(--ms-panel);
+  box-shadow: var(--ring);
 }
 
 .ms-wrap .chat-compose .send-btn {
+  flex: 0 0 44px;
   width: 44px;
   height: 44px;
-  flex: 0 0 44px;
-  border-radius: 999px;
-  background: var(--wa-green);
-  color: #fff;
   border: 0;
-  box-shadow: 0 2px 6px rgba(0, 168, 132, 0.32);
+  border-radius: 14px;
+  background: var(--accent);
+  color: #fff;
+  box-shadow: 0 4px 12px -6px rgba(14, 115, 87, 0.6);
+}
+
+[data-theme="dark"] .ms-wrap .chat-compose .send-btn {
+  color: #04231a;
+  box-shadow: none;
+}
+
+.ms-wrap .chat-compose .send-btn:hover {
+  background: var(--accent-deep);
+}
+
+[data-theme="dark"] .ms-wrap .chat-compose .send-btn:hover {
+  background: var(--pine-soft);
 }
 
 .ms-wrap .quick-chips {
-  background: var(--wa-bg);
-  padding: 0 14px 8px;
+  background: transparent;
+  padding: 0 16px 8px;
 }
 
 .ms-wrap .quick-chips button {
-  background: var(--wa-panel);
-  border-color: var(--wa-line);
-  color: var(--wa-mut);
+  background: var(--ms-panel);
+  border-color: var(--ms-hair);
+  color: var(--muted);
   border-radius: 999px;
 }
 
-/* the empty state sits on the wallpaper, so it is a nudge rather than a wall */
+.ms-wrap .ms-readonly {
+  background: var(--ms-panel);
+  border-top: 1px solid var(--ms-hair);
+}
+
+/* the empty pane is a nudge on the ground, not a wall */
 .ms-wrap .ms-empty {
   background: transparent;
   border: 0;
-  color: var(--wa-mut);
+  color: var(--muted);
 }
 
 .ms-wrap .ms-empty b {
-  color: var(--wa-ink);
+  color: var(--pine3);
 }
 
-/* the phone: one column, and the list slides away under the thread */
-@media (max-width: 860px) {
-  .ms-wrap {
-    grid-template-columns: minmax(0, 1fr);
-    border-radius: 14px;
-  }
-  .ms-wrap .ms-list {
-    border-right: 0;
-  }
-}
-
-/* ---------- a real campus on the band ----------
-   Photographs are taller than the drawn band on purpose: a gate or a tower is
-   what a learner recognises, and 84 px of sky is not. The crest keeps its white
-   plate so the code still reads over a busy picture. */
-.inst-cover.has-photo,
-.inst-cover.is-art {
-  height: 132px;
-}
-
-/* the drawn cover gets a touch more sky and a softer base: it is a scene, not a
-   swatch, so the details need room to read */
-.inst-cover.is-art {
-  background: linear-gradient(
-    160deg,
-    color-mix(in srgb, var(--c, #0e7357) 88%, #fff),
-    var(--c, #0e7357) 46%,
-    color-mix(in srgb, var(--c, #0e7357) 52%, #05100c)
-  );
-}
-
-.inst-cover.has-photo img {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
-}
-
-.inst-cover.has-photo::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(180deg, rgba(8, 10, 14, 0.06) 0%, rgba(8, 10, 14, 0.34) 62%, rgba(8, 10, 14, 0.62) 100%);
-  pointer-events: none;
-}
-
-.inst-cover.has-photo .inst-crest {
-  z-index: 2;
-}
-
-.inst-cover.has-photo .inst-cover-tag {
-  z-index: 2;
-  background: rgba(8, 10, 14, 0.52);
-}
-
-/* an unread name is a name, not a link: weight does the work, not colour */
-.ms-wrap .ms-row.unread .ms-row-top b {
-  color: var(--wa-ink);
-  font-weight: 750;
-}
-
-.ms-wrap .ms-row-top b {
-  color: var(--wa-ink);
-}
-
-/* a short thread hangs from the composer, the way a messaging app draws it,
-   without clipping the top bubble when the conversation overflows!
-   justify-content:flex-end on an overflow-y:auto box clips top items;
-   margin-top:auto on the first child anchors short chats and scrolls tall ones. */
+/* a short thread hangs from the composer without clipping the top bubble */
 .ms-wrap .chat-msgs {
   justify-content: flex-start;
 }
+
 .ms-wrap .chat-msgs > :first-child {
   margin-top: auto;
 }
+
 .ms-av.has-img,
 .ms-head .ms-av {
   padding: 0;
   overflow: hidden;
   background: transparent;
 }
+
 .ms-av.has-img > .avatar,
 .ms-av.has-img > img,
 .ms-head .ms-av > .avatar,
@@ -11115,31 +11374,23 @@ textarea.input {
   height: 100%;
   display: block;
 }
-.ms-wrap .msg.has-face {
-  padding: 0;
-  max-width: min(80%, 596px);
-  background: transparent !important;
-  box-shadow: none !important;
-  border: 0 !important;
-  align-items: flex-end;
-  gap: 8px;
-}
-.ms-wrap .msg.has-face .msg-face {
-  width: 28px;
-  height: 28px;
-  flex: 0 0 28px;
-}
-.ms-wrap .msg.has-face .msg-in {
-  background: var(--wa-in);
-  color: var(--wa-ink);
-  border: 0;
-  border-radius: 10px;
-  border-bottom-left-radius: 3px;
-  padding: 6px 9px 7px;
-  box-shadow: 0 1px 1px rgba(11, 20, 26, 0.08);
-  min-width: 0;
-}
+
 @media (max-width: 900px) {
+  .ms-wrap {
+    grid-template-columns: minmax(0, 1fr);
+    border-radius: 16px;
+  }
+  .ms-wrap .ms-list {
+    border-right: 0;
+    background: var(--ms-panel);
+  }
+  .ms-wrap .ms-rows {
+    padding: 2px 4px 8px;
+  }
+  .ms-wrap .ms-back {
+    display: grid;
+    place-items: center;
+  }
   .ms-wrap:not(.open) .ms-convo {
     display: none;
   }
@@ -11149,23 +11400,53 @@ textarea.input {
   .ms-wrap.open .ms-convo {
     display: flex;
     min-height: 0;
-    height: calc(100dvh - 168px);
+    height: calc(100dvh - 156px);
   }
-}
-
-/* the report control sits at the foot of the row, clear of the timestamp */
-.ms-wrap .ms-row-flag {
-  top: auto;
-  bottom: 8px;
-}
-
-.ms-wrap .ms-row-mid {
-  padding-right: 2px;
-}
-
-/* room for the report control, so it never sits on the last word */
-.ms-wrap .ms-row-bottom {
-  padding-right: 26px;
+  .ms-wrap .ms-stream,
+  .ms-wrap .chat-msgs {
+    padding: 12px 12px 6px;
+  }
+  .ms-wrap .msg {
+    max-width: 84%;
+  }
+  /* one row on a phone: back, face, name — and the doors, not wrapped under */
+  .ms-wrap .ms-head {
+    flex-wrap: nowrap;
+    padding: 8px 10px;
+    gap: 9px;
+  }
+  .ms-wrap .ms-head-acts {
+    flex: 0 0 auto;
+    gap: 6px;
+  }
+  .ms-wrap .ms-head-acts .btn {
+    flex: 0 0 auto;
+    min-height: 36px;
+    padding: 0 11px;
+    font-size: 12px;
+  }
+  .ms-wrap .ms-head-acts .btn[data-chat-report],
+  .ms-wrap .ms-head-acts .modal-x {
+    flex: 0 0 36px;
+    width: 36px;
+    min-height: 36px;
+    padding: 0;
+  }
+  .ms-wrap .chat-compose {
+    padding: 8px 10px calc(10px + env(safe-area-inset-bottom, 0px));
+  }
+  .ms-wrap .chat-compose textarea {
+    font-size: 16px;
+  }
+  .ms-wrap .ms-row-flag {
+    opacity: 1;
+  }
+  .ms-wrap .ms-convo > .sess-strip {
+    padding: 7px 12px;
+  }
+  .ms-wrap .ms-safety {
+    padding: 6px 12px 0;
+  }
 }
 
 /* ============================================================
